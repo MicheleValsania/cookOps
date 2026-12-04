@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -28,6 +29,7 @@ class InventoryStockSummaryApiTests(APITestCase):
             movement_type="IN",
             qty_value="10.000",
             qty_unit="l",
+            happened_at=timezone.now(),
         )
         InventoryMovement.objects.create(
             site=self.site,
@@ -37,6 +39,7 @@ class InventoryStockSummaryApiTests(APITestCase):
             movement_type="IN",
             qty_value="5.000",
             qty_unit="l",
+            happened_at=timezone.now(),
         )
 
         response = self.client.get(f"/api/v1/inventory/stock-summary/?site={self.site.id}")

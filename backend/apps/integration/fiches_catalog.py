@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import connections, transaction
 
 from apps.catalog.models import Supplier, SupplierProduct
+from apps.integration.fiches_db import fiches_db_tenant_id, fiches_db_unavailable_detail
 
 
 SAFE_DB_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_\\.]*$")
@@ -48,8 +49,9 @@ def _normalize_uom(unit: str | None) -> str:
 
 
 def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
-    if "fiches" not in connections.databases:
-        return {"ok": False, "detail": "FICHES DB non configurato."}
+    fiches_tenant_id = fiches_db_tenant_id(organization_id)
+    if fiches_tenant_id is None:
+        return {"ok": False, "detail": fiches_db_unavailable_detail()}
 
     supplier_created = 0
     supplier_updated = 0
@@ -57,19 +59,21 @@ def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
     product_updated = 0
     invalid_supplier_ids = 0
     invalid_product_ids = 0
+    pack_qty_cleared = 0
 
-    suppliers_sql = "SELECT id::text, name FROM suppliers ORDER BY name ASC"
+    suppliers_sql = "SELECT id::text, name FROM suppliers WHERE tenant_id = %s ORDER BY name ASC"
     products_sql = """
         SELECT id::text, supplier_id::text, name, source_code, source_unit, unit, source_price, unit_price
         FROM supplier_products
+        WHERE tenant_id = %s
         ORDER BY name ASC
     """
 
     try:
         with connections["fiches"].cursor() as cursor:
-            cursor.execute(suppliers_sql)
+            cursor.execute(suppliers_sql, [fiches_tenant_id])
             supplier_rows = cursor.fetchall()
-            cursor.execute(products_sql)
+            cursor.execute(products_sql, [fiches_tenant_id])
             product_rows = cursor.fetchall()
     except Exception as exc:
         return {"ok": False, "detail": f"Impossibile leggere DB fiches: {exc}"}
@@ -127,14 +131,17 @@ def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
                 invalid_product_ids += 1
 
             normalized_uom = _normalize_uom(unit or source_unit)
-            pack_qty = _to_decimal(source_price)
+            # Fiches source_price is the purchase price of the supplier unit, not a pack quantity.
+            source_price_value = _to_decimal(source_price)
 
             existing = SupplierProduct.objects.filter(supplier=supplier, name=product_name).first()
-            metadata = (existing.metadata if existing else {}) or {}
+            previously_from_fiches = bool(existing and (existing.metadata or {}).get("source") == "fiches")
+            metadata = dict((existing.metadata if existing else {}) or {})
             metadata["source"] = "fiches"
             metadata["fiches_product_id"] = str(source_product_id)
             metadata["source_unit_price"] = str(unit_price) if unit_price is not None else None
             metadata["source_unit"] = source_unit
+            metadata["source_price"] = str(source_price_value) if source_price_value is not None else None
 
             if existing is None:
                 create_kwargs = {
@@ -142,7 +149,6 @@ def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
                     "name": product_name,
                     "supplier_sku": str(source_code).strip() if source_code else None,
                     "uom": normalized_uom,
-                    "pack_qty": pack_qty,
                     "active": True,
                     "traceability_flag": False,
                     "allergens": [],
@@ -155,10 +161,20 @@ def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
             else:
                 existing.supplier_sku = str(source_code).strip() if source_code else existing.supplier_sku
                 existing.uom = normalized_uom
-                existing.pack_qty = pack_qty if pack_qty is not None else existing.pack_qty
+                update_fields = ["supplier_sku", "uom", "active", "metadata", "updated_at"]
+                # Earlier imports stored the Fiches price in pack_qty: clear that wrong value.
+                if (
+                    existing.pack_qty is not None
+                    and source_price_value is not None
+                    and previously_from_fiches
+                    and existing.pack_qty == source_price_value
+                ):
+                    existing.pack_qty = None
+                    update_fields.append("pack_qty")
+                    pack_qty_cleared += 1
                 existing.active = True
                 existing.metadata = metadata
-                existing.save(update_fields=["supplier_sku", "uom", "pack_qty", "active", "metadata", "updated_at"])
+                existing.save(update_fields=update_fields)
                 product_updated += 1
 
     return {
@@ -171,4 +187,5 @@ def import_supplier_catalog_from_fiches(organization_id) -> dict[str, Any]:
         "product_updated": product_updated,
         "invalid_supplier_ids": invalid_supplier_ids,
         "invalid_product_ids": invalid_product_ids,
+        "pack_qty_cleared": pack_qty_cleared,
     }

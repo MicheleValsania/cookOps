@@ -456,7 +456,10 @@ class IntegrationIngestApiTests(APITestCase):
         self.assertEqual(second_document.status, "archived_duplicate")
         self.assertEqual(second_document.metadata["duplicate"]["reason"], "invoice_number_normalized")
 
-    def test_ingest_invoice_same_number_but_different_amount_is_not_marked_duplicate(self):
+    def test_ingest_invoice_same_number_from_other_supplier_is_not_marked_duplicate(self):
+        # Same invoice number + same supplier is the same invoice (unique constraint);
+        # the same number issued by another supplier must create a new invoice.
+        other_supplier = Supplier.objects.create(name="Other Supplier")
         first_document = IntegrationDocument.objects.create(
             site=self.site,
             document_type="invoice",
@@ -502,7 +505,7 @@ class IntegrationIngestApiTests(APITestCase):
             status="succeeded",
             normalized_payload={
                 "site": str(self.site.id),
-                "supplier": str(self.supplier.id),
+                "supplier": str(other_supplier.id),
                 "invoice_number": "FAC-2026-XYZ",
                 "invoice_date": "2026-03-11",
                 "total_amount": "189.00",

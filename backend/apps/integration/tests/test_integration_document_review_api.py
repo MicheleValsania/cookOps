@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -59,6 +60,7 @@ class IntegrationDocumentReviewApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    @override_settings(TRACCIA_API_BASE_URL="https://traccia.test")
     @patch("apps.integration.api.v1.views.TracciaClient.request_json")
     def test_validated_label_capture_syncs_to_traccia(self, request_json_mock):
         request_json_mock.return_value = (

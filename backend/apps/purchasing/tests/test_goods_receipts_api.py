@@ -65,7 +65,10 @@ class GoodsReceiptApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.json()["code"], "validation_error")
-        self.assertIn("qty_value", response.json()["field_errors"]["lines"][0])
+        line_errors = response.json()["field_errors"]["lines"]
+        # DRF < 3.16 returns a list, newer releases a dict keyed by line index.
+        first_line_errors = line_errors[0] if isinstance(line_errors, list) else line_errors["0"]
+        self.assertIn("qty_value", first_line_errors)
 
     def test_create_goods_receipt_without_idempotency_key_returns_400(self):
         payload = {
