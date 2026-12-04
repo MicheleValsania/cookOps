@@ -7657,7 +7657,7 @@ function App() {
                 <div className="purchase-toolbar">
                   <form onSubmit={onUploadDocument} className="purchase-toolbar__form">
                     <label>{t("purchases.file")}</label>
-                    <input type="file" accept=".pdf,image/*" onChange={(e) => onUploadFileSelected(e.target.files?.[0] ?? null)} />
+                    <input type="file" accept=".pdf,.xml,application/xml,text/xml,image/*" onChange={(e) => onUploadFileSelected(e.target.files?.[0] ?? null)} />
                     <div className="doc-type-checks">
                       <label className="checkline">
                         <input
