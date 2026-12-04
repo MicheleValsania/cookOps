@@ -13,6 +13,7 @@ from django.conf import settings
 from django.db import connections
 from django.utils.dateparse import parse_datetime
 
+from apps.integration.fiches_db import fiches_db_tenant_id, fiches_db_unavailable_detail
 from apps.integration.models import RecipeSnapshot
 
 
@@ -189,13 +190,14 @@ def import_recipe_snapshots_from_api(
     )
 
 
-def _enrich_payload_supplier_codes(payload: dict[str, Any]) -> dict[str, Any]:
+def _enrich_payload_supplier_codes(payload: dict[str, Any], organization_id) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return payload
     ingredients = payload.get("ingredients")
     if not isinstance(ingredients, list):
         return payload
-    if "fiches" not in connections.databases:
+    fiches_tenant_id = fiches_db_tenant_id(organization_id)
+    if fiches_tenant_id is None:
         return payload
 
     product_ids: set[str] = set()
@@ -223,8 +225,9 @@ def _enrich_payload_supplier_codes(payload: dict[str, Any]) -> dict[str, Any]:
         with connections["fiches"].cursor() as cursor:
             if product_ids:
                 cursor.execute(
-                    "SELECT id, source_code FROM supplier_products WHERE id = ANY(%s) AND source_code IS NOT NULL",
-                    [list(product_ids)],
+                    "SELECT id, source_code FROM supplier_products "
+                    "WHERE tenant_id = %s AND id = ANY(%s) AND source_code IS NOT NULL",
+                    [fiches_tenant_id, list(product_ids)],
                 )
                 for prod_id, source_code in cursor.fetchall():
                     if source_code:
@@ -232,8 +235,9 @@ def _enrich_payload_supplier_codes(payload: dict[str, Any]) -> dict[str, Any]:
 
             if supplier_ids and ingredient_names:
                 cursor.execute(
-                    "SELECT supplier_id, name, source_code FROM supplier_products WHERE supplier_id = ANY(%s) AND source_code IS NOT NULL",
-                    [list(supplier_ids)],
+                    "SELECT supplier_id, name, source_code FROM supplier_products "
+                    "WHERE tenant_id = %s AND supplier_id = ANY(%s) AND source_code IS NOT NULL",
+                    [fiches_tenant_id, list(supplier_ids)],
                 )
                 for supplier_id, name, source_code in cursor.fetchall():
                     if not source_code:
@@ -306,7 +310,7 @@ def import_recipe_snapshots_from_v11_envelope(
             remapped_ids += 1
 
         payload = _normalize_fiche_payload_from_v11(fiche)
-        payload = _enrich_payload_supplier_codes(payload)
+        payload = _enrich_payload_supplier_codes(payload, organization_id)
         snapshot_hash = _snapshot_hash(payload)
         title = str(fiche.get("title") or "").strip()
         source_updated_at = parse_datetime(str(fiche.get("updated_at") or "")) if fiche.get("updated_at") else None
@@ -378,10 +382,12 @@ def import_recipe_snapshots(
             refresh_existing=refresh_existing,
         )
 
-    if "fiches" not in connections.databases:
-        return {"ok": False, "detail": "FICHES DB non configurato."}
+    fiches_tenant_id = fiches_db_tenant_id(organization_id)
+    if fiches_tenant_id is None:
+        return {"ok": False, "detail": fiches_db_unavailable_detail()}
 
     table_name = _safe_identifier(getattr(settings, "FICHES_RECIPE_TABLE", "public.fiches"), "public.fiches")
+    tenant_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TENANT_COLUMN", "tenant_id"), "tenant_id")
     id_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_ID_COLUMN", "id"), "id")
     title_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TITLE_COLUMN", "title"), "title")
     data_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_DATA_COLUMN", "data"), "data")
@@ -390,8 +396,11 @@ def import_recipe_snapshots(
 
     query = query.strip()
     limit = max(1, min(int(limit), 5000))
-    sql = f"SELECT {id_col}::text, {title_col}, {data_col}, {updated_col} FROM {table_name} WHERE {data_col} IS NOT NULL"
-    params: list[Any] = []
+    sql = (
+        f"SELECT {id_col}::text, {title_col}, {data_col}, {updated_col} FROM {table_name} "
+        f"WHERE {tenant_col} = %s AND {data_col} IS NOT NULL"
+    )
+    params: list[Any] = [fiches_tenant_id]
 
     if active_col:
         sql += f" AND ({active_col} = TRUE OR {active_col} IS NULL)"
@@ -435,7 +444,7 @@ def import_recipe_snapshots(
             invalid_payloads += 1
             continue
 
-        payload = _enrich_payload_supplier_codes(payload)
+        payload = _enrich_payload_supplier_codes(payload, organization_id)
         snapshot_hash = _snapshot_hash(payload)
         source_updated_at = None
         if updated_at:

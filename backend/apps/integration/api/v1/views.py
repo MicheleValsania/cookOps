@@ -378,7 +378,9 @@ def _canonicalize_line_with_product(line_obj, product: SupplierProduct | None, r
                     line_obj.qty_unit = "pc"
                     update_fields.extend(["qty_value", "qty_unit"])
         else:
-            if inferred_uom and not canonical_uom:
+            # Variable-weight goods (meat, fish, vegetables) are tracked in their real unit:
+            # "2 x 1KG ENTRECOTE" invoiced as pieces becomes 2 kg, not 2 pc.
+            if inferred_uom and inferred_uom != "pc" and canonical_uom in (None, "pc"):
                 product.uom = inferred_uom
                 canonical_uom = inferred_uom
                 product_update_fields.append("uom")

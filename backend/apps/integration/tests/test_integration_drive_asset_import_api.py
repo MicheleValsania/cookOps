@@ -1,13 +1,13 @@
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from types import SimpleNamespace
 
 from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.core.models import Site
+from apps.integration.services.claude_extractor import ClaudeExtractionResult
 from apps.integration.models import DocumentSource, DocumentType, IntegrationDocument, IntegrationImportBatch
 
 
@@ -21,7 +21,7 @@ class IntegrationDriveAssetImportApiTests(APITestCase):
     @patch("apps.integration.services.drive_importer.DriveClient")
     def test_import_drive_assets_creates_documents(self, client_cls, extract_mock):
         client = client_cls.return_value
-        extract_mock.return_value = SimpleNamespace(status="succeeded", error_message="")
+        extract_mock.return_value = ClaudeExtractionResult(status="succeeded", raw_payload={}, normalized_payload={})
         client.folder_id = "folder-001"
         client.iter_folder_files.return_value = iter([
             {
@@ -111,7 +111,7 @@ class IntegrationDriveAssetImportApiTests(APITestCase):
             status="uploaded",
             metadata={"drive_file_id": "drive-001"},
         )
-        extract_mock.return_value = SimpleNamespace(status="succeeded", error_message="")
+        extract_mock.return_value = ClaudeExtractionResult(status="succeeded", raw_payload={}, normalized_payload={})
         client = client_cls.return_value
         client.folder_id = "folder-001"
         client.iter_folder_files.return_value = iter([

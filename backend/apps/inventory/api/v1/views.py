@@ -447,7 +447,7 @@ class InventorySessionDetailView(APIView):
     @transaction.atomic
     def delete(self, request, session_id):
         session = get_object_or_404(
-            InventorySession.objects.select_for_update().select_related("site", "sector"),
+            InventorySession.objects.select_for_update(of=("self",)).select_related("site", "sector"),
             pk=session_id,
             site__organization_id=organization_id_for(request),
         )
@@ -545,7 +545,7 @@ class InventorySessionCloseView(APIView):
     @transaction.atomic
     def post(self, request, session_id):
         session = get_object_or_404(
-            InventorySession.objects.select_for_update()
+            InventorySession.objects.select_for_update(of=("self",))
             .select_related("site")
             .prefetch_related("lines__supplier_product__supplier"),
             pk=session_id,

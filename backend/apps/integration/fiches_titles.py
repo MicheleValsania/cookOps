@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.db import connections
 
+from apps.integration.fiches_db import fiches_db_tenant_id
 from apps.integration.models import RecipeSnapshot
 
 
@@ -56,10 +57,9 @@ def fetch_recipe_titles(organization_id, query: str = "", limit: int = 30) -> li
     limit = max(1, min(limit, 2000))
     query = query.strip()
 
-    if (
-        str(organization_id) == str(settings.DEFAULT_ORGANIZATION_ID)
-        and "fiches" in connections.databases
-    ):
+    fiches_tenant_id = fiches_db_tenant_id(organization_id)
+    if fiches_tenant_id is not None:
+        tenant_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TENANT_COLUMN", "tenant_id"), "tenant_id")
         table_name = _safe_identifier(getattr(settings, "FICHES_RECIPE_TABLE", "public.recipes"), "public.recipes")
         id_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_ID_COLUMN", "id"), "id")
         title_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TITLE_COLUMN", "title"), "title")
@@ -70,9 +70,9 @@ def fetch_recipe_titles(organization_id, query: str = "", limit: int = 30) -> li
             f"CASE WHEN ({data_col}->>'portions') ~ '^[0-9]+([.,][0-9]+)?$' "
             f"THEN REPLACE({data_col}->>'portions', ',', '.')::numeric ELSE NULL END, "
             f"COALESCE({data_col}->>'category', '') "
-            f"FROM {table_name} WHERE {title_col} IS NOT NULL"
+            f"FROM {table_name} WHERE {tenant_col} = %s AND {title_col} IS NOT NULL"
         )
-        params: list[object] = []
+        params: list[object] = [fiches_tenant_id]
 
         if active_col:
             sql += f" AND ({active_col} = TRUE OR {active_col} IS NULL)"
