@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.integration.models import DocumentType, IntegrationDocument
+from apps.integration.services import einvoice
 from apps.integration.services.document_storage import read_document_bytes
 
 PURCHASING_PRODUCT_CATEGORIES = [
@@ -30,6 +31,7 @@ class ClaudeExtractionResult:
     confidence: float | None = None
     error_message: str = ""
     extractor_version: str = "claude-v1"
+    extractor_name: str = "claude"
 
 
 def _build_schema_hint(document_type: str) -> dict[str, Any]:
@@ -319,4 +321,34 @@ def run_claude_extraction(document: IntegrationDocument) -> ClaudeExtractionResu
             normalized_payload={},
             error_message="Document file is missing or empty.",
         )
+    if document.document_type == DocumentType.INVOICE:
+        structured = _structured_invoice_result(file_bytes)
+        if structured is not None:
+            return structured
     return _run_claude_extraction(document, file_bytes)
+
+
+def _structured_invoice_result(file_bytes: bytes) -> ClaudeExtractionResult | None:
+    """Exact data from a Factur-X/CII/UBL e-invoice, without calling the AI."""
+    try:
+        parsed = einvoice.extract_structured_invoice(file_bytes)
+    except einvoice.EInvoiceError as exc:
+        # Structured but unreadable: say so instead of silently guessing with the AI.
+        return ClaudeExtractionResult(
+            status="failed",
+            raw_payload={"source": einvoice.EXTRACTOR_NAME},
+            normalized_payload={},
+            error_message=f"Fattura elettronica non leggibile: {exc}",
+            extractor_version=einvoice.EXTRACTOR_VERSION,
+            extractor_name=einvoice.EXTRACTOR_NAME,
+        )
+    if parsed is None:
+        return None
+    return ClaudeExtractionResult(
+        status="succeeded",
+        raw_payload={"source": einvoice.EXTRACTOR_NAME, "syntax": parsed.syntax, "warnings": parsed.warnings},
+        normalized_payload=parsed.payload,
+        confidence=100.0,
+        extractor_version=einvoice.EXTRACTOR_VERSION,
+        extractor_name=einvoice.EXTRACTOR_NAME,
+    )

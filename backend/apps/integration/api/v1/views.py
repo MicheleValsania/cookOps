@@ -1629,7 +1629,7 @@ class DocumentClaudeExtractView(APIView):
             result = run_claude_extraction(document)
             extraction = DocumentExtraction.objects.create(
                 document=document,
-                extractor_name="claude",
+                extractor_name=result.extractor_name,
                 extractor_version=result.extractor_version,
                 status=result.status,
                 raw_payload=result.raw_payload,
