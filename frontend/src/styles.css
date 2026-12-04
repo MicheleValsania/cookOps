@@ -1998,3 +1998,142 @@ hr {
 }
 
 
+
+/* Fiches product links (Fornitori) */
+.fiches-links {
+  grid-column: 1 / -1;
+}
+
+.fiches-links-group {
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 12px;
+}
+
+.fiches-links-supplier {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.fiches-links-supplier select {
+  max-width: 280px;
+}
+
+.fiches-links-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.fiches-links-badge.is-linked {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+.fiches-links-badge.is-suggested {
+  background: #fffbeb;
+  border-color: rgba(180, 83, 9, 0.4);
+}
+
+.fiches-links-badge.is-none {
+  background: var(--danger-soft);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.fiches-links-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.fiches-links-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.2fr) minmax(240px, 1.3fr) minmax(0, auto);
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.fiches-links-name {
+  font-weight: 600;
+}
+
+.fiches-links-meta {
+  font-size: 12px;
+}
+
+.fiches-links-choice {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fiches-links-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fiches-links-pack {
+  display: grid;
+  grid-template-columns: auto minmax(0, 90px) minmax(0, 80px);
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.fiches-links-pack .input,
+.fiches-links-choice .input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.fiches-links-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.fiches-links-error,
+.fiches-links-result {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.fiches-links-error,
+.fiches-links-result.is-error {
+  background: var(--danger-soft);
+}
+
+.fiches-links-result.is-ok {
+  background: var(--accent-soft);
+}
+
+.fiches-links-result.is-warn {
+  background: #fffbeb;
+}
+
+@media (max-width: 900px) {
+  .fiches-links-row {
+    grid-template-columns: 1fr;
+  }
+
+  .fiches-links-actions {
+    justify-content: flex-start;
+  }
+}
+
+.fiches-links-tabs .btn,
+.fiches-links-actions .btn {
+  width: auto;
+}

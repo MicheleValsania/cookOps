@@ -8,15 +8,12 @@ ignores updates older than the last applied invoice and flags large changes.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
-from django.conf import settings
-
+from apps.integration.services import fiches_api
 from apps.purchasing.models import Invoice
 
 FICHES_PRICE_PATH = "/integration/supplier-prices"
@@ -57,17 +54,6 @@ def line_purchase_unit_price(line) -> Decimal | None:
     if unit_price is not None and unit_price > 0:
         return unit_price.quantize(Decimal("0.0001"))
     return None
-
-
-def fiches_price_sync_enabled(organization_id) -> tuple[bool, str]:
-    if not getattr(settings, "FICHES_API_BASE_URL", "").strip():
-        return False, "FICHES_API_BASE_URL non configurato."
-    if not getattr(settings, "FICHES_API_SERVICE_TOKEN", "").strip():
-        return False, "FICHES_API_SERVICE_TOKEN non configurato."
-    # The Fiches service token is bound to the ChefSide tenant only.
-    if str(organization_id) != str(settings.DEFAULT_ORGANIZATION_ID):
-        return False, "Sincronizzazione prezzi Fiches disponibile solo per l'organizzazione ChefSide."
-    return True, ""
 
 
 def build_price_updates(invoice: Invoice) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -114,18 +100,7 @@ def build_price_updates(invoice: Invoice) -> tuple[list[dict[str, Any]], list[di
 
 
 def _http_post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
-    request = Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        method="POST",
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "X-Service-Token": settings.FICHES_API_SERVICE_TOKEN.strip(),
-        },
-    )
-    with urlopen(request, timeout=FICHES_PRICE_TIMEOUT_SECONDS) as response:
-        return json.loads(response.read().decode("utf-8") or "{}")
+    return fiches_api.post_json(url, payload, timeout=FICHES_PRICE_TIMEOUT_SECONDS)
 
 
 def _save_result(invoice: Invoice, result: dict[str, Any]) -> dict[str, Any]:
@@ -141,7 +116,7 @@ def push_invoice_prices_to_fiches(invoice: Invoice, *, post_json: PostJson | Non
 
     Never raises: price sync must not break invoice ingestion.
     """
-    enabled, reason = fiches_price_sync_enabled(invoice.site.organization_id)
+    enabled, reason = fiches_api.fiches_service_enabled(invoice.site.organization_id)
     if not enabled:
         return _save_result(invoice, {"status": "skipped", "reason": reason, "at": _now_iso()})
 
@@ -153,7 +128,7 @@ def push_invoice_prices_to_fiches(invoice: Invoice, *, post_json: PostJson | Non
         )
 
     sender = post_json or _http_post_json
-    url = f"{settings.FICHES_API_BASE_URL.strip().rstrip('/')}{FICHES_PRICE_PATH}"
+    url = fiches_api.fiches_api_url(FICHES_PRICE_PATH)
     summary: dict[str, int] = {}
     attention: list[dict[str, Any]] = []
     flagged = 0
