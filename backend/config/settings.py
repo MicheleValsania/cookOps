@@ -157,6 +157,13 @@ if not DEBUG and not COOKOPS_API_KEYS:
     raise ImproperlyConfigured("COOKOPS_API_KEYS must be configured when DJANGO_DEBUG is false.")
 COOKOPS_SESSION_TTL_SECONDS = int(os.getenv("COOKOPS_SESSION_TTL_SECONDS", "28800"))
 COOKOPS_LEGACY_LOGIN_ENABLED = os.getenv("COOKOPS_LEGACY_LOGIN_ENABLED", "true").lower() == "true"
+# Shared "historic access" passwords for people (web and Traccia mobile), separate from the technical
+# COOKOPS_API_KEYS. While empty, the API keys are still accepted as passwords for backward compatibility.
+COOKOPS_LEGACY_PASSWORDS = [
+    item.strip() for item in os.getenv("COOKOPS_LEGACY_PASSWORDS", "").split(",") if item.strip()
+]
+if set(COOKOPS_LEGACY_PASSWORDS) & set(COOKOPS_API_KEYS):
+    raise ImproperlyConfigured("COOKOPS_LEGACY_PASSWORDS must not reuse a value of COOKOPS_API_KEYS.")
 COOKOPS_REGISTRATION_INVITE_CODE = os.getenv("COOKOPS_REGISTRATION_INVITE_CODE", "").strip()
 COOKOPS_REGISTRATION_ENABLED = (
     os.getenv("COOKOPS_REGISTRATION_ENABLED", "false").lower() == "true"

@@ -25,6 +25,22 @@ class AuthApiTests(APITestCase):
         self.assertEqual(status_response.status_code, status.HTTP_200_OK)
         self.assertEqual(status_response.json()["organization"]["slug"], "chefside-france")
 
+    @override_settings(COOKOPS_LEGACY_PASSWORDS=["cuisine-2026"])
+    def test_dedicated_legacy_password_replaces_api_keys_for_people(self):
+        api_key_as_password = self.client.post("/api/v1/auth/login", {"password": "dev-api-key"}, format="json")
+        self.assertEqual(api_key_as_password.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        response = self.client.post("/api/v1/auth/login", {"password": "cuisine-2026"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # The technical key keeps working for integrations (X-API-Key header).
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.assertEqual(self.client.get("/api/v1/sites/").status_code, status.HTTP_200_OK)
+
+    def test_empty_password_is_rejected(self):
+        response = self.client.post("/api/v1/auth/login", {"password": ""}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_login_rejects_invalid_password(self):
         response = self.client.post(
             "/api/v1/auth/login",

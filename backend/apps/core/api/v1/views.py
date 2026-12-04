@@ -55,6 +55,15 @@ class HealthView(APIView):
         return Response({"status": "ok", "service": "cookops", "version": "v1"})
 
 
+def legacy_login_passwords() -> list[str]:
+    """Passwords accepted by the shared "historic access" login.
+
+    Dedicated COOKOPS_LEGACY_PASSWORDS when configured; otherwise, for backward compatibility,
+    the technical COOKOPS_API_KEYS (to be phased out).
+    """
+    return settings.COOKOPS_LEGACY_PASSWORDS or settings.COOKOPS_API_KEYS
+
+
 class LegacyLoginView(APIView):
     authentication_classes = []
     permission_classes = []
@@ -84,9 +93,9 @@ class LegacyLoginView(APIView):
                     .first()
                 )
         else:
-            matched = settings.COOKOPS_LEGACY_LOGIN_ENABLED and any(
-                secrets.compare_digest(password.encode("utf-8"), key.encode("utf-8"))
-                for key in settings.COOKOPS_API_KEYS
+            matched = bool(password) and settings.COOKOPS_LEGACY_LOGIN_ENABLED and any(
+                secrets.compare_digest(password.encode("utf-8"), accepted.encode("utf-8"))
+                for accepted in legacy_login_passwords()
             )
             if matched:
                 organization = Organization.objects.get(pk=settings.DEFAULT_ORGANIZATION_ID)
