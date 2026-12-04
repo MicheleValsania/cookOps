@@ -78,6 +78,8 @@ def _normalize_fiche_payload_from_v11(fiche: dict[str, Any]) -> dict[str, Any]:
         "haccp_profiles": fiche.get("haccp_profiles") or [],
         "storage_profiles": fiche.get("storage_profiles") or [],
         "label_hints": fiche.get("label_hints"),
+        "batch_yield": fiche.get("batch_yield"),
+        "selling_price": fiche.get("selling_price"),
         "warnings": fiche.get("warnings") or [],
     }
 
@@ -121,10 +123,22 @@ def _map_fiche_to_v11_export(fiche: dict[str, Any], fallback_summary: dict[str, 
                 "supplier_code": ingredient.get("supplierCode"),
                 "unit_price_value": ingredient.get("unitPrice"),
                 "unit_price_unit": ingredient.get("unitPriceUnit"),
+                "sub_fiche_id": ingredient.get("subFicheId") or None,
+                "yield_pct": ingredient.get("yieldPct"),
             }
             for ingredient in ingredients
             if isinstance(ingredient, dict)
         ],
+        "batch_yield": (
+            {"value": fiche.get("batchYieldQty"), "unit": fiche.get("batchYieldUnit")}
+            if fiche.get("batchYieldQty") and fiche.get("batchYieldUnit")
+            else None
+        ),
+        "selling_price": (
+            {"ttc": fiche.get("sellingPriceTtc"), "vat_rate_pct": fiche.get("vatRatePct") or 10}
+            if fiche.get("sellingPriceTtc")
+            else None
+        ),
         "procedure_steps": fiche.get("steps") or [],
         "haccp_profiles": haccp_profiles,
         "storage_profiles": storage_profiles,
