@@ -49,6 +49,7 @@ from apps.integration.services.claude_extractor import run_claude_extraction
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_client import DriveClient, DriveClientError
 from apps.integration.services.drive_importer import import_drive_assets_for_site
+from apps.integration.services.fiches_price_sync import push_invoice_prices_to_fiches
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
 from apps.inventory.models import InventoryMovement, Lot, LotStatus, MovementType, SourceType
 from apps.purchasing.api.v1.serializers import GoodsReceiptSerializer, InvoiceSerializer
@@ -1518,6 +1519,7 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
                 flow_summary = _ensure_goods_receipt_stock_movements(instance)
             else:
                 flow_summary = _ensure_invoice_fallback_movements(instance)
+                flow_summary["fiches_price_sync"] = push_invoice_prices_to_fiches(instance).get("status")
             metadata = document.metadata if isinstance(document.metadata, dict) else {}
             metadata["ingest"] = {
                 "status": "completed",

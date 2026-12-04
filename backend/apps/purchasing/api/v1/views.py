@@ -3,6 +3,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.integration.services.fiches_price_sync import push_invoice_prices_to_fiches
 from apps.integration.import_batches import complete_batch, fail_batch, find_completed_batch, start_batch
 from apps.core.api.tenancy import organization_id_for
 from apps.purchasing.api.v1.serializers import (
@@ -87,6 +88,7 @@ class InvoiceViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.Ge
             serializer = self.get_serializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            push_invoice_prices_to_fiches(instance)
             data = self.get_serializer(instance).data
             complete_batch(batch, status.HTTP_201_CREATED, data)
             headers = self.get_success_headers(data)
