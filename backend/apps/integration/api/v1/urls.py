@@ -20,6 +20,7 @@ from apps.integration.api.v1.haccp_views import (
     HaccpScheduleDetailView,
     HaccpScheduleListCreateView,
 )
+from apps.integration.api.v1.fiches_link_views import FichesProductLinksView, FichesSupplierLinksView
 from apps.integration.api.v1.cleaning_views import (
     CleaningBatchCompleteView,
     CleaningCategoryDetailView,
@@ -67,6 +68,16 @@ urlpatterns = [
         "integration/fiches/snapshots/import-envelope/",
         FicheSnapshotEnvelopeImportView.as_view(),
         name="integration-fiches-snapshot-envelope-import",
+    ),
+    path(
+        "integration/fiches/product-links/",
+        FichesProductLinksView.as_view(),
+        name="integration-fiches-product-links",
+    ),
+    path(
+        "integration/fiches/supplier-links/",
+        FichesSupplierLinksView.as_view(),
+        name="integration-fiches-supplier-links",
     ),
     path(
         "integration/fiches/recipe-titles/",

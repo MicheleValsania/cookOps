@@ -7,12 +7,12 @@ from datetime import datetime, timezone as dt_timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.db import connections
 from django.utils.dateparse import parse_datetime
 
+from apps.integration.services import fiches_api
 from apps.integration.fiches_db import fiches_db_tenant_id, fiches_db_unavailable_detail
 from apps.integration.models import RecipeSnapshot
 
@@ -89,14 +89,7 @@ def _normalize_text(value: Any) -> str:
 
 
 def _http_get_json(url: str) -> Any:
-    headers = {"Accept": "application/json"}
-    service_token = getattr(settings, "FICHES_API_SERVICE_TOKEN", "").strip()
-    if service_token:
-        headers["X-Service-Token"] = service_token
-    request = Request(url, headers=headers)
-    with urlopen(request, timeout=30) as response:
-        raw = response.read().decode("utf-8")
-    return json.loads(raw)
+    return fiches_api.get_json(url)
 
 
 def _map_fiche_to_v11_export(fiche: dict[str, Any], fallback_summary: dict[str, Any] | None = None) -> dict[str, Any]:

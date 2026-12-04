@@ -3,6 +3,7 @@ import { apiFetch, clearAccessToken, getAccessToken, getApiBase, getAuthHeaders 
 import AuthPortal from "./components/AuthPortal";
 import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
+import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 
 const FICHES_RECETTES_URL = (import.meta.env.VITE_FICHES_RECETTES_URL ?? "").toString().trim();
@@ -7456,6 +7457,7 @@ function App() {
 
           {nav === "fornitori" && (
             <div className="grid">
+              <FichesLinksWorkspace t={t} />
               <section className="panel">
                 <div className="library-header">
                   <div>
