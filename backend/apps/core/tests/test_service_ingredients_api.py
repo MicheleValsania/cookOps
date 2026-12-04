@@ -242,3 +242,95 @@ class ServiceIngredientsApiTests(TestCase):
         self.assertEqual(by_ingredient["aretes de poisson"]["unit"], "kg")
         self.assertEqual(by_ingredient["aretes de poisson"]["source_type"], "derived_recipe")
         self.assertEqual(by_ingredient["aretes de poisson"]["source_recipe_title"], "bouillon de poisson")
+
+    def _sync_single_entry(self, fiche_id, title, expected_qty="4.000"):
+        self.client.post(
+            "/api/v1/servizio/menu-entries/sync",
+            {
+                "site_id": str(self.site.id),
+                "service_date": "2026-02-27",
+                "entries": [
+                    {
+                        "space_key": "menu-giorno",
+                        "title": title,
+                        "fiche_product_id": str(fiche_id),
+                        "expected_qty": expected_qty,
+                    }
+                ],
+            },
+            format="json",
+        )
+        response = self.client.get(
+            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
+        )
+        self.assertEqual(response.status_code, 200)
+        return {row["ingredient"]: row for row in response.json()["rows"]}
+
+    def test_explicit_sub_recipe_link_uses_batch_yield_and_ingredient_yield(self):
+        fond_id = uuid.uuid4()
+        plat_id = uuid.uuid4()
+        RecipeSnapshot.objects.create(
+            fiche_product_id=fond_id,
+            title="Fond brun maison",
+            snapshot_hash="hash-fond",
+            portions="10",
+            payload={
+                "batch_yield": {"value": 5, "unit": "l"},
+                "ingredients": [
+                    {"ingredient_name_raw": "Os de veau", "quantity_raw": "3 kg", "supplier_name": "Boucherie"},
+                ],
+            },
+        )
+        RecipeSnapshot.objects.create(
+            fiche_product_id=plat_id,
+            title="Joue de boeuf",
+            snapshot_hash="hash-plat",
+            portions="4",
+            payload={
+                "ingredients": [
+                    # Title differs from the fiche title: only the explicit link can resolve it.
+                    {"ingredient_name_raw": "Fond", "quantity_raw": "500 ml", "sub_fiche_id": str(fond_id)},
+                    {
+                        "ingredient_name_raw": "Joue de boeuf",
+                        "quantity_raw": "700 g",
+                        "supplier_name": "Boucherie",
+                        "yield_pct": 70,
+                    },
+                ]
+            },
+        )
+
+        rows = self._sync_single_entry(plat_id, "Joue de boeuf")
+
+        self.assertNotIn("Fond", rows)
+        # 500 ml of a 5 l batch -> 10% of 3 kg bones
+        self.assertEqual(Decimal(str(rows["Os de veau"]["qty_total"])), Decimal("0.3"))
+        self.assertEqual(rows["Os de veau"]["source_recipe_title"], "Fond brun maison")
+        # 700 g net at 70% yield -> 1 kg to buy
+        self.assertEqual(Decimal(str(rows["Joue de boeuf"]["qty_total"])), Decimal("1"))
+
+    def test_batch_yield_with_incompatible_unit_falls_back_to_portions(self):
+        sauce_id = uuid.uuid4()
+        plat_id = uuid.uuid4()
+        RecipeSnapshot.objects.create(
+            fiche_product_id=sauce_id,
+            title="Sauce",
+            snapshot_hash="hash-sauce",
+            portions="10",
+            payload={
+                "batch_yield": {"value": 2, "unit": "kg"},
+                "ingredients": [{"name": "Tomate", "qty": "2.000", "unit": "kg", "supplier": "Orto"}],
+            },
+        )
+        RecipeSnapshot.objects.create(
+            fiche_product_id=plat_id,
+            title="Pates",
+            snapshot_hash="hash-pates",
+            portions="4",
+            payload={"ingredients": [{"name": "Sauce", "qty": "2", "unit": "pc", "sub_fiche_id": str(sauce_id)}]},
+        )
+
+        rows = self._sync_single_entry(plat_id, "Pates")
+
+        # 2 portions of a 10-portion sauce -> 20% of 2 kg
+        self.assertEqual(Decimal(str(rows["Tomate"]["qty_total"])), Decimal("0.4"))

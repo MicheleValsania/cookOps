@@ -97,6 +97,8 @@ def extract_ingredients(payload: dict[str, Any]) -> list[dict[str, Any]]:
             or item.get("code")
             or ""
         )
+        sub_fiche_id = item.get("sub_fiche_id") or item.get("subFicheId") or ""
+        yield_pct = _to_decimal(item.get("yield_pct") if item.get("yield_pct") is not None else item.get("yieldPct"))
         result.append(
             {
                 "name": str(name).strip(),
@@ -104,6 +106,27 @@ def extract_ingredients(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "unit": str(unit).strip(),
                 "supplier": str(supplier).strip(),
                 "supplier_code": str(supplier_code).strip(),
+                "sub_fiche_id": str(sub_fiche_id).strip(),
+                "yield_pct": yield_pct if Decimal("0") < yield_pct < Decimal("100") else None,
             }
         )
     return result
+
+
+def gross_qty(qty: Decimal, yield_pct: Decimal | None) -> Decimal:
+    """Purchased quantity for a net recipe quantity with a usable yield below 100%."""
+    if yield_pct is None or yield_pct <= 0 or yield_pct >= 100:
+        return qty
+    return qty * Decimal("100") / yield_pct
+
+
+def batch_yield_of(payload: dict[str, Any]) -> tuple[Decimal, str] | None:
+    """Normalized total quantity produced by a recipe snapshot, when declared."""
+    batch = payload.get("batch_yield") if isinstance(payload, dict) else None
+    if not isinstance(batch, dict):
+        return None
+    value = _to_decimal(batch.get("value"))
+    unit = str(batch.get("unit") or "").strip()
+    if value <= 0 or not unit:
+        return None
+    return normalize_qty_unit(value, unit)

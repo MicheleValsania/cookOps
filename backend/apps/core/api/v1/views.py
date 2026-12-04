@@ -27,7 +27,12 @@ from apps.core.api.v1.serializers import (
     SiteWriteSerializer,
 )
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
-from apps.core.services.service_ingredients import extract_ingredients, normalize_qty_unit
+from apps.core.services.service_ingredients import (
+    batch_yield_of,
+    extract_ingredients,
+    gross_qty,
+    normalize_qty_unit,
+)
 from apps.integration.models import RecipeSnapshot
 from apps.core.api.tokens import issue_access_token
 
@@ -637,6 +642,37 @@ class ServiceIngredientsView(APIView):
             return snapshot
         return snapshots.filter(title__icontains=title).order_by("-source_updated_at", "-created_at").first()
 
+    @classmethod
+    def _resolve_nested_snapshot(cls, ingredient: dict, organization_id):
+        """Explicit Fiches sub-recipe link first, then the historical title match."""
+        sub_fiche_id = str(ingredient.get("sub_fiche_id") or "").strip()
+        if sub_fiche_id:
+            try:
+                fiche_uuid = uuid.UUID(sub_fiche_id)
+            except (ValueError, TypeError):
+                fiche_uuid = None
+            if fiche_uuid:
+                linked = (
+                    RecipeSnapshot.objects.filter(organization_id=organization_id, fiche_product_id=fiche_uuid)
+                    .order_by("-source_updated_at", "-created_at")
+                    .first()
+                )
+                if linked:
+                    return linked
+        return cls._resolve_snapshot_for_ingredient_title(ingredient.get("name") or "", organization_id)
+
+    @staticmethod
+    def _nested_multiplier(qty_total: Decimal, unit: str | None, nested_snapshot) -> Decimal:
+        """Share of the nested recipe needed: by declared batch yield when units match, else by portions."""
+        batch = batch_yield_of(nested_snapshot.payload or {})
+        if batch:
+            batch_qty, batch_unit = batch
+            needed_qty, needed_unit = normalize_qty_unit(qty_total, unit)
+            if needed_unit == batch_unit and batch_qty > 0:
+                return needed_qty / batch_qty
+        nested_portions = nested_snapshot.portions if nested_snapshot.portions and nested_snapshot.portions > 0 else None
+        return qty_total / nested_portions if nested_portions else qty_total
+
     @staticmethod
     def _resolve_snapshot_for_ingredient_title(title: str, organization_id):
         cleaned = (title or "").strip()
@@ -791,10 +827,7 @@ class ServiceIngredientsView(APIView):
             supplier = ing.get("supplier") or "Senza fornitore"
             supplier_code = (ing.get("supplier_code") or "").strip()
 
-            nested_snapshot = self._resolve_snapshot_for_ingredient_title(
-                ingredient_name,
-                snapshot.organization_id,
-            )
+            nested_snapshot = self._resolve_nested_snapshot(ing, snapshot.organization_id)
             nested_key = ""
             if nested_snapshot:
                 nested_key = str(nested_snapshot.fiche_product_id).lower()
@@ -803,8 +836,7 @@ class ServiceIngredientsView(APIView):
                     nested_snapshot = None
 
             if nested_snapshot and qty_total > 0:
-                nested_portions = nested_snapshot.portions if nested_snapshot.portions and nested_snapshot.portions > 0 else None
-                nested_multiplier = qty_total / nested_portions if nested_portions else qty_total
+                nested_multiplier = self._nested_multiplier(qty_total, ing.get("unit"), nested_snapshot)
                 nested_visited = set(visited)
                 if nested_key:
                     nested_visited.add(nested_key)
@@ -843,7 +875,7 @@ class ServiceIngredientsView(APIView):
                     expanded.extend(nested_items)
                     continue
 
-            qty_normalized, unit_normalized = normalize_qty_unit(qty_total, ing.get("unit"))
+            qty_normalized, unit_normalized = normalize_qty_unit(gross_qty(qty_total, ing.get("yield_pct")), ing.get("unit"))
             expanded.append(
                 {
                     "ingredient": ingredient_name,
