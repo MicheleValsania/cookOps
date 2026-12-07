@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from rest_framework import authentication, exceptions
 
 from apps.core.models import Organization, OrganizationMembership
-from apps.core.api.tokens import read_access_token
+from apps.core.api.tokens import read_access_token, remembered_credential_is_current
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,8 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
                     )
                 except (OrganizationMembership.DoesNotExist, ValueError, TypeError) as exc:
                     raise exceptions.AuthenticationFailed("Session membership is unavailable.") from exc
+                if not remembered_credential_is_current(payload, user=membership.user):
+                    raise exceptions.AuthenticationFailed("Password changed: sign in again.")
                 return (
                     CookOpsPrincipal(
                         organization=organization,
@@ -66,6 +68,8 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
                     ),
                     payload,
                 )
+            if not remembered_credential_is_current(payload):
+                raise exceptions.AuthenticationFailed("Password changed: sign in again.")
             return (
                 CookOpsPrincipal(
                     organization=organization,
