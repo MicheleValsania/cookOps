@@ -156,6 +156,10 @@ COOKOPS_API_KEYS = [
 if not DEBUG and not COOKOPS_API_KEYS:
     raise ImproperlyConfigured("COOKOPS_API_KEYS must be configured when DJANGO_DEBUG is false.")
 COOKOPS_SESSION_TTL_SECONDS = int(os.getenv("COOKOPS_SESSION_TTL_SECONDS", "28800"))
+# "Stay signed in on this device" sessions (e.g. kitchen tablets running Traccia). Default 30 days.
+COOKOPS_REMEMBER_TTL_SECONDS = max(
+    COOKOPS_SESSION_TTL_SECONDS, int(os.getenv("COOKOPS_REMEMBER_TTL_SECONDS", str(30 * 24 * 3600)))
+)
 COOKOPS_LEGACY_LOGIN_ENABLED = os.getenv("COOKOPS_LEGACY_LOGIN_ENABLED", "true").lower() == "true"
 # Shared "historic access" passwords for people (web and Traccia mobile), separate from the technical
 # COOKOPS_API_KEYS. While empty, the API keys are still accepted as passwords for backward compatibility.

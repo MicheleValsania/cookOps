@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import override_settings
@@ -157,3 +160,69 @@ class AuthApiTests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         revoked = self.client.get("/api/v1/auth/status")
         self.assertEqual(revoked.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class RememberedDeviceSessionTests(APITestCase):
+    """"Stay signed in on this device": long sessions that die when the password changes."""
+
+    NINE_HOURS = 9 * 3600
+
+    def setUp(self):
+        cache.clear()
+        self.now = 1_800_000_000.0
+
+    def _clock(self):
+        return patch("django.core.signing.time.time", side_effect=lambda: self.now)
+
+    def _login(self, **body):
+        with self._clock():
+            return self.client.post("/api/v1/auth/login", body, format="json")
+
+    def _status(self, token: str):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        with self._clock():
+            return self.client.get("/api/v1/auth/status")
+
+    @override_settings(COOKOPS_LEGACY_PASSWORDS=["cuisine-2026"])
+    def test_remembered_session_outlives_the_normal_session(self):
+        normal = self._login(password="cuisine-2026").json()
+        remembered = self._login(password="cuisine-2026", remember=True).json()
+        self.assertEqual(normal["expires_in"], 8 * 3600)
+        self.assertEqual(remembered["expires_in"], 30 * 24 * 3600)
+        self.assertTrue(remembered["remember"])
+
+        self.now += self.NINE_HOURS
+        self.assertEqual(self._status(normal["token"]).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self._status(remembered["token"]).status_code, status.HTTP_200_OK)
+
+        self.now += 31 * 24 * 3600
+        self.assertEqual(self._status(remembered["token"]).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_remembered_shared_session_is_revoked_when_the_shared_password_changes(self):
+        with override_settings(COOKOPS_LEGACY_PASSWORDS=["cuisine-2026"]):
+            token = self._login(password="cuisine-2026", remember=True).json()["token"]
+            self.assertEqual(self._status(token).status_code, status.HTTP_200_OK)
+        with override_settings(COOKOPS_LEGACY_PASSWORDS=["cuisine-2027"]):
+            self.assertEqual(self._status(token).status_code, status.HTTP_401_UNAUTHORIZED)
+        # Keeping the old value next to a new one keeps existing devices signed in.
+        with override_settings(COOKOPS_LEGACY_PASSWORDS=["cuisine-2027", "cuisine-2026"]):
+            self.assertEqual(self._status(token).status_code, status.HTTP_200_OK)
+
+    def test_remembered_personal_session_is_revoked_when_the_user_password_changes(self):
+        user = get_user_model().objects.create_user(
+            username="chef@example.com", email="chef@example.com", password="first-password-123"
+        )
+        OrganizationMembership.objects.create(
+            organization_id=settings.DEFAULT_ORGANIZATION_ID, user=user, role=OrganizationMembership.Role.MANAGER
+        )
+        token = self._login(email="chef@example.com", password="first-password-123", remember=True).json()["token"]
+        self.assertEqual(self._status(token).status_code, status.HTTP_200_OK)
+
+        user.set_password("second-password-456")
+        user.save()
+        self.assertEqual(self._status(token).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_tampered_token_is_rejected(self):
+        token = self._login(password="dev-api-key", remember=True).json()["token"]
+        tampered = token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")
+        self.assertEqual(self._status(tampered).status_code, status.HTTP_401_UNAUTHORIZED)

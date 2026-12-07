@@ -34,7 +34,7 @@ from apps.core.services.service_ingredients import (
     normalize_qty_unit,
 )
 from apps.integration.models import RecipeSnapshot
-from apps.core.api.tokens import issue_access_token
+from apps.core.api.tokens import access_token_ttl, issue_access_token, legacy_login_passwords
 
 PERMANENT_SERVICE_DATE = date(1900, 1, 1)
 SCHEDULE_PERMANENT = "permanent"
@@ -55,15 +55,6 @@ class HealthView(APIView):
         return Response({"status": "ok", "service": "cookops", "version": "v1"})
 
 
-def legacy_login_passwords() -> list[str]:
-    """Passwords accepted by the shared "historic access" login.
-
-    Dedicated COOKOPS_LEGACY_PASSWORDS when configured; otherwise, for backward compatibility,
-    the technical COOKOPS_API_KEYS (to be phased out).
-    """
-    return settings.COOKOPS_LEGACY_PASSWORDS or settings.COOKOPS_API_KEYS
-
-
 class LegacyLoginView(APIView):
     authentication_classes = []
     permission_classes = []
@@ -82,6 +73,7 @@ class LegacyLoginView(APIView):
         payload = request.data or {}
         email = str(payload.get("email") or "").strip().lower()
         password = str(payload.get("password") or "")
+        remember = str(payload.get("remember") or "").lower() in {"1", "true", "yes", "on"}
         membership = None
         if email:
             user = get_user_model().objects.filter(email__iexact=email, is_active=True).first()
@@ -119,11 +111,15 @@ class LegacyLoginView(APIView):
             user_id=getattr(user, "id", None),
             role=role,
             kind=kind,
+            remember=remember,
+            # Personal sessions follow the user's password hash, shared ones the shared password.
+            credential=user.password if user else password,
         )
         return Response(
             {
                 "token": token,
-                "expires_in": settings.COOKOPS_SESSION_TTL_SECONDS,
+                "expires_in": access_token_ttl(remember),
+                "remember": remember,
                 "organization": {
                     "id": str(organization.id),
                     "name": organization.name,
