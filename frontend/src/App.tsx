@@ -3239,12 +3239,6 @@ function App() {
           setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
           return;
         }
-        if (newCleaningCadence !== "after_use") {
-          await apiFetch("/haccp/cleaning/plans/generate/", {
-            method: "POST",
-            body: JSON.stringify({ plan_id: (body as CleaningPlan).id, horizon_days: 14 }),
-          });
-        }
       } else {
         const existing = cleaningPlans.find((plan) => (
           plan.element === element.id
@@ -3273,12 +3267,6 @@ function App() {
         if (!res.ok) {
           setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
           return;
-        }
-        if (newCleaningCadence !== "after_use") {
-          await apiFetch("/haccp/cleaning/plans/generate/", {
-            method: "POST",
-            body: JSON.stringify({ plan_id: (body as CleaningPlan).id, horizon_days: 14 }),
-          });
         }
       }
     }
