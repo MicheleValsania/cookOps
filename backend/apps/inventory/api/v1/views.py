@@ -6,7 +6,6 @@ import uuid
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.utils import timezone as dj_timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -29,6 +28,13 @@ from apps.inventory.models import (
     InventorySessionStatus,
     MovementType,
     StockPoint,
+)
+from apps.inventory.sessions import (
+    close_session,
+    current_stock_map,
+    merge_stock_points,
+    session_suggestions,
+    session_summary,
 )
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.purchasing.models import GoodsReceipt, GoodsReceiptLine, Invoice, InvoiceLine
@@ -79,30 +85,6 @@ def _movement_group_key(m: InventoryMovement) -> tuple[str, str]:
     if m.supplier_product_id and m.supplier_product:
         return (f"product:{m.supplier_product_id}", unit)
     return (_movement_label(m), unit)
-
-
-def _current_stock_map_for_site(site_id: str) -> dict[tuple[str, str], dict[str, Decimal | datetime | str]]:
-    rows: dict[tuple[str, str], dict[str, Decimal | datetime | str]] = defaultdict(
-        lambda: {"current_stock": Decimal("0"), "last_movement_at": None}
-    )
-    movements = (
-        InventoryMovement.objects.select_related("supplier_product")
-        .filter(Q(site_id=site_id) | Q(lot__site_id=site_id))
-        .order_by("-happened_at", "-id")
-    )
-    for movement in movements:
-        if not movement.supplier_product_id:
-            continue
-        key = (str(movement.supplier_product_id), str(movement.qty_unit or "").strip().lower())
-        row = rows[key]
-        qty = Decimal(str(movement.qty_value or "0"))
-        if movement.movement_type == MovementType.OUT:
-            row["current_stock"] = Decimal(str(row["current_stock"])) - qty
-        else:
-            row["current_stock"] = Decimal(str(row["current_stock"])) + qty
-        if row["last_movement_at"] is None or movement.happened_at > row["last_movement_at"]:
-            row["last_movement_at"] = movement.happened_at
-    return rows
 
 
 class InventoryStockSummaryView(APIView):
@@ -332,7 +314,7 @@ class InventoryProductSearchView(APIView):
         active_only = str(request.query_params.get("active_only") or "1").strip().lower() not in {"0", "false", "no"}
         only_stocked = str(request.query_params.get("only_stocked") or "0").strip().lower() in {"1", "true", "yes"}
 
-        stock_map = _current_stock_map_for_site(site_id)
+        stock_map = current_stock_map(site_id)
         queryset = SupplierProduct.objects.select_related("supplier").filter(
             supplier__organization_id=organization_id_for(request)
         )
@@ -472,7 +454,7 @@ class InventorySessionLinesBulkUpsertView(APIView):
             return Response({"detail": "session is not editable."}, status=status.HTTP_400_BAD_REQUEST)
         serializer = InventoryCountLineBulkUpsertSerializer(data=request.data or {})
         serializer.is_valid(raise_exception=True)
-        stock_map = _current_stock_map_for_site(str(session.site_id))
+        stock_map = current_stock_map(str(session.site_id))
         saved_lines = []
         for idx, row in enumerate(serializer.validated_data["lines"]):
             product = get_object_or_404(
@@ -541,51 +523,46 @@ class InventorySessionLineDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _tenant_session(request, session_id, *, lock=False):
+    queryset = InventorySession.objects.select_related("site", "sector")
+    if lock:
+        queryset = queryset.select_for_update(of=("self",))
+    return get_object_or_404(queryset, pk=session_id, site__organization_id=organization_id_for(request))
+
+
+class InventorySessionSummaryView(APIView):
+    def get(self, request, session_id):
+        return Response(session_summary(_tenant_session(request, session_id)))
+
+
+class InventorySessionSuggestionsView(APIView):
+    def get(self, request, session_id):
+        return Response(session_suggestions(_tenant_session(request, session_id)))
+
+
 class InventorySessionCloseView(APIView):
     @transaction.atomic
     def post(self, request, session_id):
-        session = get_object_or_404(
-            InventorySession.objects.select_for_update(of=("self",))
-            .select_related("site")
-            .prefetch_related("lines__supplier_product__supplier"),
-            pk=session_id,
-            site__organization_id=organization_id_for(request),
-        )
+        session = _tenant_session(request, session_id, lock=True)
         if session.status == InventorySessionStatus.CLOSED:
             return Response({"detail": "session already closed."}, status=status.HTTP_400_BAD_REQUEST)
         if session.status == InventorySessionStatus.CANCELLED:
             return Response({"detail": "cancelled session cannot be closed."}, status=status.HTTP_400_BAD_REQUEST)
-        now = dj_timezone.now()
-        created = 0
-        for line in session.lines.all():
-            delta = Decimal(str(line.delta_qty or "0"))
-            if delta == 0:
-                continue
-            InventoryMovement.objects.create(
-                site=session.site,
-                lot=None,
-                supplier_product=line.supplier_product,
-                supplier_code=line.supplier_product.supplier_sku,
-                raw_product_name=line.supplier_product.name,
-                movement_type=MovementType.IN if delta > 0 else MovementType.OUT,
-                qty_value=abs(delta),
-                qty_unit=line.qty_unit,
-                happened_at=now,
-                ref_type="inventory_session_close",
-                ref_id=str(session.id),
-            )
-            created += 1
-        session.status = InventorySessionStatus.CLOSED
-        session.closed_at = now
-        session.save(update_fields=["status", "closed_at", "updated_at"])
-        return Response(
-            {
-                "session_id": str(session.id),
-                "created_adjustments": created,
-                "closed_at": now.isoformat().replace("+00:00", "Z"),
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response(close_session(session), status=status.HTTP_200_OK)
+
+
+class StockPointMergeView(APIView):
+    def post(self, request, point_id):
+        organization_id = organization_id_for(request)
+        source = get_object_or_404(StockPoint, pk=point_id, site__organization_id=organization_id)
+        target_id = str((request.data or {}).get("into") or "").strip()
+        if not target_id:
+            return Response({"detail": "into is required."}, status=status.HTTP_400_BAD_REQUEST)
+        target = get_object_or_404(StockPoint, pk=target_id, site_id=source.site_id)
+        if target.id == source.id:
+            return Response({"detail": "cannot merge a stock point into itself."}, status=status.HTTP_400_BAD_REQUEST)
+        moved = merge_stock_points(source, target)
+        return Response({"merged_into": str(target.id), "moved_lines": moved}, status=status.HTTP_200_OK)
 
 
 class InventoryApplyView(APIView):
