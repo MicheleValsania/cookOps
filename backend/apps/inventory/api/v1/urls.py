@@ -8,6 +8,9 @@ from apps.inventory.api.v1.views import (
     InventorySectorListCreateView,
     InventoryRebuildFromPurchasingView,
     InventorySessionCloseView,
+    InventorySessionSummaryView,
+    InventorySessionSuggestionsView,
+    StockPointMergeView,
     InventorySessionDetailView,
     InventorySessionLineDetailView,
     InventorySessionLinesBulkUpsertView,
@@ -88,5 +91,20 @@ urlpatterns = [
         "inventory/sessions/<uuid:session_id>/close/",
         InventorySessionCloseView.as_view(),
         name="inventory-session-close",
+    ),
+    path(
+        "inventory/sessions/<uuid:session_id>/summary/",
+        InventorySessionSummaryView.as_view(),
+        name="inventory-session-summary",
+    ),
+    path(
+        "inventory/sessions/<uuid:session_id>/suggestions/",
+        InventorySessionSuggestionsView.as_view(),
+        name="inventory-session-suggestions",
+    ),
+    path(
+        "inventory/stock-points/<uuid:point_id>/merge/",
+        StockPointMergeView.as_view(),
+        name="inventory-stock-point-merge",
     ),
 ]

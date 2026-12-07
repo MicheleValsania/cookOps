@@ -4,6 +4,7 @@ import AuthPortal from "./components/AuthPortal";
 import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
 import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
+import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 
 const FICHES_RECETTES_URL = (import.meta.env.VITE_FICHES_RECETTES_URL ?? "").toString().trim();
@@ -87,19 +88,6 @@ type SiteItem = {
   is_active: boolean;
 };
 
-type InventoryMovementItem = {
-  id: string;
-  movement_type: "IN" | "OUT" | "ADJUST" | "TRANSFER";
-  qty_value: string;
-  qty_unit: string;
-  happened_at: string;
-  ref_type?: string | null;
-  ref_id?: string | null;
-  supplier_product_name?: string | null;
-  supplier_code?: string | null;
-  raw_product_name?: string | null;
-};
-
 type StockSummaryItem = {
   product_key: string;
   product_label: string;
@@ -118,76 +106,6 @@ type StockSummaryItem = {
   weighted_avg_cost?: string | null;
   stock_value?: string | null;
   last_movement_at?: string | null;
-};
-
-type InventorySectorItem = {
-  id: string;
-  site: string;
-  site_name?: string;
-  name: string;
-  code?: string | null;
-  sort_order: number;
-  is_active: boolean;
-};
-
-type StockPointItem = {
-  id: string;
-  site: string;
-  site_name?: string;
-  sector: string;
-  sector_name?: string;
-  name: string;
-  code?: string | null;
-  sort_order: number;
-  is_active: boolean;
-  metadata?: Record<string, unknown> | null;
-};
-
-type InventorySessionItem = {
-  id: string;
-  site: string;
-  site_name?: string;
-  sector?: string | null;
-  sector_name?: string | null;
-  label?: string | null;
-  status: "draft" | "in_progress" | "closed" | "cancelled";
-  source_app: string;
-  count_scope: "site" | "sector" | "point";
-  notes?: string | null;
-  started_at: string;
-  closed_at?: string | null;
-};
-
-type InventoryProductItem = {
-  supplier_product_id: string;
-  supplier_id: string;
-  supplier_name: string;
-  supplier_code?: string | null;
-  product_name: string;
-  category?: string | null;
-  qty_unit: string;
-  current_stock: string;
-  last_movement_at?: string | null;
-  active: boolean;
-};
-
-type InventorySessionLineItem = {
-  id?: string;
-  session?: string;
-  stock_point?: string | null;
-  stock_point_name?: string | null;
-  supplier_product: string;
-  supplier_product_name?: string | null;
-  supplier_id?: string | null;
-  supplier_name?: string | null;
-  supplier_code?: string | null;
-  qty_value: string;
-  qty_unit: string;
-  expected_qty?: string;
-  delta_qty?: string;
-  line_order?: number;
-  metadata?: Record<string, unknown> | null;
-  counted_at?: string | null;
 };
 
 type HaccpOcrQueueItem = {
@@ -603,7 +521,6 @@ function writeMenuSpacesCache(cache: Record<string, MenuSpace[]>) {
   localStorage.setItem(MENU_SPACES_CACHE_STORAGE_KEY, JSON.stringify(cache));
 }
 
-
 function normalizeSearchText(value: unknown): string {
   return String(value ?? "")
     .normalize("NFD")
@@ -611,7 +528,6 @@ function normalizeSearchText(value: unknown): string {
     .toLowerCase()
     .trim();
 }
-
 
 function normalizeWeekdays(rawValue: unknown): number[] {
   if (!Array.isArray(rawValue)) return [];
@@ -806,11 +722,6 @@ function getTodayIsoDate() {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function formatDateTime(value?: string | null) {
-  if (!value) return "-";
-  return String(value).replace("T", " ").replace("Z", "").slice(0, 16);
 }
 
 function readReportFilters() {
@@ -1177,7 +1088,6 @@ function App() {
   const [salesDate, setSalesDate] = useState(getTodayIsoDate());
   const [posSourceId, setPosSourceId] = useState("");
   const [salesLines, setSalesLines] = useState('[{"pos_name":"Pizza Margherita","qty":12}]');
-  const [inventoryMovements, setInventoryMovements] = useState<InventoryMovementItem[]>([]);
   const [stockSummaryRows, setStockSummaryRows] = useState<StockSummaryItem[]>([]);
   const [isInventoryLoading, setIsInventoryLoading] = useState(false);
   const [isApplyingInventory, setIsApplyingInventory] = useState(false);
@@ -1186,25 +1096,6 @@ function App() {
   const [inventoryLinesJson, setInventoryLinesJson] = useState('[{"supplier_code":"82233","raw_product_name":"LIEU NOIR VDK 2/4 A.N.E","qty_unit":"kg","qty_value":"40.000"}]');
   const [stockSearch, setStockSearch] = useState("");
   const [lastInventoryApplied, setLastInventoryApplied] = useState<Array<Record<string, unknown>>>([]);
-  const [inventorySectors, setInventorySectors] = useState<InventorySectorItem[]>([]);
-  const [stockPoints, setStockPoints] = useState<StockPointItem[]>([]);
-  const [inventorySessions, setInventorySessions] = useState<InventorySessionItem[]>([]);
-  const [inventoryProducts, setInventoryProducts] = useState<InventoryProductItem[]>([]);
-  const [selectedInventorySectorId, setSelectedInventorySectorId] = useState("");
-  const [selectedStockPointId, setSelectedStockPointId] = useState("");
-  const [selectedInventorySessionId, setSelectedInventorySessionId] = useState("");
-  const [inventoryDraftSessionLines, setInventoryDraftSessionLines] = useState<InventorySessionLineItem[]>([]);
-  const [inventorySavedSessionLines, setInventorySavedSessionLines] = useState<InventorySessionLineItem[]>([]);
-  const [newInventorySectorName, setNewInventorySectorName] = useState("");
-  const [newStockPointName, setNewStockPointName] = useState("");
-  const [newInventorySessionLabel, setNewInventorySessionLabel] = useState("");
-  const [inventorySessionScope, setInventorySessionScope] = useState<"site" | "sector" | "point">("sector");
-  const [inventorySessionStatusFilter, setInventorySessionStatusFilter] = useState<"all" | "draft" | "in_progress" | "closed" | "cancelled">("all");
-  const [inventorySessionDraft, setInventorySessionDraft] = useState<InventorySessionItem | null>(null);
-  const [inventoryProductSearch, setInventoryProductSearch] = useState("");
-  const [inventoryProductCategoryFilter, setInventoryProductCategoryFilter] = useState("");
-  const [inventoryProductSupplierFilter, setInventoryProductSupplierFilter] = useState("");
-  const [isInventoryWorkspaceOpen, setIsInventoryWorkspaceOpen] = useState(false);
   const [isBulkIngesting, setIsBulkIngesting] = useState<"goods_receipt" | "invoice" | null>(null);
   const [bulkIngestErrors, setBulkIngestErrors] = useState<Record<string, string[]>>({});
   const [lastIngestError, setLastIngestError] = useState("");
@@ -1448,33 +1339,10 @@ function App() {
   }, [nav, siteId]);
 
   useEffect(() => {
-    if (nav !== "inventario" && nav !== "inventari") return;
+    if (nav !== "inventario") return;
     if (!siteId) return;
     void loadStockSummary();
   }, [nav, siteId]);
-
-  useEffect(() => {
-    if (nav !== "inventari") return;
-    if (!siteId) return;
-    void loadInventoryExecutionData();
-  }, [nav, siteId, inventorySessionStatusFilter]);
-
-  useEffect(() => {
-    if (nav !== "inventari") return;
-    if (!siteId) return;
-    const hasCriteria =
-      inventoryProductSearch.trim().length >= 2 ||
-      inventoryProductCategoryFilter.trim().length > 0 ||
-      inventoryProductSupplierFilter.trim().length > 0;
-    if (!hasCriteria) {
-      setInventoryProducts([]);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void loadInventoryProducts();
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [nav, siteId, inventoryProductSearch, inventoryProductCategoryFilter, inventoryProductSupplierFilter]);
 
   useEffect(() => {
     if (nav !== "haccp" && nav !== "tracciabilita" && nav !== "dashboard" && nav !== "report") return;
@@ -2861,7 +2729,7 @@ function App() {
     setIntakeStage("review");
     setNotice(t("notice.documentIngested", { id: body.id }));
     if (siteId && (selectedDocType === "invoice" || selectedDocType === "goods_receipt")) {
-      await Promise.all([loadStockSummary(), loadInventoryMovements()]);
+      await loadStockSummary();
     }
   }
 
@@ -2920,7 +2788,7 @@ function App() {
       }
       await loadDocuments({ silent: true });
       if (siteId && ingested > 0) {
-        await Promise.all([loadStockSummary(), loadInventoryMovements()]);
+        await loadStockSummary();
       }
     } catch {
       setNotice(t("error.ingest"));
@@ -2960,7 +2828,6 @@ function App() {
       await loadDocuments();
       if (siteId) {
         await loadStockSummary();
-        await loadInventoryMovements();
       }
       await loadCentralTraceabilityReconciliation();
       setNotice(`Document supprime: ${doc.filename}`);
@@ -3073,25 +2940,6 @@ function App() {
     setNotice(t("notice.salesImported", { id: body.id }));
   }
 
-  async function loadInventoryMovements() {
-    if (!siteId) return;
-    setIsInventoryLoading(true);
-    try {
-      const res = await apiFetch(`/inventory/movements/?site=${encodeURIComponent(siteId)}&limit=300`);
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      const rows = Array.isArray(body) ? (body as InventoryMovementItem[]) : [];
-      setInventoryMovements(rows);
-    } catch {
-      setNotice(t("error.documentsLoad"));
-    } finally {
-      setIsInventoryLoading(false);
-    }
-  }
-
   async function loadStockSummary() {
     if (!siteId) return;
     setIsInventoryLoading(true);
@@ -3127,7 +2975,7 @@ function App() {
       setNotice(
         `Stock ricostruito. BL creati: ${body.created_goods_receipts}, fatture fallback: ${body.created_invoice_fallbacks}.`
       );
-      await Promise.all([loadStockSummary(), loadInventoryMovements()]);
+      await loadStockSummary();
     } catch {
       setNotice(t("error.documentsLoad"));
     } finally {
@@ -3483,7 +3331,6 @@ function App() {
     }
     await loadCleaningData();
   }
-
 
   async function loadCentralTraceabilityReconciliation() {
     if (sites.length === 0) return;
@@ -4220,7 +4067,6 @@ function App() {
       setNotice(`Inventaire applique. Ajustements: ${Number(body.applied_count ?? 0)}.`);
       setLastInventoryApplied(Array.isArray(body.applied) ? (body.applied as Array<Record<string, unknown>>) : []);
       await loadStockSummary();
-      await loadInventoryMovements();
     } catch {
       setNotice(t("error.ingest"));
     } finally {
@@ -5023,25 +4869,6 @@ function App() {
     });
   }, [stockSummaryRows, stockSearch]);
 
-  const selectedInventorySession = useMemo(
-    () => inventorySessions.find((session) => session.id === selectedInventorySessionId) ?? null,
-    [inventorySessions, selectedInventorySessionId]
-  );
-
-  const inventorySessionMeta = inventorySessionDraft ?? selectedInventorySession;
-  const filteredStockPoints = useMemo(
-    () => stockPoints.filter((point) => !selectedInventorySectorId || point.sector === selectedInventorySectorId),
-    [stockPoints, selectedInventorySectorId]
-  );
-  const inventoryDifferenceCount = useMemo(
-    () =>
-      [...inventoryDraftSessionLines, ...inventorySavedSessionLines].filter(
-        (line) => Number.parseFloat(String(line.delta_qty ?? "0")) !== 0
-      ).length,
-    [inventoryDraftSessionLines, inventorySavedSessionLines]
-  );
-  const inventorySavedLineCount = inventorySavedSessionLines.length;
-
   function renderSourceBadge(row: Record<string, unknown>) {
     const sourceType = String(row.source_type ?? "direct");
     const sourceRecipeTitle = String(row.source_recipe_title ?? "").trim();
@@ -5078,10 +4905,6 @@ function App() {
       .replace(/>/g, "&gt;")
       .replace(/\"/g, "&quot;")
       .replace(/'/g, "&#39;");
-  }
-
-  function safeExportFilename(value: string): string {
-    return value.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_").slice(0, 80) || "inventario";
   }
 
   function printChecklistTable(title: string, headers: string[], rows: string[][]) {
@@ -5269,220 +5092,6 @@ function App() {
         iframe.parentNode.removeChild(iframe);
       }
     }, 1000);
-  }
-
-  function printInventorySessionPdf() {
-    if (!inventorySessionMeta) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-
-    const sessionLabel = inventorySessionMeta.label?.trim() || inventorySessionMeta.id.slice(0, 8);
-    const title = t("inventories.sessionReportTitle", { name: sessionLabel });
-    const printedAt = new Date().toLocaleString(lang === "fr" ? "fr-FR" : lang === "en" ? "en-GB" : "it-IT");
-    const selectedPointName = selectedStockPointId
-      ? stockPoints.find((point) => point.id === selectedStockPointId)?.name || "-"
-      : "-";
-    const allLines = [
-      ...inventorySavedSessionLines.map((line) => ({ ...line, _printState: "saved" as const })),
-      ...inventoryDraftSessionLines.map((line) => ({ ...line, _printState: "draft" as const })),
-    ];
-    const headers = [
-      t("table.code"),
-      t("table.product"),
-      t("table.supplier"),
-      t("inventories.stockPoint"),
-      t("inventories.theoretical"),
-      t("inventories.counted"),
-      t("table.unit"),
-      t("inventories.delta"),
-      t("inventories.lineState"),
-    ];
-    const headerHtml = headers.map((item) => `<th>${escapeHtml(item)}</th>`).join("");
-    const rowsHtml = allLines
-      .map((line) => {
-        const stateLabel =
-          line._printState === "saved" ? t("inventories.lineStateSaved") : t("inventories.lineStateDraft");
-        const cells = [
-          String(line.supplier_code || "-"),
-          String(line.supplier_product_name || "-"),
-          String(line.supplier_name || "-"),
-          String(line.stock_point_name || "-"),
-          String(line.expected_qty ?? "0.000"),
-          String(line.qty_value ?? "0.000"),
-          String(line.qty_unit || "-"),
-          String(line.delta_qty ?? "0.000"),
-          stateLabel,
-        ];
-        return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
-      })
-      .join("");
-    const notes = String(inventorySessionMeta.notes || "").trim();
-
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(title)}</title>
-      <style>
-        @page { size: A4 landscape; margin: 10mm; }
-        body { font-family: Arial, sans-serif; padding: 0; color: #111827; }
-        h1 { font-size: 18px; margin: 0 0 4px; }
-        h2 { font-size: 13px; margin: 14px 0 6px; }
-        p { margin: 0 0 8px; color: #475569; font-size: 11px; }
-        .meta { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
-        .meta-card { border: 1px solid #cbd5e1; padding: 6px 8px; border-radius: 8px; background: #f8fafc; }
-        .meta-card strong { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; margin-bottom: 2px; }
-        .summary { margin: 10px 0; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #eef5df; color: #243b1b; font-size: 11px; }
-        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        th, td { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 10px; text-align: left; vertical-align: top; line-height: 1.15; }
-        th { background: #eef5df; }
-        th:nth-child(1), td:nth-child(1) { width: 10%; }
-        th:nth-child(2), td:nth-child(2) { width: 24%; }
-        th:nth-child(3), td:nth-child(3) { width: 14%; }
-        th:nth-child(4), td:nth-child(4) { width: 10%; }
-        th:nth-child(5), td:nth-child(5),
-        th:nth-child(6), td:nth-child(6),
-        th:nth-child(7), td:nth-child(7),
-        th:nth-child(8), td:nth-child(8) { width: 8%; text-align: right; }
-        th:nth-child(9), td:nth-child(9) { width: 10%; }
-        .notes { white-space: pre-wrap; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: 11px; color: #334155; }
-      </style></head><body>
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(activeSite?.name ?? t("app.selectSite"))} | ${escapeHtml(printedAt)}</p>
-      <div class="meta">
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.status"))}</strong>${escapeHtml(t(`inventories.status.${inventorySessionMeta.status}`))}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.scope"))}</strong>${escapeHtml(t(`inventories.scope${inventorySessionMeta.count_scope === "site" ? "Site" : inventorySessionMeta.count_scope === "sector" ? "Sector" : "Point"}`))}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.scopeSector"))}</strong>${escapeHtml(inventorySessionMeta.sector_name || t("inventories.scopeSite"))}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.startedAt"))}</strong>${escapeHtml(formatDateTime(inventorySessionMeta.started_at))}</div>
-      </div>
-      <div class="meta">
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.closedAt"))}</strong>${escapeHtml(formatDateTime(inventorySessionMeta.closed_at))}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.stockPoint"))}</strong>${escapeHtml(selectedPointName)}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.savedLinesTitle", { count: inventorySavedLineCount }))}</strong>${escapeHtml(String(inventorySavedLineCount))}</div>
-        <div class="meta-card"><strong>${escapeHtml(t("inventories.delta"))}</strong>${escapeHtml(String(inventoryDifferenceCount))}</div>
-      </div>
-      <div class="summary">${escapeHtml(t("inventories.lineSummary", { lines: allLines.length, diffs: inventoryDifferenceCount }))}</div>
-      <table><thead><tr>${headerHtml}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${headers.length}">${escapeHtml(t("inventories.noCountLines"))}</td></tr>`}</tbody></table>
-      ${notes ? `<h2>${escapeHtml(t("inventories.notes"))}</h2><div class="notes">${escapeHtml(notes)}</div>` : ""}
-      </body></html>`;
-
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      document.body.removeChild(iframe);
-      setNotice(t("error.printOpen"));
-      return;
-    }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-    iframe.contentWindow.focus();
-    iframe.contentWindow.print();
-    window.setTimeout(() => {
-      if (iframe.parentNode) {
-        iframe.parentNode.removeChild(iframe);
-      }
-    }, 1000);
-  }
-
-  function exportInventorySessionXls() {
-    if (!inventorySessionMeta) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-
-    const sessionLabel = inventorySessionMeta.label?.trim() || inventorySessionMeta.id.slice(0, 8);
-    const title = t("inventories.sessionReportTitle", { name: sessionLabel });
-    const exportedAt = new Date().toLocaleString(lang === "fr" ? "fr-FR" : lang === "en" ? "en-GB" : "it-IT");
-    const selectedPointName = selectedStockPointId
-      ? stockPoints.find((point) => point.id === selectedStockPointId)?.name || "-"
-      : "-";
-    const allLines = [
-      ...inventorySavedSessionLines.map((line) => ({ ...line, _exportState: "saved" as const })),
-      ...inventoryDraftSessionLines.map((line) => ({ ...line, _exportState: "draft" as const })),
-    ];
-    const headers = [
-      t("table.code"),
-      t("table.product"),
-      t("table.supplier"),
-      t("inventories.stockPoint"),
-      t("inventories.theoretical"),
-      t("inventories.counted"),
-      t("table.unit"),
-      t("inventories.delta"),
-      t("inventories.lineState"),
-    ];
-    const headerHtml = headers.map((item) => `<th>${escapeHtml(item)}</th>`).join("");
-    const rowsHtml = allLines
-      .map((line) => {
-        const stateLabel =
-          line._exportState === "saved" ? t("inventories.lineStateSaved") : t("inventories.lineStateDraft");
-        const cells = [
-          String(line.supplier_code || "-"),
-          String(line.supplier_product_name || "-"),
-          String(line.supplier_name || "-"),
-          String(line.stock_point_name || "-"),
-          String(line.expected_qty ?? "0.000"),
-          String(line.qty_value ?? "0.000"),
-          String(line.qty_unit || "-"),
-          String(line.delta_qty ?? "0.000"),
-          stateLabel,
-        ];
-        return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
-      })
-      .join("");
-    const notes = String(inventorySessionMeta.notes || "").trim();
-    const html = `<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"/><title>${escapeHtml(title)}</title>
-      <style>
-        body { font-family: Arial, sans-serif; color: #111827; }
-        h1 { font-size: 18px; margin: 0 0 4px; }
-        h2 { font-size: 13px; margin: 14px 0 6px; }
-        p { margin: 0 0 8px; color: #475569; font-size: 11px; }
-        .meta { border-collapse: separate; border-spacing: 8px 6px; margin-bottom: 10px; }
-        .meta td { border: 1px solid #cbd5e1; padding: 6px 8px; border-radius: 8px; background: #f8fafc; font-size: 11px; vertical-align: top; }
-        .meta strong { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; margin-bottom: 2px; }
-        .summary { margin: 10px 0; padding: 8px 10px; border: 1px solid #cbd5e1; background: #eef5df; color: #243b1b; font-size: 11px; }
-        table.sheet { width: 100%; border-collapse: collapse; }
-        .sheet th, .sheet td { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 11px; text-align: left; vertical-align: top; }
-        .sheet th { background: #eef5df; }
-        .notes { white-space: pre-wrap; border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 11px; color: #334155; }
-      </style></head><body>
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(activeSite?.name ?? t("app.selectSite"))} | ${escapeHtml(exportedAt)}</p>
-      <table class="meta">
-        <tr>
-          <td><strong>${escapeHtml(t("inventories.status"))}</strong>${escapeHtml(t(`inventories.status.${inventorySessionMeta.status}`))}</td>
-          <td><strong>${escapeHtml(t("inventories.scope"))}</strong>${escapeHtml(t(`inventories.scope${inventorySessionMeta.count_scope === "site" ? "Site" : inventorySessionMeta.count_scope === "sector" ? "Sector" : "Point"}`))}</td>
-          <td><strong>${escapeHtml(t("inventories.scopeSector"))}</strong>${escapeHtml(inventorySessionMeta.sector_name || t("inventories.scopeSite"))}</td>
-          <td><strong>${escapeHtml(t("inventories.startedAt"))}</strong>${escapeHtml(formatDateTime(inventorySessionMeta.started_at))}</td>
-        </tr>
-        <tr>
-          <td><strong>${escapeHtml(t("inventories.closedAt"))}</strong>${escapeHtml(formatDateTime(inventorySessionMeta.closed_at))}</td>
-          <td><strong>${escapeHtml(t("inventories.stockPoint"))}</strong>${escapeHtml(selectedPointName)}</td>
-          <td><strong>${escapeHtml(t("inventories.savedLinesTitle", { count: inventorySavedLineCount }))}</strong>${escapeHtml(String(inventorySavedLineCount))}</td>
-          <td><strong>${escapeHtml(t("inventories.delta"))}</strong>${escapeHtml(String(inventoryDifferenceCount))}</td>
-        </tr>
-      </table>
-      <div class="summary">${escapeHtml(t("inventories.lineSummary", { lines: allLines.length, diffs: inventoryDifferenceCount }))}</div>
-      <table class="sheet"><thead><tr>${headerHtml}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${headers.length}">${escapeHtml(t("inventories.noCountLines"))}</td></tr>`}</tbody></table>
-      ${notes ? `<h2>${escapeHtml(t("inventories.notes"))}</h2><div class="notes">${escapeHtml(notes)}</div>` : ""}
-      </body></html>`;
-
-    const blob = new Blob(["\ufeff", html], { type: "application/vnd.ms-excel;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${safeExportFilename(sessionLabel)}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function printSectorOrderCard(group: { section: string; rows: Array<Record<string, unknown>> }) {
@@ -5697,478 +5306,6 @@ function App() {
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
     } catch {
       setNotice("Impossibile aprire il PDF del documento.");
-    }
-  }
-
-  async function loadInventoryExecutionData() {
-    if (!siteId) return;
-    setIsInventoryLoading(true);
-    try {
-      const sessionParams = new URLSearchParams({ site: siteId });
-      if (inventorySessionStatusFilter !== "all") {
-        sessionParams.set("status", inventorySessionStatusFilter);
-      }
-      const [sectorRes, pointRes, sessionRes, supplierRes] = await Promise.all([
-        apiFetch(`/inventory/sectors/?site=${encodeURIComponent(siteId)}`),
-        apiFetch(`/inventory/stock-points/?site=${encodeURIComponent(siteId)}`),
-        apiFetch(`/inventory/sessions/?${sessionParams.toString()}`),
-        apiFetch("/suppliers/"),
-      ]);
-      const [sectorBody, pointBody, sessionBody, supplierBody] = await Promise.all([
-        sectorRes.json(),
-        pointRes.json(),
-        sessionRes.json(),
-        supplierRes.json(),
-      ]);
-      if (!sectorRes.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", sectorBody.detail ?? JSON.stringify(sectorBody)));
-        return;
-      }
-      if (!pointRes.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", pointBody.detail ?? JSON.stringify(pointBody)));
-        return;
-      }
-      if (!sessionRes.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", sessionBody.detail ?? JSON.stringify(sessionBody)));
-        return;
-      }
-      setInventorySectors(Array.isArray(sectorBody) ? (sectorBody as InventorySectorItem[]) : []);
-      setStockPoints(Array.isArray(pointBody) ? (pointBody as StockPointItem[]) : []);
-      setInventorySessions(Array.isArray(sessionBody) ? (sessionBody as InventorySessionItem[]) : []);
-      if (supplierRes.ok && Array.isArray(supplierBody)) {
-        setSuppliers(supplierBody as SupplierItem[]);
-      }
-    } catch {
-      setNotice(t("error.documentsLoad"));
-    } finally {
-      setIsInventoryLoading(false);
-    }
-  }
-
-  async function loadInventoryProducts() {
-    if (!siteId) return;
-    setIsInventoryLoading(true);
-    try {
-      const params = new URLSearchParams({ site: siteId });
-      if (inventoryProductSearch.trim()) params.set("q", inventoryProductSearch.trim());
-      if (inventoryProductCategoryFilter.trim()) params.set("category", inventoryProductCategoryFilter.trim());
-      if (inventoryProductSupplierFilter.trim()) params.set("supplier", inventoryProductSupplierFilter.trim());
-      const res = await apiFetch(`/inventory/products/?${params.toString()}`);
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setInventoryProducts(Array.isArray(body?.results) ? (body.results as InventoryProductItem[]) : []);
-    } catch {
-      setNotice(t("error.documentsLoad"));
-    } finally {
-      setIsInventoryLoading(false);
-    }
-  }
-
-  async function loadInventorySessionDetail(sessionId: string) {
-    if (!sessionId) {
-      setInventoryDraftSessionLines([]);
-      setInventorySavedSessionLines([]);
-      setInventorySessionDraft(null);
-      return;
-    }
-    setIsInventoryLoading(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(sessionId)}/`);
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      const detail = body as InventorySessionItem & { lines?: InventorySessionLineItem[] };
-      setInventorySessionDraft({
-        id: detail.id,
-        site: detail.site,
-        site_name: detail.site_name,
-        sector: detail.sector ?? null,
-        sector_name: detail.sector_name ?? null,
-        label: detail.label ?? null,
-        status: detail.status,
-        source_app: detail.source_app,
-        count_scope: detail.count_scope,
-        notes: detail.notes ?? null,
-        started_at: detail.started_at,
-        closed_at: detail.closed_at ?? null,
-      });
-      setInventorySavedSessionLines(Array.isArray(body?.lines) ? (body.lines as InventorySessionLineItem[]) : []);
-      setInventoryDraftSessionLines([]);
-    } catch {
-      setNotice(t("error.documentsLoad"));
-    } finally {
-      setIsInventoryLoading(false);
-    }
-  }
-
-  async function onCreateInventorySector(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId || !newInventorySectorName.trim()) return;
-    const res = await apiFetch("/inventory/sectors/", {
-      method: "POST",
-      body: JSON.stringify({
-        site: siteId,
-        name: newInventorySectorName.trim(),
-        sort_order: inventorySectors.length + 1,
-      }),
-    });
-    const body = await res.json();
-    if (!res.ok) {
-      setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
-      return;
-    }
-    setNewInventorySectorName("");
-    setNotice(t("inventories.noticeSectorCreated", { name: body.name }));
-    await loadInventoryExecutionData();
-  }
-
-  async function onCreateStockPoint(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId || !selectedInventorySectorId || !newStockPointName.trim()) return;
-    const currentSectorPoints = stockPoints.filter((item) => item.sector === selectedInventorySectorId);
-    const res = await apiFetch("/inventory/stock-points/", {
-      method: "POST",
-      body: JSON.stringify({
-        site: siteId,
-        sector: selectedInventorySectorId,
-        name: newStockPointName.trim(),
-        sort_order: currentSectorPoints.length + 1,
-      }),
-    });
-    const body = await res.json();
-    if (!res.ok) {
-      setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
-      return;
-    }
-    setNewStockPointName("");
-    setNotice(t("inventories.noticeStockPointCreated", { name: body.name }));
-    await loadInventoryExecutionData();
-  }
-
-  async function onCreateInventorySession(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) return;
-    const res = await apiFetch("/inventory/sessions/", {
-      method: "POST",
-      body: JSON.stringify({
-        site: siteId,
-        sector: selectedInventorySectorId || null,
-        label: newInventorySessionLabel.trim() || null,
-        count_scope: inventorySessionScope,
-        source_app: "cookops_web",
-      }),
-    });
-    const body = await res.json();
-    if (!res.ok) {
-      setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
-      return;
-    }
-    setSelectedInventorySessionId(String(body.id ?? ""));
-    setInventorySessionDraft(body as InventorySessionItem);
-    setInventoryDraftSessionLines([]);
-    setInventorySavedSessionLines([]);
-    setNewInventorySessionLabel("");
-    setNotice(t("inventories.noticeSessionCreated", { name: body.label || body.id }));
-    await loadInventoryExecutionData();
-    if (body.id) {
-      await loadInventorySessionDetail(String(body.id));
-    }
-  }
-
-  async function onSaveInventorySessionMeta() {
-    if (!selectedInventorySessionId || !inventorySessionDraft) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(selectedInventorySessionId)}/`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          sector: inventorySessionDraft.sector || null,
-          label: inventorySessionDraft.label || null,
-          status: inventorySessionDraft.status,
-          count_scope: inventorySessionDraft.count_scope,
-          notes: inventorySessionDraft.notes || null,
-          source_app: inventorySessionDraft.source_app || "cookops_web",
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setInventorySessionDraft(body as InventorySessionItem);
-      setNotice(t("inventories.noticeSessionUpdated", { name: body.label || body.id }));
-      await loadInventoryExecutionData();
-      await loadInventorySessionDetail(selectedInventorySessionId);
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
-    }
-  }
-
-  async function onDeleteInventorySession(session: InventorySessionItem) {
-    if (!session.id) return;
-    const label = session.label || session.id.slice(0, 8);
-    const confirmationKey = session.status === "closed"
-      ? "inventories.confirmDeleteClosedSession"
-      : "inventories.confirmDeleteSession";
-    const confirmed = window.confirm(t(confirmationKey, { name: label }));
-    if (!confirmed) return;
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(session.id)}/`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        let detail = "";
-        try {
-          const body = await res.json();
-          detail = String(body?.detail || JSON.stringify(body));
-        } catch {
-          detail = "";
-        }
-        setNotice(errorWithDetail("error.ingest", detail));
-        return;
-      }
-      if (selectedInventorySessionId === session.id) {
-        setSelectedInventorySessionId("");
-        setInventorySessionDraft(null);
-        setInventoryDraftSessionLines([]);
-        setInventorySavedSessionLines([]);
-      }
-      setNotice(t("inventories.noticeSessionDeleted", { name: label }));
-      await loadInventoryExecutionData();
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
-    }
-  }
-
-  function onAddProductToInventorySession(product: InventoryProductItem) {
-    setInventoryDraftSessionLines((prev) => {
-      const exists = prev.some(
-        (line) => line.supplier_product === product.supplier_product_id && line.qty_unit === product.qty_unit && (line.stock_point || "") === selectedStockPointId
-      );
-      if (exists) return prev;
-      const alreadySaved = inventorySavedSessionLines.some(
-        (line) => line.supplier_product === product.supplier_product_id && line.qty_unit === product.qty_unit && (line.stock_point || "") === selectedStockPointId
-      );
-      if (alreadySaved) {
-        setNotice(t("inventories.noticeLineAlreadySaved"));
-        return prev;
-      }
-      return [
-        ...prev,
-        {
-          stock_point: selectedStockPointId || null,
-          stock_point_name: stockPoints.find((item) => item.id === selectedStockPointId)?.name ?? null,
-          supplier_product: product.supplier_product_id,
-          supplier_product_name: product.product_name,
-          supplier_id: product.supplier_id,
-          supplier_name: product.supplier_name,
-          supplier_code: product.supplier_code,
-          qty_value: product.current_stock ?? "0.000",
-          qty_unit: product.qty_unit,
-          expected_qty: product.current_stock ?? "0.000",
-          delta_qty: "0.000",
-          line_order: prev.length,
-          metadata: {},
-        },
-      ];
-    });
-    setInventoryProductSearch("");
-    setInventoryProducts([]);
-  }
-
-  function onUpdateInventorySessionLine(index: number, patch: Partial<InventorySessionLineItem>) {
-    setInventoryDraftSessionLines((prev) =>
-      prev.map((line, lineIndex) => {
-        if (lineIndex !== index) return line;
-        const next = { ...line, ...patch };
-        const qtyValue = Number.parseFloat(String(next.qty_value ?? "0").replace(",", "."));
-        const expectedValue = Number.parseFloat(String(next.expected_qty ?? "0").replace(",", "."));
-        const delta = Number.isFinite(qtyValue) && Number.isFinite(expectedValue) ? qtyValue - expectedValue : 0;
-        return { ...next, delta_qty: delta.toFixed(3) };
-      })
-    );
-  }
-
-  function mergeInventorySessionLines(current: InventorySessionLineItem[], incoming: InventorySessionLineItem[]) {
-    const merged = [...current];
-    incoming.forEach((line) => {
-      const existingIndex = merged.findIndex(
-        (item) =>
-          item.supplier_product === line.supplier_product &&
-          item.qty_unit === line.qty_unit &&
-          String(item.stock_point || "") === String(line.stock_point || "")
-      );
-      if (existingIndex >= 0) {
-        merged[existingIndex] = line;
-      } else {
-        merged.push(line);
-      }
-    });
-    return merged;
-  }
-
-  async function onSaveInventorySessionLines() {
-    if (!selectedInventorySessionId) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-    if (inventoryDraftSessionLines.length === 0) {
-      setNotice(t("inventories.noticeNoLines"));
-      return;
-    }
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(selectedInventorySessionId)}/lines/bulk-upsert/`, {
-        method: "POST",
-        body: JSON.stringify({
-          lines: inventoryDraftSessionLines.map((line, index) => ({
-            stock_point: line.stock_point || null,
-            supplier_product: line.supplier_product,
-            qty_value: String(line.qty_value ?? "0").replace(",", "."),
-            qty_unit: line.qty_unit,
-            line_order: typeof line.line_order === "number" ? line.line_order : index,
-            metadata: line.metadata ?? {},
-          })),
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setNotice(t("inventories.noticeLinesSaved", { count: Number(body.saved_count ?? 0) }));
-      setInventorySavedSessionLines((prev) =>
-        mergeInventorySessionLines(prev, Array.isArray(body.lines) ? (body.lines as InventorySessionLineItem[]) : [])
-      );
-      setInventoryDraftSessionLines([]);
-      await loadInventoryExecutionData();
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
-    }
-  }
-
-  async function onSaveSingleInventorySessionLine(index: number) {
-    if (!selectedInventorySessionId) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-    const line = inventoryDraftSessionLines[index];
-    if (!line) return;
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(selectedInventorySessionId)}/lines/bulk-upsert/`, {
-        method: "POST",
-        body: JSON.stringify({
-          lines: [
-            {
-              stock_point: line.stock_point || null,
-              supplier_product: line.supplier_product,
-              qty_value: String(line.qty_value ?? "0").replace(",", "."),
-              qty_unit: line.qty_unit,
-              line_order: typeof line.line_order === "number" ? line.line_order : index,
-              metadata: line.metadata ?? {},
-            },
-          ],
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setInventorySavedSessionLines((prev) =>
-        mergeInventorySessionLines(prev, Array.isArray(body.lines) ? (body.lines as InventorySessionLineItem[]) : [])
-      );
-      setInventoryDraftSessionLines((prev) => prev.filter((_, lineIndex) => lineIndex !== index));
-      setNotice(t("inventories.noticeLineValidated"));
-      await loadInventoryExecutionData();
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
-    }
-  }
-
-  function onEditSavedInventorySessionLine(index: number) {
-    const line = inventorySavedSessionLines[index];
-    if (!line) return;
-    setInventoryDraftSessionLines((prev) => {
-      const exists = prev.some(
-        (item) =>
-          item.supplier_product === line.supplier_product &&
-          item.qty_unit === line.qty_unit &&
-          String(item.stock_point || "") === String(line.stock_point || "")
-      );
-      return exists ? prev : [...prev, { ...line }];
-    });
-    setInventorySavedSessionLines((prev) => prev.filter((_, lineIndex) => lineIndex !== index));
-  }
-
-  async function onCloseInventorySession() {
-    if (!selectedInventorySessionId) {
-      setNotice(t("inventories.noticeSessionRequired"));
-      return;
-    }
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(`/inventory/sessions/${encodeURIComponent(selectedInventorySessionId)}/close/`, {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setNotice(t("inventories.noticeSessionClosed", { count: Number(body.created_adjustments ?? 0) }));
-      await Promise.all([
-        loadInventoryExecutionData(),
-        loadInventorySessionDetail(selectedInventorySessionId),
-        loadStockSummary(),
-        loadInventoryMovements(),
-      ]);
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
-    }
-  }
-
-  async function onDeleteInventorySessionLine(lineId: string) {
-    if (!selectedInventorySessionId || !lineId) return;
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch(
-        `/inventory/sessions/${encodeURIComponent(selectedInventorySessionId)}/lines/${encodeURIComponent(lineId)}/`,
-        { method: "DELETE" }
-      );
-      if (!res.ok && res.status !== 204) {
-        const body = await res.json();
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
-        return;
-      }
-      setNotice(t("inventories.noticeLineDeleted"));
-      setInventorySavedSessionLines((prev) => prev.filter((line) => line.id !== lineId));
-      await loadInventoryExecutionData();
-    } catch {
-      setNotice(t("error.ingest"));
-    } finally {
-      setIsApplyingInventory(false);
     }
   }
 
@@ -8263,570 +7400,7 @@ function App() {
           )}
 
           {nav === "inventari" && (
-            <div className="grid">
-              <section className="panel">
-                <h2>{t("inventories.title")}</h2>
-                <p className="muted">{t("inventories.desc")}</p>
-                <form onSubmit={onCreateInventorySector}>
-                  <label>{t("inventories.newSector")}</label>
-                  <input value={newInventorySectorName} onChange={(e) => setNewInventorySectorName(e.target.value)} placeholder={t("inventories.newSectorPlaceholder")} />
-                  <button type="submit" disabled={!siteId}>{t("inventories.createSector")}</button>
-                </form>
-                <form onSubmit={onCreateStockPoint}>
-                  <label>{t("inventories.scopeSector")}</label>
-                  <select value={selectedInventorySectorId} onChange={(e) => setSelectedInventorySectorId(e.target.value)}>
-                    <option value="">{t("inventories.scopeSector")}</option>
-                    {inventorySectors.map((sector) => (
-                      <option key={sector.id} value={sector.id}>{sector.name}</option>
-                    ))}
-                  </select>
-                  <label>{t("inventories.newStockPoint")}</label>
-                  <input value={newStockPointName} onChange={(e) => setNewStockPointName(e.target.value)} placeholder={t("inventories.newStockPointPlaceholder")} />
-                  <button type="submit" disabled={!siteId || !selectedInventorySectorId}>{t("inventories.createStockPoint")}</button>
-                </form>
-                <div className="sheet-wrap" style={{ marginTop: 16 }}>
-                  <table className="sheet-table">
-                    <thead>
-                      <tr>
-                        <th>{t("inventories.sectors")}</th>
-                        <th>{t("inventories.stockPoints")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>
-                          {inventorySectors.length === 0 ? (
-                            <span className="muted">{t("inventories.noSectors")}</span>
-                          ) : (
-                            inventorySectors.map((sector) => (
-                              <div key={sector.id} style={{ marginBottom: 8 }}>
-                                <button type="button" className="btn btn-outline" onClick={() => setSelectedInventorySectorId(sector.id)}>
-                                  {selectedInventorySectorId === sector.id ? "✓ " : ""}{sector.name}
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </td>
-                        <td>
-                          {filteredStockPoints.length === 0 ? (
-                            <span className="muted">{t("inventories.noStockPoints")}</span>
-                          ) : (
-                            filteredStockPoints.map((point) => (
-                              <div key={point.id} style={{ marginBottom: 8 }}>
-                                <button type="button" className="btn btn-outline" onClick={() => setSelectedStockPointId(point.id)}>
-                                  {selectedStockPointId === point.id ? "✓ " : ""}{point.name}
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div className="sheet-toolbar" style={{ marginTop: 16 }}>
-                  <div>
-                    <h3 style={{ marginBottom: 6 }}>{t("inventories.sessions")}</h3>
-                    <p className="muted">{t("inventories.sessionsDesc")}</p>
-                  </div>
-                  <select value={inventorySessionStatusFilter} onChange={(e) => setInventorySessionStatusFilter(e.target.value as typeof inventorySessionStatusFilter)}>
-                    <option value="all">{t("inventories.statusAll")}</option>
-                    <option value="draft">{t("inventories.statusDraft")}</option>
-                    <option value="in_progress">{t("inventories.statusInProgress")}</option>
-                    <option value="closed">{t("inventories.statusClosed")}</option>
-                    <option value="cancelled">{t("inventories.statusCancelled")}</option>
-                  </select>
-                  <button type="button" onClick={loadInventoryExecutionData} disabled={!siteId || isInventoryLoading}>
-                    {isInventoryLoading ? t("action.loading") : t("suppliers.refreshList")}
-                  </button>
-                </div>
-                <form onSubmit={onCreateInventorySession}>
-                  <label>{t("inventories.sessionLabel")}</label>
-                  <input value={newInventorySessionLabel} onChange={(e) => setNewInventorySessionLabel(e.target.value)} placeholder={t("inventories.sessionPlaceholder")} />
-                  <label>{t("inventories.scope")}</label>
-                  <select value={inventorySessionScope} onChange={(e) => setInventorySessionScope(e.target.value as "site" | "sector" | "point")}>
-                    <option value="site">{t("inventories.scopeSite")}</option>
-                    <option value="sector">{t("inventories.scopeSector")}</option>
-                    <option value="point">{t("inventories.scopePoint")}</option>
-                  </select>
-                  <button type="submit" disabled={!siteId}>{t("inventories.createSession")}</button>
-                </form>
-                <div className="sheet-wrap">
-                  <table className="sheet-table">
-                    <thead>
-                      <tr>
-                        <th>{t("inventories.sectors")}</th>
-                        <th>{t("inventories.stockPoints")}</th>
-                        <th>{t("inventories.sessions")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>
-                          {inventorySectors.length === 0 ? (
-                            <span className="muted">{t("inventories.noSectors")}</span>
-                          ) : (
-                            inventorySectors.map((sector) => (
-                              <div key={sector.id}>
-                                <button type="button" className="btn btn-outline" onClick={() => setSelectedInventorySectorId(sector.id)}>
-                                  {selectedInventorySectorId === sector.id ? "✓ " : ""}{sector.name}
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </td>
-                        <td>
-                          {stockPoints.filter((point) => !selectedInventorySectorId || point.sector === selectedInventorySectorId).length === 0 ? (
-                            <span className="muted">{t("inventories.noStockPoints")}</span>
-                          ) : (
-                            stockPoints
-                              .filter((point) => !selectedInventorySectorId || point.sector === selectedInventorySectorId)
-                              .map((point) => (
-                                <div key={point.id}>
-                                  <button type="button" className="btn btn-outline" onClick={() => setSelectedStockPointId(point.id)}>
-                                    {selectedStockPointId === point.id ? "✓ " : ""}{point.name}
-                                  </button>
-                                </div>
-                              ))
-                          )}
-                        </td>
-                        <td>
-                          {inventorySessions.length === 0 ? (
-                            <span className="muted">{t("inventories.noSessions")}</span>
-                          ) : (
-                            inventorySessions.map((session) => (
-                              <div key={session.id} style={{ marginBottom: 8 }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline"
-                                  onClick={() => {
-                                    setSelectedInventorySessionId(session.id);
-                                    void loadInventorySessionDetail(session.id);
-                                  }}
-                                >
-                                  {selectedInventorySessionId === session.id ? "✓ " : ""}
-                                  {(session.label || session.id.slice(0, 8))} · {session.status}
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-              <section className="panel">
-                <div className="sheet-toolbar">
-                  <div>
-                    <h2 style={{ marginBottom: 6 }}>{t("inventories.sessions")}</h2>
-                    <p className="muted">{t("inventories.sessionsDesc")}</p>
-                  </div>
-                  <select value={inventorySessionStatusFilter} onChange={(e) => setInventorySessionStatusFilter(e.target.value as typeof inventorySessionStatusFilter)}>
-                    <option value="all">{t("inventories.statusAll")}</option>
-                    <option value="draft">{t("inventories.statusDraft")}</option>
-                    <option value="in_progress">{t("inventories.statusInProgress")}</option>
-                    <option value="closed">{t("inventories.statusClosed")}</option>
-                    <option value="cancelled">{t("inventories.statusCancelled")}</option>
-                  </select>
-                  <button type="button" onClick={loadInventoryExecutionData} disabled={!siteId || isInventoryLoading}>
-                    {isInventoryLoading ? t("action.loading") : t("suppliers.refreshList")}
-                  </button>
-                </div>
-                <form onSubmit={onCreateInventorySession}>
-                  <label>{t("inventories.sessionLabel")}</label>
-                  <input value={newInventorySessionLabel} onChange={(e) => setNewInventorySessionLabel(e.target.value)} placeholder={t("inventories.sessionPlaceholder")} />
-                  <label>{t("inventories.scope")}</label>
-                  <select value={inventorySessionScope} onChange={(e) => setInventorySessionScope(e.target.value as "site" | "sector" | "point")}>
-                    <option value="site">{t("inventories.scopeSite")}</option>
-                    <option value="sector">{t("inventories.scopeSector")}</option>
-                    <option value="point">{t("inventories.scopePoint")}</option>
-                  </select>
-                  <button type="submit" disabled={!siteId}>{t("inventories.createSession")}</button>
-                </form>
-                <div className="sheet-wrap">
-                  <table className="sheet-table">
-                    <thead>
-                      <tr>
-                        <th>{t("inventories.sessions")}</th>
-                        <th>{t("inventories.sessionWorkspace")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td style={{ verticalAlign: "top" }}>
-                          {inventorySessions.length === 0 ? (
-                            <span className="muted">{t("inventories.noSessions")}</span>
-                          ) : (
-                            inventorySessions.map((session) => (
-                              <div key={session.id} style={{ marginBottom: 8 }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline"
-                                  onClick={() => {
-                                    setSelectedInventorySessionId(session.id);
-                                    void loadInventorySessionDetail(session.id);
-                                  }}
-                                >
-                                  {selectedInventorySessionId === session.id ? "✓ " : ""}
-                                  {(session.label || session.id.slice(0, 8))} · {t(`inventories.status.${session.status}`)}
-                                </button>
-                                <div style={{ marginTop: 6 }}>
-                                  <button type="button" className="danger-btn" onClick={() => void onDeleteInventorySession(session)}>
-                                    {t("action.delete")}
-                                  </button>
-                                </div>
-                                <div className="muted" style={{ marginTop: 4 }}>
-                                  {session.sector_name || t("inventories.scopeSite")} · {formatDateTime(session.started_at)}
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </td>
-                        <td style={{ verticalAlign: "top" }}>
-                          {!inventorySessionMeta ? (
-                            <p className="muted">{t("inventories.selectSession")}</p>
-                          ) : (
-                            <>
-                              <label>{t("inventories.sessionLabel")}</label>
-                              <input
-                                value={inventorySessionMeta.label || ""}
-                                onChange={(e) => setInventorySessionDraft((prev) => ({ ...(prev || inventorySessionMeta), label: e.target.value }))}
-                                placeholder={t("inventories.sessionPlaceholder")}
-                              />
-                              <label>{t("inventories.scopeSector")}</label>
-                              <select
-                                value={inventorySessionMeta.sector || ""}
-                                onChange={(e) =>
-                                  setInventorySessionDraft((prev) => ({
-                                    ...(prev || inventorySessionMeta),
-                                    sector: e.target.value || null,
-                                    sector_name: inventorySectors.find((sector) => sector.id === e.target.value)?.name ?? null,
-                                  }))
-                                }
-                              >
-                                <option value="">{t("inventories.scopeSite")}</option>
-                                {inventorySectors.map((sector) => (
-                                  <option key={sector.id} value={sector.id}>{sector.name}</option>
-                                ))}
-                              </select>
-                              <label>{t("inventories.scope")}</label>
-                              <select
-                                value={inventorySessionMeta.count_scope}
-                                onChange={(e) =>
-                                  setInventorySessionDraft((prev) => ({
-                                    ...(prev || inventorySessionMeta),
-                                    count_scope: e.target.value as "site" | "sector" | "point",
-                                  }))
-                                }
-                              >
-                                <option value="site">{t("inventories.scopeSite")}</option>
-                                <option value="sector">{t("inventories.scopeSector")}</option>
-                                <option value="point">{t("inventories.scopePoint")}</option>
-                              </select>
-                              <label>{t("inventories.status")}</label>
-                              <select
-                                value={inventorySessionMeta.status}
-                                onChange={(e) =>
-                                  setInventorySessionDraft((prev) => ({
-                                    ...(prev || inventorySessionMeta),
-                                    status: e.target.value as InventorySessionItem["status"],
-                                  }))
-                                }
-                                disabled={inventorySessionMeta.status === "closed"}
-                              >
-                                <option value="draft">{t("inventories.statusDraft")}</option>
-                                <option value="in_progress">{t("inventories.statusInProgress")}</option>
-                                <option value="cancelled">{t("inventories.statusCancelled")}</option>
-                                <option value="closed">{t("inventories.statusClosed")}</option>
-                              </select>
-                              <label>{t("inventories.notes")}</label>
-                              <textarea
-                                value={inventorySessionMeta.notes || ""}
-                                onChange={(e) => setInventorySessionDraft((prev) => ({ ...(prev || inventorySessionMeta), notes: e.target.value }))}
-                                rows={3}
-                              />
-                              <div className="sheet-toolbar" style={{ marginTop: 12 }}>
-                                <button
-                                  type="button"
-                                  onClick={onSaveInventorySessionMeta}
-                                  disabled={!selectedInventorySessionId || inventorySessionMeta.status === "closed" || isApplyingInventory}
-                                >
-                                  {t("inventories.saveSession")}
-                                </button>
-                                <button type="button" className="btn btn-outline" onClick={() => void loadInventorySessionDetail(selectedInventorySessionId)} disabled={!selectedInventorySessionId}>
-                                  {t("inventories.reloadSession")}
-                                </button>
-                                <button type="button" className="btn btn-outline" onClick={printInventorySessionPdf} disabled={!selectedInventorySessionId}>
-                                  {t("inventories.printSession")}
-                                </button>
-                                <button type="button" className="btn btn-outline" onClick={exportInventorySessionXls} disabled={!selectedInventorySessionId}>
-                                  {t("inventories.exportXls")}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="danger-btn"
-                                  onClick={() => inventorySessionMeta && void onDeleteInventorySession(inventorySessionMeta)}
-                                  disabled={
-                                    !inventorySessionMeta ||
-                                    isApplyingInventory
-                                  }
-                                >
-                                  {t("action.delete")}
-                                </button>
-                              </div>
-                              <p className="muted" style={{ marginTop: 12 }}>
-                                {t("inventories.startedAt")}: {formatDateTime(inventorySessionMeta.started_at)}<br />
-                                {t("inventories.closedAt")}: {formatDateTime(inventorySessionMeta.closed_at)}<br />
-                                {t("inventories.lineSummary", { lines: inventoryDraftSessionLines.length + inventorySavedSessionLines.length, diffs: inventoryDifferenceCount })}
-                              </p>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-              {isInventoryWorkspaceOpen ? <div className="inventory-workspace-backdrop" onClick={() => setIsInventoryWorkspaceOpen(false)} /> : null}
-              <section className={`panel traceability-grid-span inventory-workspace-panel${isInventoryWorkspaceOpen ? " inventory-workspace-panel--focus" : ""}`}>
-                <h2>{t("inventories.entry")}</h2>
-                <div className="sheet-toolbar">
-                  <button type="button" className="btn btn-outline no-print" onClick={() => setIsInventoryWorkspaceOpen((prev) => !prev)}>
-                    {isInventoryWorkspaceOpen ? t("inventories.exitWorkspace") : t("inventories.openWorkspace")}
-                  </button>
-                  <input
-                    value={inventoryProductSearch}
-                    onChange={(e) => setInventoryProductSearch(e.target.value)}
-                    placeholder={t("inventories.searchPlaceholder")}
-                  />
-                  <select value={inventoryProductCategoryFilter} onChange={(e) => setInventoryProductCategoryFilter(e.target.value)}>
-                    <option value="">{t("inventories.allCategories")}</option>
-                    {PRODUCT_CATEGORY_OPTIONS.filter(Boolean).map((option) => (
-                      <option key={option} value={option}>{option}</option>
-                    ))}
-                  </select>
-                  <select value={inventoryProductSupplierFilter} onChange={(e) => setInventoryProductSupplierFilter(e.target.value)}>
-                    <option value="">{t("inventories.allSuppliers")}</option>
-                    {suppliers.map((supplier) => (
-                      <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
-                    ))}
-                  </select>
-                  <button type="button" onClick={loadInventoryProducts} disabled={!siteId || isInventoryLoading}>
-                    {isInventoryLoading ? t("inventories.loadingProducts") : t("inventories.refreshProducts")}
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={printInventorySessionPdf} disabled={!selectedInventorySessionId}>
-                    {t("inventories.printSession")}
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={exportInventorySessionXls} disabled={!selectedInventorySessionId}>
-                    {t("inventories.exportXls")}
-                  </button>
-                  <button type="button" onClick={onSaveInventorySessionLines} disabled={!selectedInventorySessionId || isApplyingInventory}>
-                    {isApplyingInventory ? t("purchases.processing") : t("inventories.saveLines")}
-                  </button>
-                  <button type="button" onClick={onCloseInventorySession} disabled={!selectedInventorySessionId || isApplyingInventory}>
-                    {isApplyingInventory ? t("purchases.processing") : t("inventories.closeSession")}
-                  </button>
-                </div>
-                <div className="sheet-wrap">
-                  <table className="sheet-table">
-                    <thead>
-                      <tr>
-                        <th>{t("inventories.availableProducts")}</th>
-                        <th>{t("inventories.currentSession")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td style={{ verticalAlign: "top" }}>
-                          {inventoryProducts.length === 0 ? (
-                            <p className="muted">{t("inventories.noProductsLoaded")}</p>
-                          ) : (
-                            <table className="sheet-table">
-                              <thead>
-                                <tr>
-                                  <th>{t("table.code")}</th>
-                                  <th>{t("table.product")}</th>
-                                  <th>{t("table.supplier")}</th>
-                                  <th>{t("inventories.theoretical")}</th>
-                                  <th>{t("table.unit")}</th>
-                                  <th></th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {inventoryProducts.map((product) => (
-                                  <tr key={product.supplier_product_id}>
-                                    <td>{product.supplier_code || "-"}</td>
-                                    <td>{product.product_name}</td>
-                                    <td>{product.supplier_name}</td>
-                                    <td>{product.current_stock}</td>
-                                    <td>{product.qty_unit}</td>
-                                    <td>
-                                      <button type="button" onClick={() => onAddProductToInventorySession(product)} disabled={!selectedInventorySessionId}>
-                                        {t("inventories.add")}
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          )}
-                        </td>
-                        <td style={{ verticalAlign: "top" }}>
-                          {!selectedInventorySessionId ? (
-                            <p className="muted">{t("inventories.selectSession")}</p>
-                          ) : inventoryDraftSessionLines.length === 0 ? (
-                            <p className="muted">{t("inventories.noCountLines")}</p>
-                          ) : (
-                            <table className="sheet-table">
-                              <thead>
-                                <tr>
-                                  <th>{t("inventories.stockPoint")}</th>
-                                  <th>{t("table.code")}</th>
-                                  <th>{t("table.product")}</th>
-                                  <th>{t("inventories.theoretical")}</th>
-                                  <th>{t("inventories.counted")}</th>
-                                  <th>{t("inventories.delta")}</th>
-                                  <th>{t("table.unit")}</th>
-                                  <th></th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {inventoryDraftSessionLines.map((line, index) => (
-                                  <tr key={`${line.supplier_product}-${line.qty_unit}-${index}`}>
-                                    <td>
-                                      <select value={line.stock_point || ""} onChange={(e) => onUpdateInventorySessionLine(index, { stock_point: e.target.value || null })}>
-                                        <option value="">-</option>
-                                        {filteredStockPoints.map((point) => (
-                                          <option key={point.id} value={point.id}>{point.name}</option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td>{line.supplier_code || "-"}</td>
-                                    <td>{line.supplier_product_name || "-"}</td>
-                                    <td>{line.expected_qty || "0.000"}</td>
-                                    <td>
-                                      <input
-                                        value={line.qty_value}
-                                        onChange={(e) => onUpdateInventorySessionLine(index, { qty_value: e.target.value })}
-                                      />
-                                    </td>
-                                    <td>{line.delta_qty || "0.000"}</td>
-                                    <td>{line.qty_unit}</td>
-                                    <td>
-                                      <div className="entry-actions">
-                                        <button
-                                          type="button"
-                                          className="btn btn-outline"
-                                          onClick={() => void onSaveSingleInventorySessionLine(index)}
-                                          disabled={isApplyingInventory}
-                                        >
-                                          {t("inventories.validateLine")}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="btn btn-outline"
-                                          onClick={() => setInventoryDraftSessionLines((prev) => prev.filter((_, lineIndex) => lineIndex !== index))}
-                                        >
-                                          {t("action.remove")}
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          )}
-                          {selectedInventorySessionId ? (
-                            <>
-                              <h3 style={{ marginTop: 18 }}>{t("inventories.savedLinesTitle", { count: inventorySavedLineCount })}</h3>
-                              {inventorySavedSessionLines.length === 0 ? (
-                                <p className="muted">{t("inventories.noSavedLines")}</p>
-                              ) : (
-                                <table className="sheet-table">
-                                  <thead>
-                                    <tr>
-                                      <th>{t("inventories.stockPoint")}</th>
-                                      <th>{t("table.code")}</th>
-                                      <th>{t("table.product")}</th>
-                                      <th>{t("inventories.theoretical")}</th>
-                                      <th>{t("inventories.counted")}</th>
-                                      <th>{t("inventories.delta")}</th>
-                                      <th>{t("table.unit")}</th>
-                                      <th></th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {inventorySavedSessionLines.map((line, index) => (
-                                      <tr key={line.id || `${line.supplier_product}-${line.qty_unit}-${index}`}>
-                                        <td>{line.stock_point_name || "-"}</td>
-                                        <td>{line.supplier_code || "-"}</td>
-                                        <td>{line.supplier_product_name || "-"}</td>
-                                        <td>{line.expected_qty || "0.000"}</td>
-                                        <td>{line.qty_value}</td>
-                                        <td>{line.delta_qty || "0.000"}</td>
-                                        <td>{line.qty_unit}</td>
-                                        <td>
-                                          <div className="entry-actions">
-                                            <button type="button" className="btn btn-outline" onClick={() => onEditSavedInventorySessionLine(index)}>
-                                              {t("action.edit")}
-                                            </button>
-                                            {line.id ? (
-                                              <button type="button" className="btn btn-outline" onClick={() => void onDeleteInventorySessionLine(line.id || "")} disabled={isApplyingInventory}>
-                                                {t("action.remove")}
-                                              </button>
-                                            ) : null}
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              )}
-                            </>
-                          ) : null}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <h3 style={{ marginTop: 20 }}>{t("inventories.adjustmentsHistory")}</h3>
-                <button type="button" onClick={loadInventoryMovements} disabled={!siteId || isInventoryLoading}>
-                  {isInventoryLoading ? t("purchases.processing") : t("suppliers.refreshList")}
-                </button>
-                {inventoryMovements.filter((m) => String(m.ref_type || "").includes("inventory")).length === 0 ? (
-                  <p className="muted">{t("inventories.noAdjustments")}</p>
-                ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Type</th>
-                        <th>Code</th>
-                        <th>{t("table.ingredient")}</th>
-                        <th>{t("table.qty")}</th>
-                        <th>{t("table.unit")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {inventoryMovements
-                        .filter((m) => String(m.ref_type || "").includes("inventory"))
-                        .slice(0, 50)
-                        .map((m) => (
-                          <tr key={m.id}>
-                            <td>{String(m.happened_at ?? "-").replace("T", " ").slice(0, 19)}</td>
-                            <td>{m.movement_type}</td>
-                            <td>{m.supplier_code || "-"}</td>
-                            <td>{m.raw_product_name || m.supplier_product_name || "-"}</td>
-                            <td>{m.qty_value}</td>
-                            <td>{m.qty_unit}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                )}
-              </section>
-            </div>
+            <InventoriesWorkspace siteId={siteId} siteName={activeSite?.name ?? ""} t={t} />
           )}
 
           {nav === "haccp" && (
@@ -9822,12 +8396,4 @@ function App() {
 }
 
 export default App;
-
-
-
-
-
-
-
-
 
