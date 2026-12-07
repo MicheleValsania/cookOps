@@ -33,6 +33,17 @@ Important:
 - the cron service should execute the command and exit
 - do not enable the in-process worker in Railway production
 
+### 3. Daily cron service (cleaning tasks)
+
+- Root directory: `backend`
+- Start command: `bash railway/run-daily-cron.sh`
+- Public domain: no
+- Cron schedule: `0 2 * * *` (03:00 in Paris in winter, 04:00 in summer)
+
+Purpose: keeps Traccia's cleaning tasks generated 14 days ahead for every active plan
+(`manage.py generate_cleaning_schedules`). Safe to run several times: it never duplicates tasks.
+Needs the same variables as the web service, including `TRACCIA_API_BASE_URL` and `TRACCIA_API_KEY`.
+
 ## Required environment variables
 
 Both services should share the same variables:
