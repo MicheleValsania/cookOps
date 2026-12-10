@@ -9,32 +9,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
 from django.conf import settings
-from django.db import connections
 from django.utils.dateparse import parse_datetime
 
 from apps.integration.services import fiches_api
-from apps.integration.fiches_db import fiches_db_tenant_id, fiches_db_unavailable_detail
 from apps.integration.models import RecipeSnapshot
 
 
-SAFE_DB_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_\\.]*$")
 FICHES_TEXTUAL_ID_NAMESPACE = uuid.UUID("9a7b0c87-3d8f-4b29-a06d-3f5b0e33fd7f")
-
-
-def _safe_identifier(value: str, fallback: str) -> str:
-    candidate = value.strip()
-    if not SAFE_DB_IDENTIFIER.match(candidate):
-        return fallback
-    return candidate
-
-
-def _safe_optional_identifier(value: str) -> str:
-    candidate = value.strip()
-    if not candidate:
-        return ""
-    if not SAFE_DB_IDENTIFIER.match(candidate):
-        return ""
-    return candidate
 
 
 def _to_decimal(value: Any):
@@ -168,7 +149,10 @@ def import_recipe_snapshots_from_api(
         if query_norm and query_norm not in _normalize_text(title):
             continue
         filtered.append(item)
-    filtered = filtered[: max(1, min(int(limit), 5000))]
+    limit = max(1, min(int(limit), 5000))
+    # Only a complete read of the active fiches says which ones are gone from Fiches.
+    is_full_listing = not query_norm and len(filtered) <= limit
+    filtered = filtered[:limit]
 
     fiches_export: list[dict[str, Any]] = []
     for item in filtered:
@@ -190,94 +174,42 @@ def import_recipe_snapshots_from_api(
         "fiches": fiches_export,
         "warnings": [],
     }
-    return import_recipe_snapshots_from_v11_envelope(
+    result = import_recipe_snapshots_from_v11_envelope(
         envelope,
         organization_id=organization_id,
         refresh_existing=refresh_existing,
     )
+    if result.get("ok") and is_full_listing and len(fiches_export) == len(filtered):
+        result.update(_sync_source_active(organization_id, fiches_export))
+    return result
 
 
-def _enrich_payload_supplier_codes(payload: dict[str, Any], organization_id) -> dict[str, Any]:
-    if not isinstance(payload, dict):
-        return payload
-    ingredients = payload.get("ingredients")
-    if not isinstance(ingredients, list):
-        return payload
-    fiches_tenant_id = fiches_db_tenant_id(organization_id)
-    if fiches_tenant_id is None:
-        return payload
+def _sync_source_active(organization_id, fiches_export: list[dict[str, Any]]) -> dict[str, int]:
+    """Mark the snapshots of fiches no longer active in Fiches (archived or deleted), and the
+    ones active again, after a complete read of the active fiches."""
+    active_ids = {fiche_id for fiche_id, _ in (_normalize_fiche_id(f.get("fiche_id")) for f in fiches_export) if fiche_id}
+    snapshots = RecipeSnapshot.objects.filter(organization_id=organization_id)
+    deactivated = snapshots.filter(source_active=True).exclude(fiche_product_id__in=active_ids)
+    deactivated_fiches = deactivated.values("fiche_product_id").distinct().count()
+    deactivated.update(source_active=False)
+    reactivated = snapshots.filter(source_active=False, fiche_product_id__in=active_ids)
+    reactivated_fiches = reactivated.values("fiche_product_id").distinct().count()
+    reactivated.update(source_active=True)
+    return {"deactivated": deactivated_fiches, "reactivated": reactivated_fiches}
 
-    product_ids: set[str] = set()
-    supplier_ids: set[str] = set()
-    ingredient_names: set[str] = set()
-    for item in ingredients:
-        if not isinstance(item, dict):
-            continue
-        supplier_code = str(item.get("supplierCode") or item.get("supplier_code") or "").strip()
-        if supplier_code:
-            continue
-        product_id = str(item.get("supplierProductId") or item.get("supplier_product_id") or "").strip()
-        if product_id:
-            product_ids.add(product_id)
-        supplier_id = str(item.get("supplierId") or item.get("supplier_id") or "").strip()
-        if supplier_id:
-            supplier_ids.add(supplier_id)
-        name = str(item.get("name") or item.get("ingredient") or item.get("ingredient_name_raw") or "").strip()
-        if name:
-            ingredient_names.add(_normalize_text(name))
 
-    id_lookup: dict[str, str] = {}
-    name_lookup: dict[tuple[str, str], str] = {}
-    try:
-        with connections["fiches"].cursor() as cursor:
-            if product_ids:
-                cursor.execute(
-                    "SELECT id, source_code FROM supplier_products "
-                    "WHERE tenant_id = %s AND id = ANY(%s) AND source_code IS NOT NULL",
-                    [fiches_tenant_id, list(product_ids)],
-                )
-                for prod_id, source_code in cursor.fetchall():
-                    if source_code:
-                        id_lookup[str(prod_id)] = str(source_code).strip()
-
-            if supplier_ids and ingredient_names:
-                cursor.execute(
-                    "SELECT supplier_id, name, source_code FROM supplier_products "
-                    "WHERE tenant_id = %s AND supplier_id = ANY(%s) AND source_code IS NOT NULL",
-                    [fiches_tenant_id, list(supplier_ids)],
-                )
-                for supplier_id, name, source_code in cursor.fetchall():
-                    if not source_code:
-                        continue
-                    name_key = _normalize_text(name)
-                    if not name_key:
-                        continue
-                    name_lookup[(str(supplier_id), name_key)] = str(source_code).strip()
-    except Exception:
-        return payload
-
-    if not id_lookup and not name_lookup:
-        return payload
-
-    for item in ingredients:
-        if not isinstance(item, dict):
-            continue
-        current_code = str(item.get("supplierCode") or item.get("supplier_code") or "").strip()
-        if current_code:
-            continue
-        product_id = str(item.get("supplierProductId") or item.get("supplier_product_id") or "").strip()
-        if product_id and product_id in id_lookup:
-            item["supplierCode"] = id_lookup[product_id]
-            continue
-        supplier_id = str(item.get("supplierId") or item.get("supplier_id") or "").strip()
-        name = str(item.get("name") or item.get("ingredient") or item.get("ingredient_name_raw") or "").strip()
-        if supplier_id and name:
-            name_key = _normalize_text(name)
-            candidate = name_lookup.get((supplier_id, name_key))
-            if candidate:
-                item["supplierCode"] = candidate
-
-    return payload
+def import_recipe_snapshots(
+    organization_id, query: str = "", limit: int = 500, refresh_existing: bool = False
+) -> dict[str, Any]:
+    """Import recipe snapshots from the Fiches API (the only source besides a JSON v1.1 file)."""
+    if not getattr(settings, "FICHES_API_BASE_URL", "").strip():
+        return {"ok": False, "detail": "FICHES_API_BASE_URL non configurato: sincronizzazione delle fiches impossibile."}
+    return import_recipe_snapshots_from_api(
+        organization_id=organization_id,
+        query=query,
+        limit=limit,
+        refresh_existing=refresh_existing,
+    )
 
 
 def import_recipe_snapshots_from_v11_envelope(
@@ -317,7 +249,6 @@ def import_recipe_snapshots_from_v11_envelope(
             remapped_ids += 1
 
         payload = _normalize_fiche_payload_from_v11(fiche)
-        payload = _enrich_payload_supplier_codes(payload, organization_id)
         snapshot_hash = _snapshot_hash(payload)
         title = str(fiche.get("title") or "").strip()
         source_updated_at = parse_datetime(str(fiche.get("updated_at") or "")) if fiche.get("updated_at") else None
@@ -378,138 +309,3 @@ def import_recipe_snapshots_from_v11_envelope(
     }
 
 
-def import_recipe_snapshots(
-    organization_id, query: str = "", limit: int = 500, refresh_existing: bool = False
-) -> dict[str, Any]:
-    if getattr(settings, "FICHES_API_BASE_URL", "").strip():
-        return import_recipe_snapshots_from_api(
-            organization_id=organization_id,
-            query=query,
-            limit=limit,
-            refresh_existing=refresh_existing,
-        )
-
-    fiches_tenant_id = fiches_db_tenant_id(organization_id)
-    if fiches_tenant_id is None:
-        return {"ok": False, "detail": fiches_db_unavailable_detail()}
-
-    table_name = _safe_identifier(getattr(settings, "FICHES_RECIPE_TABLE", "public.fiches"), "public.fiches")
-    tenant_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TENANT_COLUMN", "tenant_id"), "tenant_id")
-    id_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_ID_COLUMN", "id"), "id")
-    title_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_TITLE_COLUMN", "title"), "title")
-    data_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_DATA_COLUMN", "data"), "data")
-    updated_col = _safe_identifier(getattr(settings, "FICHES_RECIPE_UPDATED_AT_COLUMN", "updated_at"), "updated_at")
-    active_col = _safe_optional_identifier(getattr(settings, "FICHES_RECIPE_ACTIVE_COLUMN", ""))
-
-    query = query.strip()
-    limit = max(1, min(int(limit), 5000))
-    sql = (
-        f"SELECT {id_col}::text, {title_col}, {data_col}, {updated_col} FROM {table_name} "
-        f"WHERE {tenant_col} = %s AND {data_col} IS NOT NULL"
-    )
-    params: list[Any] = [fiches_tenant_id]
-
-    if active_col:
-        sql += f" AND ({active_col} = TRUE OR {active_col} IS NULL)"
-    if query:
-        sql += f" AND {title_col} ILIKE %s"
-        params.append(f"%{query}%")
-    sql += f" ORDER BY {updated_col} DESC NULLS LAST LIMIT %s"
-    params.append(limit)
-
-    try:
-        with connections["fiches"].cursor() as cursor:
-            cursor.execute(sql, params)
-            rows = cursor.fetchall()
-    except Exception as exc:
-        return {"ok": False, "detail": f"Impossibile leggere DB fiches: {exc}"}
-
-    created = 0
-    refreshed = 0
-    skipped_existing = 0
-    invalid_ids = 0
-    remapped_ids = 0
-    invalid_payloads = 0
-    examples: list[str] = []
-
-    for fiche_id_raw, title, data, updated_at in rows:
-        fiche_id, was_remapped = _normalize_fiche_id(fiche_id_raw)
-        if not fiche_id:
-            invalid_ids += 1
-            continue
-        if was_remapped:
-            remapped_ids += 1
-
-        payload = data
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload)
-            except json.JSONDecodeError:
-                invalid_payloads += 1
-                continue
-        if not isinstance(payload, dict):
-            invalid_payloads += 1
-            continue
-
-        payload = _enrich_payload_supplier_codes(payload, organization_id)
-        snapshot_hash = _snapshot_hash(payload)
-        source_updated_at = None
-        if updated_at:
-            source_updated_at = updated_at if not isinstance(updated_at, str) else parse_datetime(updated_at)
-
-        snapshot, was_created = RecipeSnapshot.objects.get_or_create(
-            organization_id=organization_id,
-            fiche_product_id=fiche_id,
-            snapshot_hash=snapshot_hash,
-            defaults={
-                "title": str(title or payload.get("title") or "").strip(),
-                "category": payload.get("category"),
-                "portions": _to_decimal(payload.get("portions")),
-                "source_updated_at": source_updated_at,
-                "payload": payload,
-            },
-        )
-        if was_created:
-            created += 1
-            if len(examples) < 5:
-                examples.append(str(title or payload.get("title") or fiche_id))
-        else:
-            if refresh_existing:
-                next_title = str(title or payload.get("title") or "").strip()
-                next_category = payload.get("category")
-                next_portions = _to_decimal(payload.get("portions"))
-                update_fields: list[str] = []
-                if snapshot.title != next_title:
-                    snapshot.title = next_title
-                    update_fields.append("title")
-                if snapshot.category != next_category:
-                    snapshot.category = next_category
-                    update_fields.append("category")
-                if snapshot.portions != next_portions:
-                    snapshot.portions = next_portions
-                    update_fields.append("portions")
-                if snapshot.source_updated_at != source_updated_at:
-                    snapshot.source_updated_at = source_updated_at
-                    update_fields.append("source_updated_at")
-                if snapshot.payload != payload:
-                    snapshot.payload = payload
-                    update_fields.append("payload")
-                if update_fields:
-                    snapshot.save(update_fields=update_fields)
-                    refreshed += 1
-                else:
-                    skipped_existing += 1
-            else:
-                skipped_existing += 1
-
-    return {
-        "ok": True,
-        "total_read": len(rows),
-        "created": created,
-        "refreshed": refreshed,
-        "skipped_existing": skipped_existing,
-        "invalid_ids": invalid_ids,
-        "remapped_ids": remapped_ids,
-        "invalid_payloads": invalid_payloads,
-        "examples": examples,
-    }

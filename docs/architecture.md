@@ -1,6 +1,6 @@
 # CookOps — Documentation de développement (v0.1)
 
-Dernière mise à jour : 2026-02-26 · Intégration Fiches revue le 2026-12-10 (§1.1, 1.3, 2.6, 3.1, 3.2)
+Dernière mise à jour : 2026-02-26 · Intégration Fiches revue le 2026-12-10 (§1.1, 1.3, 2.6, 3.1, 3.2) ; accès direct à la base Fiches supprimé
 
 CookOps est le **hub opérationnel** (achats, stocks, réceptions BL, factures, ventes POS, rapprochements) qui s’intègre avec :
 - **Fiches** (`fiches-recettes`) : authoring recettes + food-cost théorique.
@@ -72,7 +72,8 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   - `recipe_snapshot_hash`
   - `source_updated_at`
 - Catalogue Fiches : `GET /api/integration/catalog` (fournisseurs et produits du tenant de service, avec codes et prix), pour proposer les liens.
-- **Lecture directe de la base Fiches (héritée, à retirer)** : si `FICHES_DB_NAME` et `FICHES_DB_TENANT_ID` sont définis, CookOps lit en SQL les tables `fiches`, `suppliers`, `supplier_products` de Fiches (import du catalogue `integration/fiches/catalog/import/`, snapshots, titres), en lecture seule et pour le seul tenant ChefSide. Contraire au §1.2 : l'API Fiches couvre aujourd'hui ces besoins.
+- Les snapshots d'une fiche que Fiches ne liste plus parmi ses fiches actives (archivée ou supprimée) sont marqués `source_active = false` après une synchronisation complète : gardés pour l'historique et les menus, plus proposés dans « Recettes et cartes ».
+- CookOps ne lit jamais la base de Fiches (accès SQL direct supprimé le 2026-12-10, conforme au §1.2).
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.

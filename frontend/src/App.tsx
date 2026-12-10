@@ -2403,6 +2403,7 @@ function App() {
         created: body.created ?? 0,
         refreshed: body.refreshed ?? 0,
         unchanged: body.skipped_existing ?? 0,
+        inactive: body.deactivated ?? 0,
       });
       setNotice(statusMessage);
       setFichesSyncStatus(statusMessage);

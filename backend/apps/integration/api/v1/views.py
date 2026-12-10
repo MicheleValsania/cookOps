@@ -26,14 +26,12 @@ from apps.integration.api.v1.serializers import (
     DriveAssetImportSerializer,
     DocumentExtractionSerializer,
     ExtractionIngestSerializer,
-    FicheCatalogImportSerializer,
     FicheSnapshotEnvelopeImportSerializer,
     FicheSnapshotImportSerializer,
     IntegrationDocumentSerializer,
     TraceabilityReconciliationDecisionSerializer,
     TracciaAssetImportSerializer,
 )
-from apps.integration.fiches_catalog import import_supplier_catalog_from_fiches
 from apps.integration.fiches_snapshots import import_recipe_snapshots, import_recipe_snapshots_from_v11_envelope
 from apps.integration.fiches_titles import fetch_recipe_titles
 from apps.integration.import_batches import complete_batch, fail_batch, find_completed_batch, start_batch
@@ -1903,46 +1901,6 @@ class FicheSnapshotEnvelopeImportView(APIView):
                 organization_id=organization_id,
                 refresh_existing=refresh_existing,
             )
-            if not result.get("ok"):
-                fail_batch(batch, status.HTTP_400_BAD_REQUEST, {"detail": result.get("detail", "Import failed")})
-                return Response({"detail": result.get("detail", "Import failed")}, status=status.HTTP_400_BAD_REQUEST)
-            complete_batch(batch, status.HTTP_201_CREATED, result)
-            return Response(result, status=status.HTTP_201_CREATED)
-        except Exception as exc:
-            fail_batch(batch, status.HTTP_500_INTERNAL_SERVER_ERROR, {"detail": str(exc)})
-            raise
-
-
-class FicheCatalogImportView(APIView):
-    def post(self, request):
-        organization_id = organization_id_for(request)
-        if str(organization_id) != str(settings.DEFAULT_ORGANIZATION_ID):
-            return Response(
-                {"detail": "Direct Fiches synchronization is not configured for this organization."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        serializer = FicheCatalogImportSerializer(data=request.data or {})
-        serializer.is_valid(raise_exception=True)
-
-        idempotency_key = (
-            serializer.validated_data.get("idempotency_key")
-            or request.headers.get("Idempotency-Key", "")
-            or "fiches-catalog"
-        )
-        existing = find_completed_batch(organization_id, "fiches", "supplier_catalog", idempotency_key)
-        if existing:
-            result = existing.result or {}
-            return Response(result.get("data", {}), status=result.get("status_code", status.HTTP_200_OK))
-
-        batch = start_batch(
-            organization_id,
-            "fiches",
-            "supplier_catalog",
-            idempotency_key,
-            {},
-        )
-        try:
-            result = import_supplier_catalog_from_fiches(organization_id=organization_id)
             if not result.get("ok"):
                 fail_batch(batch, status.HTTP_400_BAD_REQUEST, {"detail": result.get("detail", "Import failed")})
                 return Response({"detail": result.get("detail", "Import failed")}, status=status.HTTP_400_BAD_REQUEST)

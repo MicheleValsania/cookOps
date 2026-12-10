@@ -64,6 +64,9 @@ class RecipeSnapshot(models.Model):
     snapshot_hash = models.CharField(max_length=128)
     source_updated_at = models.DateTimeField(blank=True, null=True)
     payload = models.JSONField(default=dict, blank=True)
+    # False once a full synchronization no longer finds the fiche among Fiches' active fiches
+    # (archived or deleted there). Kept for history and for menus that still use it.
+    source_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
