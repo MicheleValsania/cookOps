@@ -1,6 +1,6 @@
 # CookOps — Documentation de développement (v0.1)
 
-Dernière mise à jour : 2026-02-26
+Dernière mise à jour : 2026-02-26 · Intégration Fiches revue le 2026-12-10 (§1.1, 1.3, 2.6, 3.1, 3.2)
 
 CookOps est le **hub opérationnel** (achats, stocks, réceptions BL, factures, ventes POS, rapprochements) qui s’intègre avec :
 - **Fiches** (`fiches-recettes`) : authoring recettes + food-cost théorique.
@@ -9,8 +9,10 @@ CookOps est le **hub opérationnel** (achats, stocks, réceptions BL, factures, 
 ## 1) Principes d’architecture
 
 ### 1.1 Un owner par donnée
-- **Fiches** : recettes, ingrédients, allergènes “recette”, profils stockage “base”, label hints.
-- **CookOps** : catalogue fournisseurs (SKU/EAN), prix, achats, BL, factures, stocks réels, ventes POS, reporting.
+- **Fiches** : recettes, ingrédients, allergènes “recette”, profils stockage “base”, label hints, et le **catalogue des recettes** : les produits utilisés dans les fiches, avec le prix opérationnel du food cost théorique.
+- **CookOps** : le **catalogue d'achat** tel que les fournisseurs le facturent (codes, SKU/EAN, conditionnements), prix d'achat réels, achats, BL, factures, stocks réels, ventes POS, reporting.
+
+Deux catalogues, deux usages : aucun des deux ne crée ni ne modifie les produits de l'autre. Ils sont reliés produit par produit (§3.2), et le prix réel va de CookOps vers Fiches.
 - **Traccia** : acquisition (photo/OCR), création & mise à jour lots, événements lifecycle, impressions étiquettes.
 
 ### 1.2 Pas de DB partagée
@@ -18,7 +20,7 @@ Toutes les intégrations passent par **API versionnées** ou **enveloppes JSON v
 
 ### 1.3 IDs stables
 - UUID pour entités internes.
-- `supplier_id` et `supplier_product_id` stables pour matching deterministic avec Fiches.
+- Lien CookOps → Fiches par produit : le code fournisseur écrit dans Fiches, ou l'id du produit Fiches (`fiches_product_id`) gardé dans les métadonnées du produit CookOps. Jamais par nom seul pour les prix.
 - `fiche_product_id` (UUID) identifie une recette/produit “vendable”.
 
 ### 1.4 Snapshot immuable
@@ -56,7 +58,7 @@ Quand CookOps consomme des fiches pour calculs/forecast, il stocke un **snapshot
 - Journal lines + TVA (phase 3/4)
 
 ### 2.6 Integration
-- **Fiches ⇄ CookOps** : sync fournisseurs/produits + snapshots recettes
+- **Fiches ⇄ CookOps** : liens produit, prix d'achat vers Fiches, snapshots recettes depuis Fiches
 - **Traccia ⇄ CookOps** : lots, events, reconciliation
 
 ---
@@ -65,15 +67,19 @@ Quand CookOps consomme des fiches pour calculs/forecast, il stocke un **snapshot
 
 ### 3.1 Fiches → CookOps (lecture)
 Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
-- Source : API Fiches et/ou export JSON v1.1.
+- Source : API Fiches avec le token de service (`GET /api/fiches`, `GET /api/fiches/:id`, fiches actives) ou fichier d'export JSON v1.1 (`POST /api/v1/integration/fiches/snapshots/import-envelope/`).
 - CookOps stocke un snapshot :
   - `recipe_snapshot_hash`
   - `source_updated_at`
+- Catalogue Fiches : `GET /api/integration/catalog` (fournisseurs et produits du tenant de service, avec codes et prix), pour proposer les liens.
+- **Lecture directe de la base Fiches (héritée, à retirer)** : si `FICHES_DB_NAME` et `FICHES_DB_TENANT_ID` sont définis, CookOps lit en SQL les tables `fiches`, `suppliers`, `supplier_products` de Fiches (import du catalogue `integration/fiches/catalog/import/`, snapshots, titres), en lecture seule et pour le seul tenant ChefSide. Contraire au §1.2 : l'API Fiches couvre aujourd'hui ces besoins.
 
-### 3.2 CookOps → Fiches (écriture ciblée)
-Objectif : rendre le food-cost deterministic dans Fiches.
-- CookOps pousse `suppliers` et `supplier_products` vers Fiches.
-- Les ingrédients dans Fiches doivent contenir `supplierId` + `supplierProductId`.
+### 3.2 CookOps → Fiches (écritures ciblées, token de service)
+Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.
+1. **Lien produit** (une fois par produit, `services/fiches_product_links.py`) : chaque produit vu sur les factures est rapproché d'un produit Fiches (suggestion par nom, confirmée par une personne). À la confirmation, CookOps écrit son code fournisseur dans Fiches s'il y manque : `POST /api/integration/supplier-product-codes` (Fiches n'écrase jamais un code existant).
+2. **Prix d'achat** (à chaque facture validée, `services/fiches_price_sync.py`) : `POST /api/integration/supplier-prices`, une ligne par ligne de facture avec un `ref` stable. Fiches convertit les unités, ignore les rejeux et les factures plus anciennes, garde l'historique et signale les fortes variations.
+
+Contrat détaillé côté Fiches : `docs/COOKOPS_INTEGRATION_CONTRACT.md` du dépôt `fiches-recettes`.
 
 ### 3.3 Traccia ⇄ CookOps
 Objectif : lots, lifecycle, alert & rapprochements.
