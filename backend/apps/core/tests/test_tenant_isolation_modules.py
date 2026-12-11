@@ -225,8 +225,6 @@ class TenantIsolationModulesTests(APITestCase):
 
         response = self.client.post(reverse("integration-fiches-snapshot-import"), {}, format="json")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        response = self.client.post(reverse("integration-fiches-catalog-import"), {}, format="json")
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
         chefside_batch = start_batch(self.chefside.id, "api", "test", "same-key", {})
         other_batch = start_batch(self.other.id, "api", "test", "same-key", {})

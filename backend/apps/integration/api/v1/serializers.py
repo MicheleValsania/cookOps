@@ -193,10 +193,6 @@ class FicheSnapshotImportSerializer(serializers.Serializer):
     refresh_existing = serializers.BooleanField(required=False, default=False)
 
 
-class FicheCatalogImportSerializer(serializers.Serializer):
-    idempotency_key = serializers.CharField(required=False, allow_blank=True, default="")
-
-
 class FicheSnapshotEnvelopeImportSerializer(serializers.Serializer):
     idempotency_key = serializers.CharField(required=False, allow_blank=True, default="")
     envelope = serializers.JSONField(required=False)

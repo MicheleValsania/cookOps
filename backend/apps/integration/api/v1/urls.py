@@ -41,7 +41,6 @@ from apps.integration.api.v1.views import (
     DocumentIngestViewSet,
     TraceabilityReconciliationDecisionListCreateView,
     DocumentReviewView,
-    FicheCatalogImportView,
     FicheSnapshotEnvelopeImportView,
     FicheSnapshotImportView,
     FicheRecipeTitleListView,
@@ -54,11 +53,6 @@ router = DefaultRouter()
 router.register("integration/documents", IntegrationDocumentViewSet, basename="integration-document")
 
 urlpatterns = [
-    path(
-        "integration/fiches/catalog/import/",
-        FicheCatalogImportView.as_view(),
-        name="integration-fiches-catalog-import",
-    ),
     path(
         "integration/fiches/snapshots/import/",
         FicheSnapshotImportView.as_view(),

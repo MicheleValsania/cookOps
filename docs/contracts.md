@@ -2,12 +2,21 @@
 
 ## 1) Fiches <-> CookOps
 
-CookOps pushes stable `supplierId` / `supplierProductId` into Fiches for deterministic food cost.
+Two catalogs, two purposes: Fiches owns the recipe catalog (products used in fiches, operational price for the
+theoretical food cost); CookOps owns the purchase catalog (products as invoiced, codes, real prices). Neither app
+creates or edits the other's products.
+
+CookOps writes only, with the Fiches service token:
+- missing supplier codes on linked Fiches products: `POST /api/integration/supplier-product-codes`;
+- real purchase prices from validated invoices: `POST /api/integration/supplier-prices` (stable `ref` per line).
 
 Rules:
 
-- never recycle a `supplier_product_id`
-- rename = same ID, new `name`
+- a CookOps product is linked once to a Fiches product (suggested by name, confirmed by a person); prices are
+  then matched by supplier code or `fiches_product_id`, never by name alone
+- Fiches ids are stable: never recycle a product id; rename = same id, new `name`
+- after a merge of duplicate products in Fiches, the links to the removed product must be redone in CookOps
+- full contract on the Fiches side: `docs/COOKOPS_INTEGRATION_CONTRACT.md` in `fiches-recettes`
 - Fiches export to CookOps uses JSON envelope `export_version: "1.1"` with `source_app: "fiches-recettes"`
 - snapshot import endpoint in CookOps:
   - `POST /api/v1/integration/fiches/snapshots/import-envelope/`

@@ -113,16 +113,6 @@ DATABASES = {
 if database_from_url:
     DATABASES["default"].update({k: v for k, v in database_from_url.items() if v})
 
-if os.getenv("FICHES_DB_NAME"):
-    DATABASES["fiches"] = {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("FICHES_DB_NAME"),
-        "USER": os.getenv("FICHES_DB_USER", ""),
-        "PASSWORD": os.getenv("FICHES_DB_PASSWORD", ""),
-        "HOST": os.getenv("FICHES_DB_HOST", "localhost"),
-        "PORT": os.getenv("FICHES_DB_PORT", "5432"),
-    }
-
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
@@ -186,15 +176,7 @@ CORS_ALLOWED_ORIGINS = [
     if item.strip()
 ]
 
-FICHES_RECIPE_TABLE = os.getenv("FICHES_RECIPE_TABLE", "public.fiches")
-FICHES_RECIPE_ID_COLUMN = os.getenv("FICHES_RECIPE_ID_COLUMN", "id")
-FICHES_RECIPE_TITLE_COLUMN = os.getenv("FICHES_RECIPE_TITLE_COLUMN", "title")
-FICHES_RECIPE_DATA_COLUMN = os.getenv("FICHES_RECIPE_DATA_COLUMN", "data")
-FICHES_RECIPE_UPDATED_AT_COLUMN = os.getenv("FICHES_RECIPE_UPDATED_AT_COLUMN", "updated_at")
-FICHES_RECIPE_ACTIVE_COLUMN = os.getenv("FICHES_RECIPE_ACTIVE_COLUMN", "")
-FICHES_RECIPE_TENANT_COLUMN = os.getenv("FICHES_RECIPE_TENANT_COLUMN", "tenant_id")
-# Fiches tenant bound to DEFAULT_ORGANIZATION_ID. Direct Fiches DB reads are disabled when empty.
-FICHES_DB_TENANT_ID = os.getenv("FICHES_DB_TENANT_ID", "").strip()
+# Fiches is reached only through its API (service token); CookOps never reads the Fiches database.
 FICHES_API_BASE_URL = os.getenv("FICHES_API_BASE_URL", "").strip().rstrip("/")
 FICHES_API_SERVICE_TOKEN = os.getenv("FICHES_API_SERVICE_TOKEN", "").strip()
 
