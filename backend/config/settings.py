@@ -164,6 +164,21 @@ COOKOPS_REGISTRATION_ENABLED = (
     and bool(COOKOPS_REGISTRATION_INVITE_CODE)
 )
 
+# Request header (Django META key) holding the client address set by the hosting proxy. Railway's edge
+# overwrites X-Real-IP on every request. Empty value: use the socket address (REMOTE_ADDR).
+COOKOPS_CLIENT_IP_META_KEY = os.getenv("COOKOPS_CLIENT_IP_META_KEY", "HTTP_X_REAL_IP").strip()
+
+# Shared cache in the database: the login attempt counter must be the same for every gunicorn worker
+# and survive restarts. The table is created by `manage.py createcachetable` (railway/run-web.sh).
+# In development (DEBUG) the in-memory cache is enough and needs no table.
+CACHES = {
+    "default": (
+        {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+        if DEBUG
+        else {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cookops_cache"}
+    )
+}
+
 DEFAULT_ORGANIZATION_ID = uuid.UUID(
     os.getenv("DEFAULT_ORGANIZATION_ID", "00000000-0000-4000-8000-000000000001")
 )

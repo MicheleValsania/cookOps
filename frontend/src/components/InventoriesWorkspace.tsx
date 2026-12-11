@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
+import { readApiError } from "../api/errors";
+import type { Notice } from "../notice";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -51,7 +53,6 @@ type SummaryRow = {
 };
 type Summary = { adjusts_stock: boolean; product_count: number; difference_count: number; products: SummaryRow[] };
 type SaveState = "saving" | "saved" | "error";
-type Notice = { tone: "ok" | "warn" | "error"; text: string } | null;
 
 const NO_POINT = "";
 const lineKey = (point: string | null, product: string, unit: string) => `${point ?? NO_POINT}|${product}|${unit}`;
@@ -83,15 +84,6 @@ function editDistance(a: string, b: string): number {
   return row[b.length];
 }
 
-async function readDetail(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as { detail?: string };
-    return body.detail || `HTTP ${response.status}`;
-  } catch {
-    return `HTTP ${response.status}`;
-  }
-}
-
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 }
@@ -102,7 +94,7 @@ export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; 
   const [points, setPoints] = useState<StockPoint[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [openSessionId, setOpenSessionId] = useState("");
-  const [notice, setNotice] = useState<Notice>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadStructure = useCallback(async () => {
@@ -141,7 +133,7 @@ export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; 
         }),
       });
       if (!response.ok) {
-        setNotice({ tone: "error", text: await readDetail(response) });
+        setNotice({ tone: "error", text: await readApiError(response) });
         return;
       }
       const created = (await response.json()) as Session;
@@ -157,7 +149,7 @@ export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; 
     if (!window.confirm(`${session.label || formatDate(session.started_at)}\n\n${message}`)) return;
     const response = await apiFetch(`/inventory/sessions/${session.id}/`, { method: "DELETE" });
     if (!response.ok) {
-      setNotice({ tone: "error", text: await readDetail(response) });
+      setNotice({ tone: "error", text: await readApiError(response) });
       return;
     }
     if (openSessionId === session.id) setOpenSessionId("");
@@ -362,7 +354,7 @@ function CountView({ siteId, session, siteName, sectors, points, onBack, onChang
       const response = await apiFetch(`/inventory/sessions/${session.id}/lines/${existing.id}/`, { method: "DELETE" });
       if (!response.ok) {
         setSaveStates((prev) => ({ ...prev, [key]: "error" }));
-        setNotice({ tone: "error", text: `${product.product_name}: ${await readDetail(response)}` });
+        setNotice({ tone: "error", text: `${product.product_name}: ${await readApiError(response)}` });
         return;
       }
       setLines((prev) => {
@@ -405,7 +397,7 @@ function CountView({ siteId, session, siteName, sectors, points, onBack, onChang
     });
     if (!response.ok) {
       setSaveStates((prev) => ({ ...prev, [key]: "error" }));
-      setNotice({ tone: "error", text: `${product.product_name}: ${await readDetail(response)}` });
+      setNotice({ tone: "error", text: `${product.product_name}: ${await readApiError(response)}` });
       return;
     }
     const body = (await response.json()) as { lines: CountLine[] };
@@ -465,7 +457,7 @@ function CountView({ siteId, session, siteName, sectors, points, onBack, onChang
   async function saveLabel() {
     if ((session.label ?? "") === label.trim()) return;
     const response = await apiFetch(`/inventory/sessions/${session.id}/`, { method: "PATCH", body: JSON.stringify({ label: label.trim() }) });
-    if (!response.ok) setNotice({ tone: "error", text: await readDetail(response) });
+    if (!response.ok) setNotice({ tone: "error", text: await readApiError(response) });
     else void onChanged();
   }
 
@@ -477,7 +469,7 @@ function CountView({ siteId, session, siteName, sectors, points, onBack, onChang
     }
     const response = await apiFetch(`/inventory/sessions/${session.id}/summary/`);
     if (!response.ok) {
-      setNotice({ tone: "error", text: await readDetail(response) });
+      setNotice({ tone: "error", text: await readApiError(response) });
       return;
     }
     setReview((await response.json()) as Summary);
@@ -488,7 +480,7 @@ function CountView({ siteId, session, siteName, sectors, points, onBack, onChang
     try {
       const response = await apiFetch(`/inventory/sessions/${session.id}/close/`, { method: "POST", body: "{}" });
       if (!response.ok) {
-        setNotice({ tone: "error", text: await readDetail(response) });
+        setNotice({ tone: "error", text: await readApiError(response) });
         return;
       }
       const body = (await response.json()) as { created_adjustments: number; adjusts_stock: boolean };
@@ -802,7 +794,7 @@ function StructureView({ siteId, sectors, points, reload, setNotice, t }: Struct
   async function send(url: string, method: string, body: Record<string, unknown>) {
     const response = await apiFetch(url, { method, body: JSON.stringify(body) });
     if (!response.ok) {
-      setNotice({ tone: "error", text: await readDetail(response) });
+      setNotice({ tone: "error", text: await readApiError(response) });
       return false;
     }
     await reload();

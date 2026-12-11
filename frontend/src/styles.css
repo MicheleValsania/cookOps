@@ -1120,14 +1120,61 @@ button:disabled {
   border-color: #52627a;
 }
 
-.notice {
-  margin: 8px 22px 22px;
-  border-radius: 14px;
-  border: 1px solid rgba(156, 198, 102, 0.35);
-  background: rgba(236, 245, 223, 0.75);
-  color: #2f3d57;
-  padding: 12px;
-  font-size: 0.92rem;
+/* One message at a time, fixed at the bottom so it is visible wherever the page is scrolled.
+   Above modals (z-index) so errors raised from a dialog are not hidden behind it. */
+.notice-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(720px, calc(100vw - 24px));
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  border-left-width: 6px;
+}
+
+.notice-banner.is-ok {
+  border-left-color: var(--accent-strong);
+  background: var(--ok-soft);
+}
+
+.notice-banner.is-warn {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+
+.notice-banner.is-error {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.notice-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.notice-banner-close {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1.3rem;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
 }
 
 table {
@@ -1826,7 +1873,7 @@ hr {
   .sidebar,
   .sidebar-mobile-backdrop,
   .modal-backdrop,
-  .notice,
+  .notice-banner,
   .nav-menu-btn,
   .nav-gear-btn,
   .entry-actions,

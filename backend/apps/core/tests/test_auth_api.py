@@ -76,6 +76,43 @@ class AuthApiTests(APITestCase):
         )
         self.assertEqual(blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
+    def test_login_rate_limit_ignores_client_supplied_forwarded_for(self):
+        # Changing X-Forwarded-For at every attempt must not reset the counter.
+        for attempt in range(5):
+            self.client.post(
+                "/api/v1/auth/login",
+                {"password": "wrong-password"},
+                format="json",
+                HTTP_X_FORWARDED_FOR=f"203.0.113.{attempt}",
+                HTTP_X_REAL_IP="198.51.100.7",
+            )
+
+        blocked = self.client.post(
+            "/api/v1/auth/login",
+            {"password": "dev-api-key"},
+            format="json",
+            HTTP_X_FORWARDED_FOR="203.0.113.99",
+            HTTP_X_REAL_IP="198.51.100.7",
+        )
+        self.assertEqual(blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_login_rate_limit_is_per_client_address(self):
+        for _ in range(5):
+            self.client.post(
+                "/api/v1/auth/login",
+                {"password": "wrong-password"},
+                format="json",
+                HTTP_X_REAL_IP="198.51.100.7",
+            )
+
+        other_client = self.client.post(
+            "/api/v1/auth/login",
+            {"password": "dev-api-key"},
+            format="json",
+            HTTP_X_REAL_IP="198.51.100.8",
+        )
+        self.assertEqual(other_client.status_code, status.HTTP_200_OK)
+
     def test_auth_options_are_public_and_fail_closed_for_registration(self):
         response = self.client.get("/api/v1/auth/options")
 
