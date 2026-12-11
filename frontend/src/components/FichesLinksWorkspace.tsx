@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
+import { readApiError } from "../api/errors";
+import type { Notice } from "../notice";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -61,7 +63,6 @@ type Overview = {
 };
 
 type Draft = { fichesProductId: string; packQty: string; packUnit: string };
-type RowResult = { tone: "ok" | "warn" | "error"; text: string };
 
 const PACK_UNITS = ["kg", "g", "l", "cl", "ml"];
 const MEASURE_UNITS = new Set(PACK_UNITS);
@@ -73,11 +74,6 @@ function formatPrice(value: string | null, unit: string | null) {
   return `${amount.toFixed(2)} €${unit ? ` / ${unit}` : ""}`;
 }
 
-async function readDetail(response: Response) {
-  const body = (await response.json().catch(() => ({}))) as { detail?: unknown };
-  return typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`;
-}
-
 export function FichesLinksWorkspace({ t }: { t: Translate }) {
   const [view, setView] = useState<LinkStatus>("pending");
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -85,7 +81,7 @@ export function FichesLinksWorkspace({ t }: { t: Translate }) {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [notice, setNotice] = useState<RowResult | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const load = useCallback(async (status: LinkStatus) => {
     setLoading(true);
@@ -93,7 +89,7 @@ export function FichesLinksWorkspace({ t }: { t: Translate }) {
     try {
       const response = await apiFetch(`/integration/fiches/product-links/?status=${status}`);
       if (!response.ok) {
-        setError(await readDetail(response));
+        setError(await readApiError(response));
         setOverview(null);
         return;
       }
@@ -142,7 +138,7 @@ export function FichesLinksWorkspace({ t }: { t: Translate }) {
         body: JSON.stringify({ supplier_product_id: item.supplier_product_id, ...body }),
       });
       if (!response.ok) {
-        setNotice({ tone: "error", text: `${item.name}: ${await readDetail(response)}` });
+        setNotice({ tone: "error", text: `${item.name}: ${await readApiError(response)}` });
         return null;
       }
       return (await response.json()) as Record<string, unknown>;
@@ -185,7 +181,7 @@ export function FichesLinksWorkspace({ t }: { t: Translate }) {
       body: JSON.stringify({ supplier_id: row.supplier_id, fiches_supplier_id: fichesSupplierId || null }),
     });
     if (!response.ok) {
-      setError(await readDetail(response));
+      setError(await readApiError(response));
       return;
     }
     setDrafts({});

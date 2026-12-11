@@ -120,7 +120,9 @@ export async function apiFetch(path: string, init: RequestInit = {}, includeJson
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if ((response.status === 401 || response.status === 403) && getAccessToken()) {
+  // Only 401 means the session is no longer valid. A 403 is a refusal of one action: reloading the page
+  // there would sign the person out and lose what they were typing.
+  if (response.status === 401 && getAccessToken()) {
     clearAccessToken();
     window.location.reload();
   }

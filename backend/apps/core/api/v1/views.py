@@ -1,7 +1,6 @@
 ﻿from collections import defaultdict
 from datetime import date
 from decimal import Decimal
-import hashlib
 import re
 import secrets
 import unicodedata
@@ -34,6 +33,7 @@ from apps.core.services.service_ingredients import (
     normalize_qty_unit,
 )
 from apps.integration.models import RecipeSnapshot
+from apps.core.api.client_ip import attempt_cache_key
 from apps.core.api.tokens import access_token_ttl, issue_access_token, legacy_login_passwords
 
 PERMANENT_SERVICE_DATE = date(1900, 1, 1)
@@ -60,9 +60,7 @@ class LegacyLoginView(APIView):
     permission_classes = []
 
     def post(self, request):
-        forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR", "")
-        client_ip = forwarded_for.split(",", 1)[0].strip() or request.META.get("REMOTE_ADDR", "unknown")
-        attempt_key = f"cookops-login:{hashlib.sha256(client_ip.encode('utf-8')).hexdigest()}"
+        attempt_key = attempt_cache_key("cookops-login", request)
         attempts = int(cache.get(attempt_key, 0) or 0)
         if attempts >= 5:
             return Response(
@@ -155,9 +153,7 @@ class RegisterView(APIView):
         if not settings.COOKOPS_REGISTRATION_ENABLED:
             return Response({"code": "registration_disabled"}, status=status.HTTP_403_FORBIDDEN)
 
-        forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR", "")
-        client_ip = forwarded_for.split(",", 1)[0].strip() or request.META.get("REMOTE_ADDR", "unknown")
-        attempt_key = f"cookops-register:{hashlib.sha256(client_ip.encode('utf-8')).hexdigest()}"
+        attempt_key = attempt_cache_key("cookops-register", request)
         attempts = int(cache.get(attempt_key, 0) or 0)
         if attempts >= 5:
             return Response({"code": "rate_limited"}, status=status.HTTP_429_TOO_MANY_REQUESTS)

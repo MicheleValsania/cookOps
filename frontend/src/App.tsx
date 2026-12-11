@@ -1,11 +1,14 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, clearAccessToken, getAccessToken, getApiBase, getAuthHeaders } from "./api/client";
+import { describeApiError, errorMessage, isNetworkError } from "./api/errors";
 import AuthPortal from "./components/AuthPortal";
 import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
 import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
+import { NoticeBanner } from "./components/NoticeBanner";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
+import type { Notice, NoticeTone } from "./notice";
 
 const FICHES_RECETTES_URL = (import.meta.env.VITE_FICHES_RECETTES_URL ?? "").toString().trim();
 
@@ -1039,7 +1042,8 @@ function App() {
   const [newSiteCode, setNewSiteCode] = useState("");
   const [siteToDelete, setSiteToDelete] = useState<SiteItem | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [notice, setNotice] = useState(() => translate(getInitialLang(), "notice.ready"));
+  const [notice, setNotice] = useState<(Notice & { id: number }) | null>(null);
+  const noticeSeqRef = useRef(0);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocId, setSelectedDocId] = useState("");
@@ -1233,8 +1237,36 @@ function App() {
 
   const canUpload = useMemo(() => siteId.trim().length > 0 && uploadFile !== null, [siteId, uploadFile]);
   const t = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
-  const errorWithDetail = (labelKey: string, detail: unknown) =>
-    t("notice.errorWithDetail", { label: t(labelKey), detail: String(detail) });
+
+  // Messages for the person: one at a time, with a tone. Errors always name the operation that failed.
+  const notify = (tone: NoticeTone, text: string) => {
+    noticeSeqRef.current += 1;
+    setNotice({ tone, text, id: noticeSeqRef.current });
+  };
+  const notifyOk = (text: string) => notify("ok", text);
+  const notifyWarn = (text: string) => notify("warn", text);
+  const notifyError = (text: string) => notify("error", text);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  // The server answered with an error: show what it said (detail or field errors).
+  const notifyFailure = (opKey: string, body?: unknown) =>
+    notifyError(t("notice.opFailed", { op: t(opKey), detail: describeApiError(body) }).trim());
+  // An exception: either the server could not be reached, or our own code failed after the request.
+  // In the second case the data may already be saved, so say so instead of blaming the connection.
+  const caughtText = (opKey: string, error: unknown) => {
+    if (isNetworkError(error)) return t("notice.opNetwork", { op: t(opKey) });
+    const readOnly = opKey.startsWith("op.load");
+    return t(readOnly ? "notice.opUnexpectedRead" : "notice.opUnexpected", { op: t(opKey), detail: errorMessage(error) });
+  };
+  const notifyCaught = (opKey: string, error: unknown) => notifyError(caughtText(opKey, error));
+
+  // Safety net: an action without its own try/catch must not fail silently.
+  useEffect(() => {
+    const onUnhandled = (event: PromiseRejectionEvent) => {
+      notifyCaught("op.generic", event.reason);
+    };
+    window.addEventListener("unhandledrejection", onUnhandled);
+    return () => window.removeEventListener("unhandledrejection", onUnhandled);
+  }, [lang]);
 
   const normalizedData = useMemo(() => {
     try {
@@ -1747,7 +1779,7 @@ function App() {
   ) {
     if (!targetSiteId || !targetServiceDate) {
       if (withNotice) {
-        setNotice(t("validation.selectSiteBeforeChecklist"));
+        notifyWarn(t("validation.selectSiteBeforeChecklist"));
       }
       return false;
     }
@@ -1763,11 +1795,11 @@ function App() {
             setMenuSpaces(cached);
             ensureActiveSpaceStillValid(cached);
           }
-          setNotice(t("notice.menuLoadedFromCache", { date: targetServiceDate }));
+          notifyWarn(t("notice.menuLoadedFromCache", { date: targetServiceDate }));
           return true;
         }
         if (withNotice) {
-          setNotice(errorWithDetail("error.menuLoad", body.detail ?? JSON.stringify(body)));
+          notifyFailure("op.loadMenu", body);
         }
         return false;
       }
@@ -1839,18 +1871,18 @@ function App() {
       cache[getMenuSpacesCacheContextKey(targetSiteId, targetServiceDate)] = nextSpaces;
       writeMenuSpacesCache(cache);
       return true;
-    } catch {
+    } catch (err) {
       const cached = readMenuSpacesCache()[getMenuSpacesCacheContextKey(targetSiteId, targetServiceDate)];
       if (Array.isArray(cached) && cached.length > 0) {
         if (applyToState) {
           setMenuSpaces(cached);
           ensureActiveSpaceStillValid(cached);
         }
-        setNotice(t("notice.menuLoadedFromCache", { date: targetServiceDate }));
+        notifyWarn(t("notice.menuLoadedFromCache", { date: targetServiceDate }));
         return true;
       }
       if (withNotice) {
-        setNotice(t("error.menuLoadBackend"));
+        notifyCaught("op.loadMenu", err);
       }
       return false;
     }
@@ -1929,16 +1961,16 @@ function App() {
   function addMenuSpace() {
     const label = newSpaceLabel.trim();
     if (!label) {
-      setNotice(t("validation.spaceNameRequired"));
+      notifyWarn(t("validation.spaceNameRequired"));
       return;
     }
     const id = buildSiteCode(label).toLowerCase();
     if (!id) {
-      setNotice(t("validation.spaceNameInvalid"));
+      notifyWarn(t("validation.spaceNameInvalid"));
       return;
     }
     if (menuSpaces.some((space) => space.id === id)) {
-      setNotice(t("validation.spaceExists"));
+      notifyWarn(t("validation.spaceExists"));
       return;
     }
     const nextSpace: MenuSpace = {
@@ -1958,7 +1990,7 @@ function App() {
     setNewSpaceType("recipes");
     setActiveMenuSpaceId(nextSpace.id);
     setEditingSpaceId(nextSpace.id);
-    setNotice(t("notice.spaceCreated", { label }));
+    notifyOk(t("notice.spaceCreated", { label }));
   }
 
   function updateMenuSpace(spaceId: string, patch: Partial<MenuSpace>) {
@@ -1971,7 +2003,7 @@ function App() {
   function removeMenuSpace(spaceId: string) {
     const nextSpaces = menuSpaces.filter((space) => space.id !== spaceId);
     if (nextSpaces.length === 0) {
-      setNotice(t("validation.keepAtLeastOneSpace"));
+      notifyWarn(t("validation.keepAtLeastOneSpace"));
       return;
     }
     setMenuSpaces(nextSpaces);
@@ -1983,7 +2015,7 @@ function App() {
     const section = newSectionName.trim();
     if (!section || !editingSpace) return;
     if (editingSpace.sections.includes(section)) {
-      setNotice(t("validation.sectionExists"));
+      notifyWarn(t("validation.sectionExists"));
       return;
     }
     setMenuSpaces((prev) =>
@@ -2003,7 +2035,7 @@ function App() {
       const res = await apiFetch("/sites/?include_inactive=1");
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.sitesLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.loadSites", body);
         return;
       }
       const data = body as SiteItem[];
@@ -2015,24 +2047,23 @@ function App() {
       }
       if (data.length === 0) {
         setSiteId("");
-        setNotice(t("notice.noActiveSites"));
+        notifyWarn(t("notice.noActiveSites"));
         return;
       }
-      setNotice(t("notice.sitesLoaded", { count: data.length }));
-    } catch {
-      setNotice(t("error.apiConnectionSites"));
+    } catch (err) {
+      notifyCaught("op.loadSites", err);
     }
   }
 
   async function ensureHaccpSiteSynced(targetSiteId?: string) {
     const resolvedSiteId = (targetSiteId || siteId || "").trim();
     if (!resolvedSiteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return false;
     }
     const site = sites.find((item) => item.id === resolvedSiteId);
     if (!site) {
-      setNotice(`Sito non trovato nella sessione locale: ${resolvedSiteId}. Aggiorna l'elenco siti.`);
+      notifyWarn(t("msg.siteNotInSession", { id: resolvedSiteId }));
       return false;
     }
     const res = await apiFetch("/haccp/traccia/sites/sync/", {
@@ -2050,7 +2081,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.siteCreate", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.syncSiteHaccp", body);
       return false;
     }
     return true;
@@ -2060,12 +2091,12 @@ function App() {
     e.preventDefault();
     const name = newSiteName.trim();
     if (!name) {
-      setNotice(t("validation.siteNameRequired"));
+      notifyWarn(t("validation.siteNameRequired"));
       return;
     }
     const code = buildSiteCode(newSiteCode.trim() || name);
     if (!code) {
-      setNotice(t("validation.siteCodeInvalid"));
+      notifyWarn(t("validation.siteCodeInvalid"));
       return;
     }
 
@@ -2077,15 +2108,15 @@ function App() {
       const body = await res.json();
       if (!res.ok) {
         const fieldError = body.code?.[0] ?? body.name?.[0];
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? fieldError ?? JSON.stringify(body)));
+        notifyFailure("op.createSite", body.detail ?? fieldError ?? JSON.stringify(body));
         return;
       }
       setNewSiteName("");
       setNewSiteCode("");
-      setNotice(t("notice.siteCreated", { name: body.name }));
+      notifyOk(t("notice.siteCreated", { name: body.name }));
       await loadSites();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.createSite", err);
     }
   }
 
@@ -2099,13 +2130,13 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.siteDisable", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.disableSite", body);
       return;
     }
     if (siteId === targetSiteId) {
       setSiteId("");
     }
-    setNotice(t("notice.siteDisabled"));
+    notifyOk(t("notice.siteDisabled"));
     await loadSites();
   }
 
@@ -2117,13 +2148,13 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json();
-      setNotice(errorWithDetail("error.siteDelete", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.deleteSite", body);
       return;
     }
     if (siteId === siteToDelete.id) {
       setSiteId("");
     }
-    setNotice(t("notice.siteDeleted", { name: siteToDelete.name }));
+    notifyOk(t("notice.siteDeleted", { name: siteToDelete.name }));
     setSiteToDelete(null);
     setDeleteConfirmText("");
     await loadSites();
@@ -2141,10 +2172,10 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.siteReactivate", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.reactivateSite", body);
       return;
     }
-    setNotice(t("notice.siteReactivated", { name: body.name }));
+    notifyOk(t("notice.siteReactivated", { name: body.name }));
     if (!siteId) {
       setSiteId(body.id);
     }
@@ -2155,11 +2186,10 @@ function App() {
     const res = await apiFetch("/suppliers/");
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.suppliersLoad", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.loadSuppliers", body);
       return;
     }
     setSuppliers(body as SupplierItem[]);
-    setNotice(t("notice.suppliersUpdated", { count: (body as SupplierItem[]).length }));
   }
 
   async function onCreateSupplier(e: FormEvent) {
@@ -2172,18 +2202,18 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.supplierCreate", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.createSupplier", body);
       return;
     }
     setNewSupplierName("");
-    setNotice(t("notice.supplierCreated", { name: body.name }));
+    notifyOk(t("notice.supplierCreated", { name: body.name }));
     await loadSuppliers();
   }
 
   async function onSaveSupplierRules(e: FormEvent) {
     e.preventDefault();
     if (!selectedSupplier) {
-      setNotice(t("suppliers.selectSupplierNotice"));
+      notifyWarn(t("suppliers.selectSupplierNotice"));
       return;
     }
     const existingMetadata = selectedSupplier.metadata && typeof selectedSupplier.metadata === "object"
@@ -2210,11 +2240,11 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.supplierCreate", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.saveSupplierRules", body);
       return;
     }
     setSuppliers((prev) => prev.map((supplier) => (supplier.id === body.id ? body as SupplierItem : supplier)));
-    setNotice(t("suppliers.rulesSaved", { name: selectedSupplier.name }));
+    notifyOk(t("suppliers.rulesSaved", { name: selectedSupplier.name }));
   }
 
   async function onCreateSupplierProduct(e: FormEvent) {
@@ -2222,11 +2252,11 @@ function App() {
     const supplierId = newSupplierProductSupplierId.trim();
     const name = newSupplierProductName.trim();
     if (!supplierId) {
-      setNotice(t("suppliers.selectSupplierNotice"));
+      notifyWarn(t("suppliers.selectSupplierNotice"));
       return;
     }
     if (!name) {
-      setNotice(t("suppliers.enterProductName"));
+      notifyWarn(t("suppliers.enterProductName"));
       return;
     }
     const payload: Record<string, unknown> = {
@@ -2242,10 +2272,10 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.supplierCreate", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.createSupplierProduct", body);
       return;
     }
-    setNotice(t("suppliers.productCreated"));
+    notifyOk(t("suppliers.productCreated"));
     setNewSupplierProductName("");
     setNewSupplierProductSku("");
     setNewSupplierProductUom("kg");
@@ -2266,7 +2296,7 @@ function App() {
       const res = await apiFetch(`/suppliers/${encodeURIComponent(supplierId)}/products/`);
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.suppliersLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.loadSupplierProducts", body);
         return;
       }
       const items = Array.isArray(body) ? body : [];
@@ -2280,8 +2310,8 @@ function App() {
           return acc;
         }, {})
       );
-    } catch {
-      setNotice(t("error.documentsLoad"));
+    } catch (err) {
+      notifyCaught("op.loadSupplierProducts", err);
     } finally {
       setIsSupplierProductsLoading(false);
     }
@@ -2299,7 +2329,7 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.supplierCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveProductCategory", body);
         return;
       }
       setSupplierProducts((prev) =>
@@ -2316,9 +2346,9 @@ function App() {
         ...prev,
         [productId]: String(body.category ?? "").trim(),
       }));
-      setNotice("Categorie produit mise a jour.");
-    } catch {
-      setNotice(t("error.documentsLoad"));
+      notifyOk(t("msg.productCategorySaved"));
+    } catch (err) {
+      notifyCaught("op.saveProductCategory", err);
     } finally {
       setSavingSupplierProductId("");
     }
@@ -2394,7 +2424,7 @@ function App() {
       const body = await res.json();
       if (!res.ok) {
         const detail = body.detail ?? JSON.stringify(body);
-        setNotice(errorWithDetail("error.fichesSync", detail));
+        notifyFailure("op.syncFiches", detail);
         setFichesSyncStatus(t("suppliers.fichesSyncError", { detail }));
         return;
       }
@@ -2404,12 +2434,12 @@ function App() {
         refreshed: body.refreshed ?? 0,
         unchanged: body.skipped_existing ?? 0,
       });
-      setNotice(statusMessage);
+      notifyOk(statusMessage);
       setFichesSyncStatus(statusMessage);
       await loadRecipeTitleSuggestions("");
-    } catch {
-      const msg = t("error.fichesSyncConnection");
-      setNotice(msg);
+    } catch (err) {
+      const msg = caughtText("op.syncFiches", err);
+      notifyError(msg);
       setFichesSyncStatus(msg);
     } finally {
       setIsFichesSyncing(false);
@@ -2439,14 +2469,14 @@ function App() {
       });
       setRegisteredInvoices(Array.from(deduped.values()));
     } catch (error) {
-      setNotice(errorWithDetail("error.documentsLoad", error instanceof Error ? error.message : "invoice load failed"));
+      notifyFailure("op.loadInvoices", error instanceof Error ? error.message : "invoice load failed");
     }
   }
 
   async function onImportFichesJsonEnvelope() {
     if (isFichesJsonImporting) return;
     if (!fichesJsonFile) {
-      setNotice(t("validation.selectJsonFileFirst"));
+      notifyWarn(t("validation.selectJsonFileFirst"));
       return;
     }
     setIsFichesJsonImporting(true);
@@ -2456,7 +2486,7 @@ function App() {
       try {
         envelope = JSON.parse(text);
       } catch {
-        setNotice(t("validation.invalidJsonFile"));
+        notifyWarn(t("validation.invalidJsonFile"));
         return;
       }
 
@@ -2471,21 +2501,14 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.fichesImportJson", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.importFichesJson", body);
         return;
       }
-      setNotice(
-        t("notice.fichesJsonImported", {
-          read: body.total_read ?? 0,
-          created: body.created ?? 0,
-          refreshed: body.refreshed ?? 0,
-          unchanged: body.skipped_existing ?? 0,
-        })
-      );
+      notifyOk(t("notice.fichesJsonImported", { read: body.total_read ?? 0, created: body.created ?? 0, refreshed: body.refreshed ?? 0, unchanged: body.skipped_existing ?? 0, }));
       setFichesJsonFile(null);
       await loadRecipeTitleSuggestions("");
-    } catch {
-      setNotice(t("error.fichesImportJsonConnection"));
+    } catch (err) {
+      notifyCaught("op.importFichesJson", err);
     } finally {
       setIsFichesJsonImporting(false);
     }
@@ -2497,7 +2520,7 @@ function App() {
     const body = await res.json();
     if (!res.ok) {
       if (!options?.silent) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.loadDocuments", body);
       }
       return;
     }
@@ -2510,9 +2533,6 @@ function App() {
         return intakeDocs[0].id;
       });
       setSelectedDocType(intakeDocs[0].document_type);
-    }
-    if (!options?.silent) {
-      setNotice(t("notice.documentsLoaded", { count: data.length }));
     }
   }
 
@@ -2543,11 +2563,11 @@ function App() {
     const res = await apiFetch("/integration/documents/", { method: "POST", body: form }, false);
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.documentUpload", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.uploadDocument", body);
       setIntakeStage("idle");
       return;
     }
-    setNotice(t("notice.documentUploaded", { name: body.filename }));
+    notifyOk(t("notice.documentUploaded", { name: body.filename }));
     const uploadedId = String(body.id ?? "");
     const uploadedType = (body.document_type as "goods_receipt" | "invoice" | undefined) ?? uploadDocType;
     setUploadFile(null);
@@ -2570,7 +2590,7 @@ function App() {
     try {
       normalized = JSON.parse(normalizedPayload);
     } catch {
-      setNotice(t("validation.invalidExtractionJson"));
+      notifyWarn(t("validation.invalidExtractionJson"));
       return "";
     }
 
@@ -2591,17 +2611,17 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.extractionCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveExtraction", body);
         return "";
       }
       const nextExtractionId = String(body.id ?? "");
       if (nextExtractionId) {
         setSelectedExtractionId(nextExtractionId);
-        setNotice(t("notice.extractionSaved", { id: nextExtractionId }));
+        notifyOk(t("notice.extractionSaved", { id: nextExtractionId }));
       }
       return nextExtractionId;
-    } catch {
-      setNotice(t("error.extractionCreate"));
+    } catch (err) {
+      notifyCaught("op.saveExtraction", err);
       return "";
     } finally {
       setIsSavingManualExtraction(false);
@@ -2612,7 +2632,7 @@ function App() {
     const silent = Boolean(options?.silent);
     if (!targetDocId) {
       if (!silent) {
-        setNotice(t("validation.selectDocument"));
+        notifyWarn(t("validation.selectDocument"));
       }
       return { ok: false, extractionId: "" };
     }
@@ -2630,7 +2650,7 @@ function App() {
         const extraction = body?.extraction;
         const detail = extraction?.error_message || body.detail || JSON.stringify(body);
         if (!silent) {
-          setNotice(errorWithDetail("error.claudeExtract", detail));
+          notifyFailure("op.aiExtraction", detail);
           setIntakeStage("idle");
         }
         return { ok: false, extractionId: String(body?.id ?? "") };
@@ -2638,7 +2658,7 @@ function App() {
       if (body.status && String(body.status) !== "succeeded") {
         const detail = body.error_message || t("error.claudeExtract");
         if (!silent) {
-          setNotice(errorWithDetail("error.claudeExtract", detail));
+          notifyFailure("op.aiExtraction", detail);
           setIntakeStage("idle");
         }
         return { ok: false, extractionId: String(body?.id ?? "") };
@@ -2651,12 +2671,12 @@ function App() {
       }
       if (!silent) {
         setIntakeStage("review");
-        setNotice(t("notice.claudeExtractionSaved", { id: body.id ?? "-" }));
+        notifyOk(t("notice.claudeExtractionSaved", { id: body.id ?? "-" }));
       }
       return { ok: Boolean(body.id), extractionId: String(body.id ?? "") };
-    } catch {
+    } catch (err) {
       if (!silent) {
-        setNotice(t("error.claudeExtractConnection"));
+        notifyCaught("op.aiExtraction", err);
         setIntakeStage("idle");
       }
       return { ok: false, extractionId: "" };
@@ -2668,7 +2688,7 @@ function App() {
   async function onExtractWithClaude(forcedDocId?: string) {
     const targetDocId = (forcedDocId || selectedDocId || "").trim();
     if (!targetDocId) {
-      setNotice(t("validation.selectDocument"));
+      notifyWarn(t("validation.selectDocument"));
       return;
     }
     const result = await runClaudeExtraction(targetDocId);
@@ -2676,7 +2696,7 @@ function App() {
       return;
     }
     if (!result.extractionId) {
-      setNotice(errorWithDetail("error.claudeExtract", "missing extraction id in response"));
+      notifyFailure("op.aiExtraction", "missing extraction id in response");
       setIntakeStage("idle");
     }
   }
@@ -2709,7 +2729,7 @@ function App() {
     const body = await res.json();
     if (!res.ok) {
       const detail = describeValidationError(body as Record<string, unknown>) || JSON.stringify(body);
-      setNotice(errorWithDetail("error.ingest", detail));
+      notifyFailure("op.ingestDocument", detail);
       setLastIngestError(detail);
       setIntakeStage("review");
       return;
@@ -2720,14 +2740,14 @@ function App() {
       if (invoiceIngestMode === "invoice_after_delivery") {
         const matched = await autoMatchInvoiceById(String(body.id), true);
         if (matched) {
-          setNotice(t("notice.invoiceAfterDeliveryProcessed", { id: body.id }));
+          notifyOk(t("notice.invoiceAfterDeliveryProcessed", { id: body.id }));
           setIntakeStage("review");
           return;
         }
       }
     }
     setIntakeStage("review");
-    setNotice(t("notice.documentIngested", { id: body.id }));
+    notifyOk(t("notice.documentIngested", { id: body.id }));
     if (siteId && (selectedDocType === "invoice" || selectedDocType === "goods_receipt")) {
       await loadStockSummary();
     }
@@ -2752,7 +2772,7 @@ function App() {
           && String(doc.latest_extraction?.id || "").trim().length > 0
       );
       if (candidates.length === 0) {
-        setNotice("Aucun document a enregistrer.");
+        notifyWarn(t("msg.noDocumentsToRecord"));
         return;
       }
       let ingested = 0;
@@ -2782,16 +2802,16 @@ function App() {
       if (failures.length > 0) {
         const preview = failures.slice(0, 3).join(" | ");
         const more = failures.length > 3 ? ` (+${failures.length - 3} autres)` : "";
-        setNotice(`Documents enregistres: ${ingested}/${candidates.length}. Erreurs: ${preview}${more}`);
+        notifyWarn(t("msg.documentsRecordedWithErrors", { done: ingested, total: candidates.length, errors: `${preview}${more}` }));
       } else {
-        setNotice(`Documents enregistres: ${ingested}/${candidates.length}.`);
+        notifyOk(t("msg.documentsRecorded", { done: ingested, total: candidates.length }));
       }
       await loadDocuments({ silent: true });
       if (siteId && ingested > 0) {
         await loadStockSummary();
       }
-    } catch {
-      setNotice(t("error.ingest"));
+    } catch (err) {
+      notifyCaught("op.bulkIngest", err);
     } finally {
       setIsBulkIngesting(null);
     }
@@ -2818,7 +2838,7 @@ function App() {
         } catch {
           // keep generic detail
         }
-        setNotice(errorWithDetail("error.documentDelete", detail));
+        notifyFailure("op.deleteDocument", detail);
         return;
       }
       if (selectedDocId === doc.id) {
@@ -2830,9 +2850,9 @@ function App() {
         await loadStockSummary();
       }
       await loadCentralTraceabilityReconciliation();
-      setNotice(`Document supprime: ${doc.filename}`);
-    } catch {
-      setNotice("Suppression du document impossible.");
+      notifyOk(t("msg.documentDeleted", { name: doc.filename }));
+    } catch (err) {
+      notifyCaught("op.deleteDocument", err);
     } finally {
       setIsDeletingDocumentId("");
     }
@@ -2856,15 +2876,15 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.reconciliationCreate", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.createReconciliation", body);
       return;
     }
-    setNotice(t("notice.reconciliationCreated", { id: body.id }));
+    notifyOk(t("notice.reconciliationCreated", { id: body.id }));
   }
 
   async function onAutoMatchInvoice() {
     if (!autoMatchInvoiceId.trim()) {
-      setNotice(t("validation.invoiceIdRequired"));
+      notifyWarn(t("validation.invoiceIdRequired"));
       return;
     }
     setIsAutoMatching(true);
@@ -2887,24 +2907,18 @@ function App() {
       const body = await res.json();
       if (!res.ok) {
         if (!silent) {
-          setNotice(errorWithDetail("error.reconciliationAutoMatch", body.detail ?? JSON.stringify(body)));
+          notifyFailure("op.autoMatch", body);
         }
         return false;
       }
       const warningsCount = Array.isArray(body.warnings) ? body.warnings.length : 0;
       if (!silent) {
-        setNotice(
-          t("notice.reconciliationAutoMatched", {
-            matches: Number(body.created_matches ?? 0),
-            linked: Number(body.linked_invoice_lines ?? 0),
-            warnings: warningsCount,
-          })
-        );
+        notifyOk(t("notice.reconciliationAutoMatched", { matches: Number(body.created_matches ?? 0), linked: Number(body.linked_invoice_lines ?? 0), warnings: warningsCount, }));
       }
       return true;
-    } catch {
+    } catch (err) {
       if (!silent) {
-        setNotice(t("error.reconciliationAutoMatchConnection"));
+        notifyCaught("op.autoMatch", err);
       }
       return false;
     }
@@ -2916,7 +2930,7 @@ function App() {
     try {
       lines = JSON.parse(salesLines);
     } catch {
-      setNotice(t("validation.invalidSalesJson"));
+      notifyWarn(t("validation.invalidSalesJson"));
       return;
     }
 
@@ -2934,10 +2948,10 @@ function App() {
     });
     const body = await res.json();
     if (!res.ok) {
-      setNotice(errorWithDetail("error.posImport", body.detail ?? JSON.stringify(body)));
+      notifyFailure("op.importPos", body);
       return;
     }
-    setNotice(t("notice.salesImported", { id: body.id }));
+    notifyOk(t("notice.salesImported", { id: body.id }));
   }
 
   async function loadStockSummary() {
@@ -2947,13 +2961,13 @@ function App() {
       const res = await apiFetch(`/inventory/stock-summary/?site=${encodeURIComponent(siteId)}`);
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.loadStock", body);
         return;
       }
       const rows = Array.isArray(body?.results) ? (body.results as StockSummaryItem[]) : [];
       setStockSummaryRows(rows);
-    } catch {
-      setNotice(t("error.documentsLoad"));
+    } catch (err) {
+      notifyCaught("op.loadStock", err);
     } finally {
       setIsInventoryLoading(false);
     }
@@ -2969,15 +2983,13 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.rebuildStock", body);
         return;
       }
-      setNotice(
-        `Stock ricostruito. BL creati: ${body.created_goods_receipts}, fatture fallback: ${body.created_invoice_fallbacks}.`
-      );
+      notifyOk(t("msg.stockRebuilt", { receipts: Number(body.created_goods_receipts ?? 0), fallbacks: Number(body.created_invoice_fallbacks ?? 0) }));
       await loadStockSummary();
-    } catch {
-      setNotice(t("error.documentsLoad"));
+    } catch (err) {
+      notifyCaught("op.rebuildStock", err);
     } finally {
       setIsRebuildingStock(false);
     }
@@ -3040,58 +3052,38 @@ function App() {
       }
 
       if (!ocr.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", (ocr.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(ocr.body)));
+        notifyFailure("op.loadHaccp", ocr.body);
         return;
       }
       if (!lifecycle.ok) {
-        setNotice(
-          errorWithDetail("error.documentsLoad", (lifecycle.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(lifecycle.body))
-        );
+        notifyFailure("op.loadHaccp", lifecycle.body);
         return;
       }
       if (!schedules.ok) {
-        setNotice(
-          errorWithDetail("error.documentsLoad", (schedules.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(schedules.body))
-        );
+        notifyFailure("op.loadHaccp", schedules.body);
         return;
       }
       if (!profiles.ok) {
-        setNotice(
-          errorWithDetail("error.documentsLoad", (profiles.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(profiles.body))
-        );
+        notifyFailure("op.loadHaccp", profiles.body);
         return;
       }
       if (!sessions.ok) {
-        setNotice(
-          errorWithDetail("error.documentsLoad", (sessions.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(sessions.body))
-        );
+        notifyFailure("op.loadHaccp", sessions.body);
         return;
       }
       if (!sectors.ok) {
-        setNotice(
-          errorWithDetail("error.documentsLoad", (sectors.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(sectors.body))
-        );
+        notifyFailure("op.loadHaccp", sectors.body);
         return;
       }
       if (!coldPoints.ok) {
-        setNotice(
-          errorWithDetail(
-            "error.documentsLoad",
-            (coldPoints.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(coldPoints.body)
-          )
-        );
+        notifyFailure("op.loadHaccp", coldPoints.body);
         return;
       }
       if (!temperatureReadings.ok) {
-        setNotice(
-          errorWithDetail(
-            "error.documentsLoad",
-            (temperatureReadings.body as Record<string, unknown> | null)?.detail ?? JSON.stringify(temperatureReadings.body)
-          )
-        );
+        notifyFailure("op.loadHaccp", temperatureReadings.body);
       }
-    } catch {
-      setNotice(t("error.documentsLoad"));
+    } catch (err) {
+      notifyCaught("op.loadHaccp", err);
     } finally {
       setIsHaccpLoading(false);
     }
@@ -3116,8 +3108,8 @@ function App() {
       if (proceduresRes.ok) setCleaningProcedures(procedures as CleaningProcedure[]);
       if (elementsRes.ok) setCleaningElements(elements as CleaningElement[]);
       if (plansRes.ok) setCleaningPlans(plans as CleaningPlan[]);
-    } catch {
-      setNotice(t("error.documentsLoad"));
+    } catch (err) {
+      notifyCaught("op.loadCleaning", err);
     } finally {
       setIsCleaningLoading(false);
     }
@@ -3133,7 +3125,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.saveCleaningCategory", body);
       return;
     }
     setNewCleaningCategoryName("");
@@ -3161,7 +3153,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.saveCleaningProcedure", body);
       return;
     }
     setNewCleaningProcedureName("");
@@ -3194,7 +3186,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.saveCleaningElement", body);
       return;
     }
     setNewCleaningElementName("");
@@ -3215,7 +3207,7 @@ function App() {
     if (!element) return;
     const areaIds = newCleaningPlanAreaIds.length ? newCleaningPlanAreaIds : element.areas.map((area) => area.sector_id);
     if (!areaIds.length && newCleaningCadence !== "after_use") {
-      setNotice(t("validation.selectArea"));
+      notifyWarn(t("validation.selectArea"));
       return;
     }
     for (const areaId of areaIds.length ? areaIds : [""]) {
@@ -3236,7 +3228,7 @@ function App() {
         });
         const body = await res.json().catch(() => null);
         if (!res.ok) {
-          setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+          notifyFailure("op.saveCleaningPlan", body);
           return;
         }
       } else {
@@ -3246,7 +3238,7 @@ function App() {
           && String(plan.sector_id || "") === String(area ? area.id : "")
         ));
         if (existing) {
-          setNotice(t("cleaning.planAlreadyExists"));
+          notifyWarn(t("cleaning.planAlreadyExists"));
           continue;
         }
         const res = await apiFetch("/haccp/cleaning/plans/", {
@@ -3265,7 +3257,7 @@ function App() {
         });
         const body = await res.json().catch(() => null);
         if (!res.ok) {
-          setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+          notifyFailure("op.saveCleaningPlan", body);
           return;
         }
       }
@@ -3290,7 +3282,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.completeCleaning", body);
       return;
     }
     await loadHaccpData();
@@ -3314,7 +3306,7 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      setNotice(errorWithDetail("error.documentsLoad", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+      notifyFailure("op.toggleCleaningPlan", body);
       return;
     }
     await loadCleaningData();
@@ -3389,12 +3381,12 @@ function App() {
 
   async function onImportHaccpAssets() {
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     setIsHaccpSaving(true);
     setTraceabilityImportStatus("Import da Drive in corso...");
-    setNotice("Import da Drive avviato.");
+    notifyOk(t("msg.driveImportStarted"));
     try {
       const res = await apiFetch("/integration/drive-assets/import/", {
         method: "POST",
@@ -3407,7 +3399,7 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.documentsLoad", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.importDrive", body);
         return;
       }
       const extractedCount = Number(body.extracted_count ?? 0);
@@ -3426,16 +3418,16 @@ function App() {
       });
       if (createdCount === 0 && skippedExisting === 0 && skippedInvalid === 0 && errorCount === 0) {
         setTraceabilityImportStatus("Drive non ha restituito nessuna foto per questo sito.");
-        setNotice("Import completato: nessuna foto trovata nella cartella Drive per il sito selezionato.");
+        notifyWarn(t("msg.driveImportEmpty"));
         return;
       }
       setTraceabilityImportStatus(
         `Import completato: ${createdCount} nuove, ${skippedExisting} gia presenti, ${extractedCount} estrazioni avviate.`
       );
-      setNotice(`Import termine: ${createdCount} nuove, ${skippedExisting} gia presenti, ${extractedCount} estrazioni avviate.`);
-    } catch {
+      notifyOk(t("msg.driveImportDone", { created: createdCount, existing: skippedExisting, extracted: extractedCount }));
+    } catch (err) {
       setTraceabilityImportStatus("Errore durante l'import da Drive.");
-      setNotice(t("error.documentsLoad"));
+      notifyCaught("op.importDrive", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3477,7 +3469,7 @@ function App() {
       const res = await apiFetch(`/haccp/traccia/sectors/${targetId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
       const body = res.status === 204 ? {} : await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", (body as Record<string, unknown>).detail ?? JSON.stringify(body)));
+        notifyFailure("op.deleteHaccpSector", body);
         return;
       }
       if (editingHaccpSectorId === sectorId) {
@@ -3487,10 +3479,10 @@ function App() {
         setSelectedHaccpSectorId("");
         setSelectedHaccpColdPointId("");
       }
-      setNotice("Settore HACCP eliminato.");
+      notifyOk(t("msg.haccpSectorDeleted"));
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.deleteHaccpSector", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3499,11 +3491,11 @@ function App() {
   async function onCreateHaccpSector(e: FormEvent) {
     e.preventDefault();
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!newHaccpSectorName.trim()) {
-      setNotice("Inserisci un settore.");
+      notifyWarn(t("msg.enterSector"));
       return;
     }
     setIsHaccpSaving(true);
@@ -3539,7 +3531,7 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveHaccpSector", body);
         return;
       }
       const savedSectorId =
@@ -3548,14 +3540,14 @@ function App() {
           (body as Record<string, unknown>).id ||
             ((body as { results?: Array<{ id?: string }> }).results?.[0]?.id ?? "")
         );
-      setNotice(editingHaccpSectorId ? `Settore HACCP aggiornato: ${newHaccpSectorName.trim()}` : `Settore HACCP creato: ${newHaccpSectorName.trim()}`);
+      notifyOk(t(editingHaccpSectorId ? "msg.haccpSectorUpdated" : "msg.haccpSectorCreated", { name: newHaccpSectorName.trim() }));
       resetHaccpSectorForm();
       await loadHaccpData();
       if (savedSectorId) {
         setSelectedHaccpSectorId(savedSectorId);
       }
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.saveHaccpSector", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3584,7 +3576,7 @@ function App() {
       const res = await apiFetch(`/haccp/traccia/cold-points/${targetId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
       const body = res.status === 204 ? {} : await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", (body as Record<string, unknown>).detail ?? JSON.stringify(body)));
+        notifyFailure("op.deleteColdPoint", body);
         return;
       }
       if (editingHaccpColdPointId === pointId) {
@@ -3593,10 +3585,10 @@ function App() {
       if (selectedHaccpColdPointId === pointId) {
         setSelectedHaccpColdPointId("");
       }
-      setNotice("Punto freddo eliminato.");
+      notifyOk(t("msg.coldPointDeleted"));
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.deleteColdPoint", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3605,15 +3597,15 @@ function App() {
   async function onCreateHaccpColdPoint(e: FormEvent) {
     e.preventDefault();
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!selectedHaccpSectorId) {
-      setNotice("Seleziona prima un settore.");
+      notifyWarn(t("msg.selectSectorFirst"));
       return;
     }
     if (!newHaccpColdPointName.trim()) {
-      setNotice("Inserisci un punto freddo.");
+      notifyWarn(t("msg.enterColdPoint"));
       return;
     }
     setIsHaccpSaving(true);
@@ -3651,7 +3643,7 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveColdPoint", body);
         return;
       }
       const savedPointId =
@@ -3660,14 +3652,14 @@ function App() {
           (body as Record<string, unknown>).id ||
             ((body as { results?: Array<{ id?: string }> }).results?.[0]?.id ?? "")
         );
-      setNotice(editingHaccpColdPointId ? `Punto freddo aggiornato: ${newHaccpColdPointName.trim()}` : `Punto freddo creato: ${newHaccpColdPointName.trim()}`);
+      notifyOk(t(editingHaccpColdPointId ? "msg.coldPointUpdated" : "msg.coldPointCreated", { name: newHaccpColdPointName.trim() }));
       resetHaccpColdPointForm();
       await loadHaccpData();
       if (savedPointId) {
         setSelectedHaccpColdPointId(savedPointId);
       }
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.saveColdPoint", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3690,19 +3682,15 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.extractionCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.validateOcr", body);
         return;
       }
       const syncError = String((body as Record<string, unknown>).traccia_sync_error ? JSON.stringify((body as Record<string, unknown>).traccia_sync_error) : "").trim();
-      setNotice(
-        syncError
-          ? `Validazione OCR aggiornata: ${statusValue}. Sync Traccia non riuscito: ${syncError}`
-          : `Validazione OCR aggiornata: ${statusValue}.`
-      );
+      notify(syncError ? "warn" : "ok", syncError ? t("msg.ocrValidatedSyncFailed", { status: statusValue, error: syncError }) : t("msg.ocrValidated", { status: statusValue }));
       await loadDocuments();
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.extractionCreate"));
+    } catch (err) {
+      notifyCaught("op.validateOcr", err);
     }
   }
 
@@ -3721,17 +3709,17 @@ function App() {
         } catch {
           body = null;
         }
-        setNotice(errorWithDetail("error.siteDelete", (body as Record<string, unknown> | null)?.detail ?? JSON.stringify(body)));
+        notifyFailure("op.deletePhoto", body);
         return;
       }
       if (selectedHaccpDocumentId === documentId) {
         setSelectedHaccpDocumentId("");
       }
-      setNotice("Foto eliminata da CookOps.");
+      notifyOk(t("msg.photoDeleted"));
       await loadDocuments();
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteDelete"));
+    } catch (err) {
+      notifyCaught("op.deletePhoto", err);
     }
   }
 
@@ -3741,20 +3729,20 @@ function App() {
   ) {
     e.preventDefault();
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!newHaccpTitle.trim()) {
-      setNotice(t("validation.entryTitleRequired"));
+      notifyWarn(t("validation.entryTitleRequired"));
       return;
     }
     if (!newHaccpStartsAt.trim()) {
-      setNotice("Inserisci data/ora inizio.");
+      notifyWarn(t("msg.enterStart"));
       return;
     }
     const startDate = new Date(newHaccpStartsAt);
     if (Number.isNaN(startDate.getTime())) {
-      setNotice("Data inizio non valida.");
+      notifyWarn(t("msg.invalidStart"));
       return;
     }
     const startsAtIso = startDate.toISOString();
@@ -3762,7 +3750,7 @@ function App() {
     if (newHaccpEndsAt.trim()) {
       const endDate = new Date(newHaccpEndsAt);
       if (Number.isNaN(endDate.getTime())) {
-        setNotice("Data fine non valida.");
+        notifyWarn(t("msg.invalidEnd"));
         return;
       }
       endsAtIso = endDate.toISOString();
@@ -3780,12 +3768,12 @@ function App() {
         ? filteredHaccpColdPoints.find((item) => item.id === selectedHaccpColdPointId) ?? null
         : null;
     if ((taskType === "temperature_register" || taskType === "label_print") && !selectedSector) {
-      setNotice("Seleziona un settore HACCP.");
+      notifyWarn(t("msg.selectHaccpSector"));
       setIsHaccpSaving(false);
       return;
     }
     if (taskType === "temperature_register" && !selectedColdPoint) {
-      setNotice("Seleziona un punto freddo.");
+      notifyWarn(t("msg.selectColdPoint"));
       setIsHaccpSaving(false);
       return;
     }
@@ -3813,18 +3801,18 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.createHaccpTask", body);
         return;
       }
-      setNotice(`Task HACCP creato: ${body.title}`);
+      notifyOk(t("msg.haccpTaskCreated", { title: String(body.title ?? "") }));
       setNewHaccpTitle("");
       setNewHaccpArea("");
       setSelectedHaccpColdPointId("");
       setNewHaccpStartsAt("");
       setNewHaccpEndsAt("");
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.createHaccpTask", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3833,16 +3821,16 @@ function App() {
   async function onCreateHaccpLabelProfile(e: FormEvent) {
     e.preventDefault();
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!newLabelProfileName.trim()) {
-      setNotice("Inserisci il nome del profilo etichetta.");
+      notifyWarn(t("msg.enterLabelProfileName"));
       return;
     }
     const shelfLifeValue = newLabelShelfLifeValue.trim() ? Number(newLabelShelfLifeValue) : null;
     if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue < 0)) {
-      setNotice("Shelf life non valida.");
+      notifyWarn(t("msg.invalidShelfLife"));
       return;
     }
     setIsHaccpSaving(true);
@@ -3869,10 +3857,10 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveLabelProfile", body);
         return;
       }
-      setNotice(editingLabelProfileId ? `Profilo etichetta aggiornato: ${body.name ?? newLabelProfileName.trim()}` : `Profilo etichetta creato: ${body.name ?? newLabelProfileName.trim()}`);
+      notifyOk(t(editingLabelProfileId ? "msg.labelProfileUpdated" : "msg.labelProfileCreated", { name: String(body.name ?? newLabelProfileName.trim()) }));
       setNewLabelProfileName("");
       setNewLabelProfileCategory("Carni");
       setEditingLabelProfileId("");
@@ -3883,8 +3871,8 @@ function App() {
       setNewLabelStorageHint("");
       setNewLabelAllergensText("");
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.saveLabelProfile", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3913,7 +3901,7 @@ function App() {
       const res = await apiFetch(`/haccp/label-profiles/${profileId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
       const body = res.status === 204 ? {} : await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", (body as Record<string, unknown>).detail ?? JSON.stringify(body)));
+        notifyFailure("op.deleteLabelProfile", body);
         return;
       }
       if (editingLabelProfileId === profileId) {
@@ -3927,10 +3915,10 @@ function App() {
         setNewLabelStorageHint("");
         setNewLabelAllergensText("");
       }
-      setNotice("Profilo etichetta eliminato.");
+      notifyOk(t("msg.labelProfileDeleted"));
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.deleteLabelProfile", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3939,16 +3927,16 @@ function App() {
   async function onCreateHaccpLabelSession(e: FormEvent) {
     e.preventDefault();
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!selectedLabelProfileId) {
-      setNotice("Seleziona un profilo etichetta.");
+      notifyWarn(t("msg.selectLabelProfile"));
       return;
     }
     const quantity = Number(newLabelSessionQuantity);
     if (!Number.isInteger(quantity) || quantity <= 0) {
-      setNotice("Quantita etichette non valida.");
+      notifyWarn(t("msg.invalidLabelQty"));
       return;
     }
     setIsHaccpSaving(true);
@@ -3971,15 +3959,15 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.createLabelSession", body);
         return;
       }
-      setNotice(`Sessione etichette creata: ${body.id ?? selectedLabelProfileId}`);
+      notifyOk(t("msg.labelSessionCreated"));
       setNewLabelSessionQuantity("12");
       setNewLabelSessionSourceLotCode("");
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.createLabelSession", err);
     } finally {
       setIsHaccpSaving(false);
     }
@@ -3994,13 +3982,13 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.siteCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.updateHaccpTask", body);
         return;
       }
-      setNotice(`Task HACCP aggiornato: ${body.title ?? scheduleId}`);
+      notifyOk(t("msg.haccpTaskUpdated", { title: String(body.title ?? scheduleId) }));
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteCreateConnection"));
+    } catch (err) {
+      notifyCaught("op.updateHaccpTask", err);
     }
   }
 
@@ -4012,13 +4000,13 @@ function App() {
       });
       if (!res.ok) {
         const body = await res.json();
-        setNotice(errorWithDetail("error.siteDelete", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.deleteHaccpTask", body);
         return;
       }
-      setNotice("Task HACCP eliminato.");
+      notifyOk(t("msg.haccpTaskDeleted"));
       await loadHaccpData();
-    } catch {
-      setNotice(t("error.siteDelete"));
+    } catch (err) {
+      notifyCaught("op.deleteHaccpTask", err);
     }
   }
 
@@ -4029,11 +4017,11 @@ function App() {
     try {
       parsedLines = JSON.parse(inventoryLinesJson);
     } catch {
-      setNotice(t("validation.invalidExtractionJson"));
+      notifyWarn(t("validation.invalidExtractionJson"));
       return;
     }
     if (!Array.isArray(parsedLines) || parsedLines.length === 0) {
-      setNotice("Inventaire vide.");
+      notifyWarn(t("msg.inventoryEmpty"));
       return;
     }
     setIsApplyingInventory(true);
@@ -4049,14 +4037,14 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.ingest", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.applyInventory", body);
         return;
       }
-      setNotice(`Inventaire applique. Ajustements: ${Number(body.applied_count ?? 0)}.`);
+      notifyOk(t("msg.inventoryApplied", { count: Number(body.applied_count ?? 0) }));
       setLastInventoryApplied(Array.isArray(body.applied) ? (body.applied as Array<Record<string, unknown>>) : []);
       await loadStockSummary();
-    } catch {
-      setNotice(t("error.ingest"));
+    } catch (err) {
+      notifyCaught("op.applyInventory", err);
     } finally {
       setIsApplyingInventory(false);
     }
@@ -4066,19 +4054,19 @@ function App() {
     e.preventDefault();
     const qtyValue = Number.parseFloat(entryExpectedQty);
     if (!editingSpace) {
-      setNotice(t("validation.entryTitleRequired"));
+      notifyWarn(t("validation.entryTitleRequired"));
       return;
     }
     if (entryKind === "product" && !entryTitle.trim()) {
-      setNotice(t("validation.entryTitleRequired"));
+      notifyWarn(t("validation.entryTitleRequired"));
       return;
     }
     if (!Number.isFinite(qtyValue) || qtyValue <= 0) {
-      setNotice(t("validation.targetPortionsGtZero"));
+      notifyWarn(t("validation.targetPortionsGtZero"));
       return;
     }
     if (entryScheduleMode === "recurring_weekly" && entryWeekdays.length === 0) {
-      setNotice(t("validation.weeklyNeedsDay"));
+      notifyWarn(t("validation.weeklyNeedsDay"));
       return;
     }
     const selectedSet = new Set(selectedRecipeKeys);
@@ -4090,7 +4078,7 @@ function App() {
         : [];
 
     if (entryKind === "recipe" && selectedRecipes.length === 0 && !entryTitle.trim()) {
-      setNotice(t("validation.entryTitleRequired"));
+      notifyWarn(t("validation.entryTitleRequired"));
       return;
     }
 
@@ -4167,13 +4155,13 @@ function App() {
     setEntryWeekdays([]);
     setRecipePickerSearch("");
     setSelectedRecipeKeys([]);
-    setNotice(editingEntryId ? t("notice.entryUpdated") : t("notice.entryAdded"));
+    notifyOk(editingEntryId ? t("notice.entryUpdated") : t("notice.entryAdded"));
   }
 
   async function syncServiceMenuEntries(spacesToSync: MenuSpace[] = menuSpaces, withNotice = true) {
     if (!siteId) {
       if (withNotice) {
-        setNotice(t("validation.selectSiteBeforeChecklist"));
+        notifyWarn(t("validation.selectSiteBeforeChecklist"));
       }
       return false;
     }
@@ -4243,32 +4231,32 @@ function App() {
     const body = await res.json();
     if (!res.ok) {
       if (withNotice) {
-        setNotice(errorWithDetail("error.menuSync", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveMenu", body);
       }
       return false;
     }
     if (withNotice) {
-      setNotice(t("notice.menuSaved"));
+      notifyOk(t("notice.menuSaved"));
     }
     return true;
   }
 
   async function loadIngredientsChecklist(view: ChecklistView) {
     if (!siteId) {
-      setNotice(t("validation.selectSite"));
+      notifyWarn(t("validation.selectSite"));
       return;
     }
     if (!comandaDateFrom || !comandaDateTo) {
-      setNotice(t("validation.selectValidDateRange"));
+      notifyWarn(t("validation.selectValidDateRange"));
       return;
     }
     const dates = listIsoDatesBetween(comandaDateFrom, comandaDateTo);
     if (dates.length === 0) {
-      setNotice(t("validation.invalidDateRange"));
+      notifyWarn(t("validation.invalidDateRange"));
       return;
     }
     if (dates.length > 62) {
-      setNotice(t("validation.dateRangeTooWide"));
+      notifyWarn(t("validation.dateRangeTooWide"));
       return;
     }
     setIsChecklistLoading(true);
@@ -4281,7 +4269,7 @@ function App() {
         );
         const body = await res.json();
         if (!res.ok) {
-          setNotice(errorWithDetail("error.checklistForDay", `${day}: ${body.detail ?? JSON.stringify(body)}`));
+          notifyFailure("op.loadChecklist", `${day}: ${body.detail ?? JSON.stringify(body)}`);
           setIngredientsRows([]);
           setIngredientWarnings([]);
           return;
@@ -4436,9 +4424,9 @@ function App() {
 
       setIngredientsRows(nextRows);
       setIngredientWarnings(warnings);
-      setNotice(t("notice.checklistUpdated"));
-    } catch {
-      setNotice(t("error.checklistConnection"));
+      notifyOk(t("notice.checklistUpdated"));
+    } catch (err) {
+      notifyCaught("op.loadChecklist", err);
     } finally {
       setIsChecklistLoading(false);
     }
@@ -4446,12 +4434,12 @@ function App() {
 
   async function onGenerateChecklist() {
     if (!siteId) {
-      setNotice(t("validation.selectSiteBeforeChecklist"));
+      notifyWarn(t("validation.selectSiteBeforeChecklist"));
       return;
     }
     const loaded = await loadServiceMenuEntries(siteId, comandaDateFrom, false, false);
     if (!loaded) {
-      setNotice(t("error.menuReloadBeforeChecklist"));
+      notifyError(t("error.menuReloadBeforeChecklist"));
       return;
     }
     await loadIngredientsChecklist(ingredientsView);
@@ -4929,7 +4917,7 @@ function App() {
     const doc = iframe.contentDocument || iframe.contentWindow?.document;
     if (!doc || !iframe.contentWindow) {
       document.body.removeChild(iframe);
-      setNotice(t("error.printOpen"));
+      notifyError(t("error.printOpen"));
       return;
     }
 
@@ -5066,7 +5054,7 @@ function App() {
     const doc = iframe.contentDocument || iframe.contentWindow?.document;
     if (!doc || !iframe.contentWindow) {
       document.body.removeChild(iframe);
-      setNotice(t("error.printOpen"));
+      notifyError(t("error.printOpen"));
       return;
     }
 
@@ -5144,7 +5132,7 @@ function App() {
   function exportPdfReport(title: string, headers: string[], rows: string[][]) {
     const popup = window.open("", "_blank", "width=1200,height=900");
     if (!popup) {
-      setNotice("Impossibile aprire la finestra PDF dal browser.");
+      notifyError(t("msg.pdfWindowBlocked"));
       return;
     }
     const escapeHtml = (value: string) =>
@@ -5273,7 +5261,7 @@ function App() {
   async function openDocumentPdfInNewTab(doc: DocumentItem) {
     const resolvedUrl = getDocumentFileUrl(doc);
     if (!resolvedUrl) {
-      setNotice("PDF non disponibile per questo documento.");
+      notifyWarn(t("msg.pdfUnavailable"));
       return;
     }
     try {
@@ -5288,12 +5276,12 @@ function App() {
       const popup = window.open(blobUrl, "_blank", "noopener,noreferrer");
       if (!popup) {
         URL.revokeObjectURL(blobUrl);
-        setNotice("Impossibile aprire il PDF in una nuova scheda.");
+        notifyError(t("msg.pdfWindowBlocked"));
         return;
       }
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-    } catch {
-      setNotice("Impossibile aprire il PDF del documento.");
+    } catch (err) {
+      notifyCaught("op.loadPdf", err);
     }
   }
 
@@ -5492,7 +5480,7 @@ function App() {
     options?: { linkedMatchId?: string | null; linkedDocumentId?: string | null; metadata?: Record<string, unknown> }
   ) {
     if (!row.site_id) {
-      setNotice("Sito mancante sulla riga di riconciliazione.");
+      notifyWarn(t("msg.reconciliationSiteMissing"));
       return;
     }
     try {
@@ -5522,7 +5510,7 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.reconciliationCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.saveDecision", body);
         return;
       }
       const savedDecision = body as TraceabilityReconciliationDecision;
@@ -5531,17 +5519,17 @@ function App() {
         next.unshift(savedDecision);
         return next;
       });
-      setNotice(`Decisione salvata: ${decisionStatus}.`);
+      notifyOk(t("msg.decisionSaved", { status: decisionStatus }));
       await loadCentralTraceabilityReconciliation();
-    } catch {
-      setNotice(t("error.reconciliationCreate"));
+    } catch (err) {
+      notifyCaught("op.saveDecision", err);
     }
   }
 
   async function onCreateCentralReconciliationMatch(row: HaccpReconciliationRow) {
     const selection = getReconciliationSelection(row);
     if (!selection.goodsReceiptLineId || !selection.invoiceLineId) {
-      setNotice("Seleziona una riga bolla e una riga fattura.");
+      notifyWarn(t("msg.selectReceiptAndInvoiceLine"));
       return;
     }
     try {
@@ -5561,14 +5549,14 @@ function App() {
       });
       const body = await res.json();
       if (!res.ok) {
-        setNotice(errorWithDetail("error.reconciliationCreate", body.detail ?? JSON.stringify(body)));
+        notifyFailure("op.createMatch", body);
         return;
       }
-      setNotice(`Match creato: ${body.id}`);
+      notifyOk(t("msg.matchCreated"));
       await saveReconciliationDecision(row, "matched", { linkedMatchId: String(body.id || "") });
       await loadCentralTraceabilityReconciliation();
-    } catch {
-      setNotice(t("error.reconciliationCreate"));
+    } catch (err) {
+      notifyCaught("op.createMatch", err);
     }
   }
 
@@ -5577,7 +5565,7 @@ function App() {
     candidate: ReturnType<typeof getInvoiceDocumentCandidates>[number]
   ) {
     if (!candidate.canAllocate) {
-      setNotice(`Quantita residua insufficiente su ${candidate.invoice.invoice_number}.`);
+      notifyWarn(t("msg.insufficientResidualQty", { invoice: candidate.invoice.invoice_number }));
       return;
     }
     await saveReconciliationDecision(row, "matched", {
@@ -5593,7 +5581,7 @@ function App() {
         linked_document_line_unit: candidate.lineQtyUnit,
       },
     });
-    setNotice(`Etichetta collegata a ${candidate.invoice.invoice_number}.`);
+    notifyOk(t("msg.labelLinked", { invoice: candidate.invoice.invoice_number }));
   }
 
   async function onBulkLinkReconciliationRowsToInvoiceDocument(invoice: InvoiceRecord) {
@@ -5604,7 +5592,7 @@ function App() {
       return match ? [{ row, candidate: match }] : [];
     });
     if (candidateRows.length === 0) {
-      setNotice("Nessuna etichetta compatibile con la fattura selezionata.");
+      notifyWarn(t("msg.noCompatibleLabel"));
       return;
     }
     for (const item of candidateRows) {
@@ -5623,12 +5611,12 @@ function App() {
         },
       });
     }
-    setNotice(`Collegate ${candidateRows.length} etichette a ${invoice.invoice_number}.`);
+    notifyOk(t("msg.labelsLinked", { count: candidateRows.length, invoice: invoice.invoice_number }));
   }
 
   async function clearReconciliationDecision(row: HaccpReconciliationRow) {
     if (!row.site_id) {
-      setNotice("Sito mancante sulla riga di riconciliazione.");
+      notifyWarn(t("msg.reconciliationSiteMissing"));
       return;
     }
     try {
@@ -5644,7 +5632,7 @@ function App() {
         } catch {
           // keep generic detail
         }
-        setNotice(errorWithDetail("error.reconciliationCreate", detail));
+        notifyFailure("op.clearDecision", detail);
         return;
       }
       setReconciliationDecisionNotes((prev) => {
@@ -5653,10 +5641,10 @@ function App() {
         return next;
       });
       setReconciliationDecisions((prev) => prev.filter((item) => !(item.site === row.site_id && item.event_id === row.event_id)));
-      setNotice("Decisione annullata.");
+      notifyOk(t("msg.decisionCleared"));
       await loadCentralTraceabilityReconciliation();
-    } catch {
-      setNotice(t("error.reconciliationCreate"));
+    } catch (err) {
+      notifyCaught("op.clearDecision", err);
     }
   }
 
@@ -8065,7 +8053,6 @@ function App() {
               {t("action.close")}
             </button>
             <h2>{t("settings.title")}</h2>
-            <p className="params-note">{notice}</p>
             <button type="button" onClick={loadSites}>{t("settings.refreshSites")}</button>
             <div className="site-admin-grid">
               <form onSubmit={onCreateSite}>
@@ -8378,7 +8365,7 @@ function App() {
         </div>
       ) : null}
 
-      <footer className="notice">{notice}</footer>
+      <NoticeBanner notice={notice} onClose={closeNotice} closeLabel={t("action.close")} />
     </div>
   );
 }
