@@ -446,6 +446,7 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
     """Settings and last run of a connector. The secret itself is never read nor returned."""
 
     secret_configured = serializers.SerializerMethodField()
+    inbound_address = serializers.SerializerMethodField()
     site_name = serializers.CharField(source="site.name", read_only=True)
 
     class Meta:
@@ -461,6 +462,7 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             "config",
             "secret_env",
             "secret_configured",
+            "inbound_address",
             "last_run_at",
             "last_status",
             "last_result",
@@ -472,6 +474,7 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             "id",
             "site_name",
             "secret_configured",
+            "inbound_address",
             "last_run_at",
             "last_status",
             "last_result",
@@ -480,9 +483,20 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             "updated_at",
         )
 
+    def get_inbound_address(self, obj) -> str:
+        from apps.integration.services.invoice_connectors import inbound_address
+
+        return inbound_address(obj)
+
     def get_secret_configured(self, obj) -> bool:
         from apps.integration.connectors.base import ConnectorError, secret_from_env
+        from apps.integration.services.invoice_connectors import connector_class
 
+        try:
+            if not connector_class(obj.kind).needs_secret:
+                return True
+        except ValueError:
+            return False
         try:
             secret_from_env(obj.secret_env)
         except ConnectorError:
@@ -509,6 +523,9 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             attrs["config"] = cls.clean_config(config)
         except ValueError as exc:
             raise serializers.ValidationError({"config": str(exc)}) from exc
+        if not cls.needs_secret:
+            attrs["secret_env"] = ""
+            return attrs
         secret_env = str(attrs.get("secret_env", getattr(self.instance, "secret_env", "")) or "").strip()
         if not secret_env.startswith(SECRET_ENV_PREFIX) or not secret_env.replace("_", "").isalnum() or not secret_env.isupper():
             raise serializers.ValidationError(
@@ -516,6 +533,15 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             )
         attrs["secret_env"] = secret_env
         return attrs
+
+    def create(self, validated_data):
+        from apps.integration.models import ConnectorKind
+        from apps.integration.services.invoice_connectors import assign_new_inbound_address
+
+        connector = super().create(validated_data)
+        if connector.kind == ConnectorKind.INBOUND_EMAIL:
+            assign_new_inbound_address(connector)
+        return connector
 
     def update(self, instance, validated_data):
         # Another mailbox or folder: the saved position no longer means anything.

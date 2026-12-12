@@ -1,0 +1,11 @@
+name = "cookops-inbound-email"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Public URL of the CookOps API webhook (not secret).
+COOKOPS_INBOUND_URL = "https://REPLACE-WITH-COOKOPS-API/api/v1/integration/inbound-email/"
+# Optional: verified Email Routing destination used when CookOps cannot store a message.
+FALLBACK_FORWARD_TO = ""
+
+# Secret, never in this file:  npx wrangler secret put COOKOPS_INBOUND_SECRET

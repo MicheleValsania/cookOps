@@ -2612,3 +2612,50 @@ hr {
   width: auto;
   margin: 0;
 }
+
+.connector-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.connectors-panel .connector-add > button:first-child {
+  width: auto;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.connector-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px dashed var(--line);
+}
+
+.connector-address code {
+  font-size: 0.95rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.connectors-panel .connector-address button {
+  width: auto;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.connector-address p {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+}

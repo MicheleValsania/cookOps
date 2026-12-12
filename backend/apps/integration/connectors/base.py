@@ -53,6 +53,10 @@ def secret_from_env(secret_env: str) -> str:
 
 class BaseConnector:
     kind: str = ""
+    # False for sources that push documents to CookOps (dedicated address): nothing secret to read.
+    needs_secret: bool = True
+    # False for sources that push documents: there is nothing to fetch.
+    can_fetch: bool = True
 
     def __init__(self, config: dict, secret: str):
         self.config = dict(config or {})

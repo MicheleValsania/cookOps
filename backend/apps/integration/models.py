@@ -162,6 +162,9 @@ class IntegrationDocument(models.Model):
 
 
 class ConnectorKind(models.TextChoices):
+    # Recommended: a dedicated address (…@facture.chefside.fr) the customer forwards invoices to.
+    INBOUND_EMAIL = "inbound_email", "inbound_email"
+    # Fallback: CookOps reads a mailbox with its password (no automatic forwarding possible).
     EMAIL_IMAP = "email_imap", "email_imap"
 
 
@@ -189,6 +192,9 @@ class InvoiceConnector(models.Model):
     document_type = models.CharField(max_length=32, choices=DocumentType.choices, default=DocumentType.INVOICE)
     config = models.JSONField(default=dict, blank=True)
     secret_env = models.CharField(max_length=120, blank=True, default="")
+    # Dedicated address (inbound_email): local part before @COOKOPS_INBOUND_EMAIL_DOMAIN. Random, so it
+    # cannot be guessed; regenerating it cuts off whoever has the old one.
+    inbound_local_part = models.CharField(max_length=64, blank=True, null=True, unique=True)
     cursor = models.JSONField(default=dict, blank=True)
     last_run_at = models.DateTimeField(blank=True, null=True)
     last_status = models.CharField(max_length=16, choices=ConnectorRunStatus.choices, default=ConnectorRunStatus.NEVER)
