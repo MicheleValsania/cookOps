@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { readApiError } from "../api/errors";
 import type { Lang } from "../i18n";
+import { ManualOrderLines, newManualKey, type ManualLine } from "./ManualOrderLines";
 import { OrderReceiptCheck } from "./OrderReceiptCheck";
 
 // Supplier order cards of the Comande page: the need computed by Fiches, the stock CookOps knows and the
 // pack size side by side. The chef types the quantity to order; the proposal is only the need rounded up
-// to whole packs (stock is NOT subtracted: service consumption is not recorded between two inventories).
-// `packs_net_of_stock` comes from the API for a future option (restaurants recording every movement).
+// to whole packs. The stock is subtracted only when the organization says it records every entry and exit
+// (setting `orders_subtract_stock`): otherwise service consumption is missing and the stock is too high.
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 type Row = Record<string, unknown>;
@@ -32,6 +33,8 @@ type Proposal = {
 };
 
 type SavedLine = {
+  source: "need" | "manual";
+  supplier_product: string | null;
   product_id: string | null;
   product_name: string;
   supplier_code: string | null;
@@ -50,6 +53,9 @@ type SavedOrder = {
   status: "draft" | "sent";
   sent_at: string | null;
   updated_at: string;
+  receipt_outcome: "" | "ok" | "issue";
+  receipt_note: string;
+  receipt_checked_at: string | null;
   lines: SavedLine[];
 };
 
@@ -127,6 +133,8 @@ export function SupplierOrderBoard({
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [busySupplier, setBusySupplier] = useState("");
   const [checkOrder, setCheckOrder] = useState<SavedOrder | null>(null);
+  const [manualLines, setManualLines] = useState<Record<string, ManualLine[]>>({});
+  const [subtractStock, setSubtractStock] = useState(false);
 
   const number = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 3 }), [lang]);
   // Values put in the inputs: no thousands separator, so that they can be read back.
@@ -145,6 +153,45 @@ export function SupplierOrderBoard({
     const parsed = Number.parseFloat(String(value ?? ""));
     return Number.isFinite(parsed) ? number.format(parsed) : "-";
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await apiFetch("/organization/settings");
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!cancelled) setSubtractStock(Boolean(body.orders_subtract_stock));
+      } catch {
+        // Default (do not subtract) is the safe one.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function changeSubtractStock(value: boolean) {
+    try {
+      const response = await apiFetch("/organization/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orders_subtract_stock: value }),
+      });
+      if (!response.ok) {
+        onError(t("orders.settingFailed", { detail: await readApiError(response) }));
+        return;
+      }
+      setSubtractStock(value);
+      setToOrder({});
+    } catch (err) {
+      onError(t("orders.settingFailed", { detail: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+
+  function markDirty(supplier: string) {
+    setDirty((current) => new Set(current).add(supplier));
+  }
 
   const needs = useMemo(() => {
     const lines: Array<{ product_id: string; supplier_id: string; qty: string; unit: string }> = [];
@@ -227,9 +274,36 @@ export function SupplierOrderBoard({
   const savedLines = useMemo(() => {
     const map = new Map<string, SavedLine>();
     draftBySupplier.forEach((order, supplier) =>
-      order.lines.forEach((line) => map.set(savedLineKey(supplier, line.product_id, line.product_name, line.unit), line))
+      order.lines
+        .filter((line) => line.source !== "manual")
+        .forEach((line) => map.set(savedLineKey(supplier, line.product_id, line.product_name, line.unit), line))
     );
     return map;
+  }, [draftBySupplier]);
+
+  // Lines added by hand come back from the draft, unless the chef is editing that supplier.
+  useEffect(() => {
+    setManualLines((current) => {
+      const next: Record<string, ManualLine[]> = {};
+      new Set([...Object.keys(current), ...draftBySupplier.keys()]).forEach((supplier) => {
+        if (dirty.has(supplier)) {
+          next[supplier] = current[supplier] ?? [];
+          return;
+        }
+        next[supplier] = (draftBySupplier.get(supplier)?.lines ?? [])
+          .filter((line) => line.source === "manual")
+          .map((line) => ({
+            key: newManualKey(),
+            product_name: line.product_name,
+            supplier_product_id: line.supplier_product ?? "",
+            supplier_code: line.supplier_code ?? "",
+            unit: line.unit,
+            qty: fmtInput(line.qty_value),
+          }));
+      });
+      return next;
+    });
+    // Rebuilt when the saved drafts change; `dirty` is read, not watched.
   }, [draftBySupplier]);
 
   function savedLineFor(row: Row): SavedLine | undefined {
@@ -294,6 +368,11 @@ export function SupplierOrderBoard({
 
   function suggestion(row: Row, line: ProposalLine | undefined): string {
     if (row.to_check) return "";
+    if (subtractStock && line?.stock?.qty != null && !line.stock.partial) {
+      if (line.packs_net_of_stock != null) return String(line.packs_net_of_stock);
+      const net = Number.parseFloat(String(row.qty_total ?? "0")) - Number.parseFloat(line.stock.qty);
+      return fmtInput(Math.max(0, net));
+    }
     if (line?.packs_for_need != null) return String(line.packs_for_need);
     return fmtInput(String(row.qty_total ?? ""));
   }
@@ -347,6 +426,9 @@ export function SupplierOrderBoard({
       const c = cells(row);
       return [c.ingredient, c.code, c.need, c.stock.text || "-", c.pack, c.order || "_____"];
     });
+    (manualLines[group.supplier] ?? []).forEach((line) =>
+      rows.push([line.product_name, line.supplier_code || "NC", "-", "-", "-", `${line.qty} ${line.unit}`.trim()])
+    );
     const toCheck = group.rows.every((row) => Boolean(row.to_check));
     onPrint(
       toCheck
@@ -411,7 +493,7 @@ export function SupplierOrderBoard({
   }
 
   async function saveDraft(group: Group) {
-    const lines = [];
+    const lines: Array<Record<string, string>> = [];
     for (const row of group.rows) {
       if (row.to_check) continue;
       const line = lineFor(row);
@@ -429,6 +511,24 @@ export function SupplierOrderBoard({
         need_qty: String(row.qty_total ?? ""),
         order_qty: String(qty),
         order_in: orderedInPacks(row, line) ? "packs" : "unit",
+      });
+    }
+    for (const manual of manualLines[group.supplier] ?? []) {
+      const qty = parseQty(manual.qty);
+      if (qty == null) {
+        onError(t("orders.invalidQty", { product: manual.product_name }));
+        return;
+      }
+      lines.push({
+        source: "manual",
+        product_id: "",
+        product_name: manual.product_name,
+        supplier_product_id: manual.supplier_product_id,
+        supplier_code: manual.supplier_code,
+        unit: manual.unit,
+        need_qty: "",
+        order_qty: String(qty),
+        order_in: "unit",
       });
     }
     setBusySupplier(group.supplier);
@@ -495,6 +595,9 @@ export function SupplierOrderBoard({
       .filter((row) => !row.to_check && (parseQty(orderValue(row)) ?? 0) > 0)
       .map((row) => cells(row))
       .map((c) => `- ${c.ingredient}${c.code !== "NC" ? ` (${c.code})` : ""} : ${c.order}`);
+    (manualLines[group.supplier] ?? [])
+      .filter((line) => (parseQty(line.qty) ?? 0) > 0)
+      .forEach((line) => lines.push(`- ${line.product_name}${line.supplier_code ? ` (${line.supplier_code})` : ""} : ${line.qty} ${line.unit}`));
     void copyText(
       [`${t("orders.supplierOrderCard")} — ${group.supplier} — ${t("orders.deliveryLabel", { date: dateText(deliveryDate) })}`, ...lines].join("\n")
     );
@@ -529,8 +632,16 @@ export function SupplierOrderBoard({
           </select>
         </label>
         <p className="muted">
-          {inventoryDate ? t("orders.lastInventory", { date: inventoryDate }) : t("orders.noInventory")} {t("orders.stockHint")}
+          {inventoryDate ? t("orders.lastInventory", { date: inventoryDate }) : t("orders.noInventory")}{" "}
+          {subtractStock ? t("orders.stockHintSubtract") : t("orders.stockHint")}
         </p>
+        <label className="order-setting">
+          <input type="checkbox" checked={subtractStock} onChange={(event) => void changeSubtractStock(event.target.checked)} />
+          <span>
+            {t("orders.subtractStock")}
+            <small className="muted"> {t("orders.subtractStockHint")}</small>
+          </span>
+        </label>
       </div>
       <div className="supplier-order-grid supplier-order-grid--wide">
         {groups.map((group) => {
@@ -622,7 +733,7 @@ export function SupplierOrderBoard({
                                 onChange={(event) => {
                                   const value = event.target.value;
                                   setToOrder((current) => ({ ...current, [key]: value }));
-                                  setDirty((current) => new Set(current).add(group.supplier));
+                                  markDirty(group.supplier);
                                 }}
                               />
                               <span className="muted">{orderUnit(row, line)}</span>
@@ -635,6 +746,17 @@ export function SupplierOrderBoard({
                 </tbody>
               </table>
             </div>
+            {toCheck ? null : (
+              <ManualOrderLines
+                t={t}
+                supplierName={group.supplier}
+                lines={manualLines[group.supplier] ?? []}
+                onChange={(next) => {
+                  setManualLines((current) => ({ ...current, [group.supplier]: next }));
+                  markDirty(group.supplier);
+                }}
+              />
+            )}
           </article>
           );
         })}
@@ -664,6 +786,11 @@ export function SupplierOrderBoard({
                       {order.status === "sent"
                         ? t("orders.sentAt", { date: dateText(order.sent_at, true) })
                         : t("orders.draftSavedAt", { date: dateText(order.updated_at, true) })}
+                      {order.receipt_outcome ? (
+                        <span className={`order-badge order-check--${order.receipt_outcome === "ok" ? "ok" : "short"}`} title={order.receipt_note || undefined}>
+                          {t(order.receipt_outcome === "ok" ? "orders.outcomeOk" : "orders.outcomeIssue")}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="num">{orderedLines(order).length}</td>
                     <td>
@@ -686,7 +813,11 @@ export function SupplierOrderBoard({
           key={checkOrder.id}
           t={t}
           lang={lang}
-          orderId={checkOrder.id}
+          order={checkOrder}
+          onOutcomeSaved={(saved) => {
+            setCheckOrder(saved);
+            setOrdersTick((tick) => tick + 1);
+          }}
           title={`${checkOrder.supplier_name} — ${t("orders.deliveryLabel", { date: dateText(checkOrder.delivery_date) })}`}
           onClose={() => setCheckOrder(null)}
           onError={onError}

@@ -105,6 +105,13 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   facture ↔ BL (produit fournisseur, puis code, puis nom), quantités comparées dans l'unité de la commande
   (colis si le BL compte des pièces, sinon conversion kg/l puis colis). Tolérance 5 %. États : conforme, livré en
   partie, en trop, non livré, unités différentes ; lignes du BL absentes de la commande listées à part.
+  Le chef enregistre seulement sa conclusion sur une commande envoyée (`POST /purchase-orders/<id>/receipt-outcome/`,
+  `ok` / `issue` + note) et peut copier un texte de réclamation ; la comparaison elle-même n'est jamais stockée.
+- **Lignes ajoutées à la main** (`source = manual`) : produit du catalogue CookOps (vérifié dans l'organisation) ou
+  texte libre, dans une unité (kg, pc, colis…), jamais en colis calculés ni avec besoin/stock.
+- **Réglage d'organisation** `orders_subtract_stock` (`Organization.settings`, `apps/core/org_settings.py`,
+  `GET|PATCH /api/v1/organization/settings`, clés connues seulement) : si actif, la proposition = besoin − stock
+  arrondi aux colis (`packs_net_of_stock`). Désactivé par défaut.
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.

@@ -27,6 +27,7 @@ from apps.purchasing.services.purchase_orders import (
     mark_sent,
     order_to_dict,
     save_draft,
+    set_receipt_outcome,
 )
 from apps.purchasing.services.reconciliation_auto_match import auto_match_invoice_lines
 
@@ -244,4 +245,18 @@ class PurchaseOrderReceiptCheckView(APIView):
             if None in receipt_ids:
                 return Response({"detail": "receipts: identificativi non validi."}, status=status.HTTP_400_BAD_REQUEST)
         return Response(check_order(order, receipt_ids))
+
+
+class PurchaseOrderReceiptOutcomeView(APIView):
+    """POST {outcome: "ok" | "issue" | "", note}: the chef's conclusion after the comparison (sent orders only)."""
+
+    def post(self, request, order_id):
+        order = get_object_or_404(_tenant_orders(request), pk=order_id)
+        try:
+            set_receipt_outcome(order, request.data.get("outcome", ""), request.data.get("note", ""))
+        except OrderError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except OrderConflict as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(order_to_dict(_tenant_orders(request).get(pk=order.pk)))
 

@@ -10,6 +10,7 @@ from apps.purchasing.api.v1.views import (
     PurchaseOrderListView,
     PurchaseOrderMarkSentView,
     PurchaseOrderReceiptCheckView,
+    PurchaseOrderReceiptOutcomeView,
 )
 
 
@@ -42,5 +43,10 @@ urlpatterns = [
         "purchase-orders/<uuid:order_id>/receipt-check/",
         PurchaseOrderReceiptCheckView.as_view(),
         name="purchase-order-receipt-check",
+    ),
+    path(
+        "purchase-orders/<uuid:order_id>/receipt-outcome/",
+        PurchaseOrderReceiptOutcomeView.as_view(),
+        name="purchase-order-receipt-outcome",
     ),
 ]

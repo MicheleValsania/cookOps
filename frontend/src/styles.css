@@ -2637,3 +2637,108 @@ hr {
 .order-check-row--unit_mismatch td {
   background: #fffbea;
 }
+
+/* Comande: lines added by hand, organization setting, receipt outcome. */
+.manual-lines {
+  margin-top: 6px;
+}
+
+.manual-lines__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.manual-lines__search {
+  position: relative;
+  flex: 1 1 260px;
+}
+
+.manual-lines__qty {
+  width: 6em;
+}
+
+.manual-lines__add select,
+.order-qty select {
+  width: auto;
+  padding: 6px 8px;
+}
+
+.manual-lines__add button,
+.order-qty button,
+.order-outcome button {
+  width: auto;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.manual-lines__hits {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  margin: 2px 0 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.manual-lines__hits button {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  text-align: left;
+  font-weight: 500;
+  padding: 6px 8px;
+}
+
+.order-row--manual td {
+  background: #f6f8ff;
+}
+
+.order-badge--manual {
+  margin-left: 6px;
+  background: #e0e7ff;
+  font-size: 0.75rem;
+}
+
+.order-setting {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-basis: 100%;
+  font-size: 0.88rem;
+}
+
+.order-setting input {
+  width: auto;
+  margin-top: 3px;
+}
+
+.order-outcome {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.order-outcome textarea {
+  min-height: 0;
+}
+
+.order-outcome .supplier-order-card__actions {
+  justify-content: flex-start;
+}
+
+.order-outcome button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent-strong);
+}

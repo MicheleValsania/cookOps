@@ -188,6 +188,12 @@ class PurchaseOrderStatus(models.TextChoices):
     SENT = "sent", "sent"
 
 
+class ReceiptOutcome(models.TextChoices):
+    NOT_CHECKED = "", "not checked"
+    OK = "ok", "ok"
+    ISSUE = "issue", "issue"
+
+
 class PurchaseOrder(models.Model):
     """What the chef orders from one supplier for one delivery, decided on the Comande page.
 
@@ -212,6 +218,10 @@ class PurchaseOrder(models.Model):
     plan_date_to = models.DateField(blank=True, null=True)
     notes = models.TextField(blank=True, default="")
     sent_at = models.DateTimeField(blank=True, null=True)
+    # What the chef concluded after comparing with the delivery notes (the comparison itself is computed).
+    receipt_outcome = models.CharField(max_length=8, choices=ReceiptOutcome.choices, blank=True, default="")
+    receipt_note = models.TextField(blank=True, default="")
+    receipt_checked_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -230,10 +240,16 @@ class PurchaseOrder(models.Model):
         return f"{self.supplier_name} {self.delivery_date} ({self.status})"
 
 
+class PurchaseOrderLineSource(models.TextChoices):
+    NEED = "need", "need"  # from the list computed by Fiches
+    MANUAL = "manual", "manual"  # added by hand (cleaning products, drinks, forgotten items)
+
+
 class PurchaseOrderLine(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name="lines")
     position = models.PositiveIntegerField(default=0)
+    source = models.CharField(max_length=8, choices=PurchaseOrderLineSource.choices, default=PurchaseOrderLineSource.NEED)
     fiches_product_id = models.CharField(max_length=64, blank=True, default="")
     supplier_product = models.ForeignKey(
         SupplierProduct, on_delete=models.SET_NULL, related_name="purchase_order_lines", blank=True, null=True

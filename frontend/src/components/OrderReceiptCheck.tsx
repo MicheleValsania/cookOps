@@ -4,7 +4,8 @@ import { readApiError } from "../api/errors";
 import type { Lang } from "../i18n";
 
 // Ordered vs delivered for one saved order, against the delivery notes of the same supplier around the
-// delivery day. Read-only: the chef reads the differences and decides what to do with the supplier.
+// delivery day. The comparison is computed, never stored; the chef records only the conclusion (all as
+// ordered, or to dispute with a note), and can copy a ready-made text for the supplier.
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -34,21 +35,36 @@ type Check = {
 
 const STATUSES: Status[] = ["short", "missing", "over", "unit_mismatch", "ok"];
 
-export function OrderReceiptCheck({
+export type CheckedOrder = {
+  id: string;
+  status: "draft" | "sent";
+  supplier_name: string;
+  delivery_date: string;
+  receipt_outcome: "" | "ok" | "issue";
+  receipt_note: string;
+  receipt_checked_at: string | null;
+};
+
+export function OrderReceiptCheck<T extends CheckedOrder>({
   t,
   lang,
-  orderId,
+  order,
   title,
   onClose,
   onError,
+  onOutcomeSaved,
 }: {
   t: Translate;
   lang: Lang;
-  orderId: string;
+  order: T;
   title: string;
   onClose: () => void;
   onError: (message: string) => void;
+  onOutcomeSaved: (order: T) => void;
 }) {
+  const orderId = order.id;
+  const [note, setNote] = useState(order.receipt_note);
+  const [saving, setSaving] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [selected, setSelected] = useState<string[] | null>(null); // null = every candidate note
   const [loading, setLoading] = useState(false);
@@ -86,6 +102,46 @@ export function OrderReceiptCheck({
     const current = selected ?? (check?.receipts.filter((r) => r.selected).map((r) => r.id) ?? []);
     const next = current.includes(receiptId) ? current.filter((id) => id !== receiptId) : [...current, receiptId];
     setSelected(next.length > 0 ? next : null);
+  }
+
+  async function saveOutcome(outcome: "" | "ok" | "issue") {
+    setSaving(true);
+    try {
+      const response = await apiFetch(`/purchase-orders/${orderId}/receipt-outcome/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome, note }),
+      });
+      if (!response.ok) {
+        onError(t("orders.outcomeFailed", { detail: await readApiError(response) }));
+        return;
+      }
+      onOutcomeSaved((await response.json()) as T);
+    } catch (err) {
+      onError(t("orders.outcomeFailed", { detail: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyClaim() {
+    if (!check) return;
+    const problems = check.lines
+      .filter((line) => line.status !== "ok")
+      .map((line) => {
+        const delivered = line.delivered == null ? "0" : qty(line.delivered, line);
+        return `- ${line.product_name}${line.supplier_code ? ` (${line.supplier_code})` : ""} : ${t("orders.checkOrdered")} ${qty(line.ordered, line)}, ${t("orders.checkDelivered").toLowerCase()} ${delivered} — ${t(`orders.checkStatus.${line.status}`)}`;
+      });
+    check.not_ordered.forEach((item) =>
+      problems.push(`- ${item.product_name}${item.supplier_code ? ` (${item.supplier_code})` : ""} : ${fmt(item.qty)} ${item.unit} — ${t("orders.checkNotOrdered")}`)
+    );
+    const notes = check.receipts.filter((r) => r.selected).map((r) => r.delivery_note).join(", ");
+    const text = [t("orders.claimHeader", { order: title, notes: notes || "-" }), ...problems, note.trim()].filter(Boolean).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      onError(t("orders.copyFailed"));
+    }
   }
 
   const qty = (value: string | null, line: CheckLine) =>
@@ -164,6 +220,32 @@ export function OrderReceiptCheck({
               </tbody>
             </table>
           </div>
+          {order.status === "sent" ? (
+            <div className="order-outcome">
+              <label>
+                {t("orders.outcomeNote")}
+                <textarea value={note} rows={2} maxLength={2000} onChange={(event) => setNote(event.target.value)} />
+              </label>
+              <div className="supplier-order-card__actions">
+                <button type="button" disabled={saving} aria-pressed={order.receipt_outcome === "ok"} onClick={() => void saveOutcome("ok")}>{t("orders.outcomeMarkOk")}</button>
+                <button type="button" disabled={saving} aria-pressed={order.receipt_outcome === "issue"} onClick={() => void saveOutcome("issue")}>{t("orders.outcomeMarkIssue")}</button>
+                {order.receipt_outcome ? (
+                  <button type="button" disabled={saving} onClick={() => void saveOutcome("")}>{t("orders.outcomeReset")}</button>
+                ) : null}
+                <button type="button" onClick={() => void copyClaim()}>{t("orders.copyClaim")}</button>
+              </div>
+              {order.receipt_outcome ? (
+                <p className="muted">
+                  {t(order.receipt_outcome === "ok" ? "orders.outcomeOk" : "orders.outcomeIssue")} ·{" "}
+                  {order.receipt_checked_at
+                    ? new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short" }).format(new Date(order.receipt_checked_at))
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="muted">{t("orders.outcomeOnlySent")}</p>
+          )}
           {check.not_ordered.length > 0 ? (
             <>
               <p className="muted">{t("orders.checkNotOrderedHint")}</p>

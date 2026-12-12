@@ -18,7 +18,7 @@ DRAFTS = "/api/v1/purchase-orders/drafts/"
 DAY = "2026-12-14"
 
 
-class PurchaseOrderApiTests(TestCase):
+class OrderFixtures(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.organization = Organization.objects.get(pk=settings.DEFAULT_ORGANIZATION_ID)
@@ -64,6 +64,8 @@ class PurchaseOrderApiTests(TestCase):
         body.update(extra)
         return body
 
+
+class PurchaseOrderApiTests(OrderFixtures):
     def test_draft_keeps_quantity_and_snapshot_computed_by_the_server(self):
         response = self.client.post(DRAFTS, self.payload(), format="json")
         self.assertEqual(response.status_code, 201, response.content)
@@ -131,3 +133,47 @@ class PurchaseOrderApiTests(TestCase):
         self.assertEqual(self.client.get(f"/api/v1/purchase-orders/?site={self.site.id}").json()["results"], [])
         self.assertEqual(self.client.post(DRAFTS, self.payload(), format="json").status_code, 404)
         self.assertEqual(Decimal(PurchaseOrder.objects.get().lines.first().qty_packs), Decimal("3"))
+
+
+class PurchaseOrderManualLinesAndOutcomeTests(OrderFixtures):
+    def manual(self, name, qty, unit, product=None):
+        line = {"source": "manual", "product_name": name, "unit": unit, "order_qty": qty, "order_in": "unit"}
+        if product:
+            line["supplier_product_id"] = str(product.id)
+        return line
+
+    def test_manual_lines_are_saved_next_to_the_need(self):
+        lines = self.payload()["lines"][:1] + [self.manual("Liquide vaisselle", "2", "pc", self.mozza), self.manual("Citrons", "3", "kg")]
+        order = self.client.post(DRAFTS, self.payload(lines=lines), format="json").json()
+        need, product_line, free_line = order["lines"]
+        self.assertEqual(need["source"], "need")
+        self.assertEqual((product_line["source"], product_line["supplier_product"], product_line["supplier_code"]), ("manual", str(self.mozza.id), "MZ25"))
+        self.assertEqual((free_line["qty_value"], free_line["unit"], free_line["need_qty"], free_line["qty_packs"]), ("3.000", "kg", None, None))
+
+    def test_manual_line_rules(self):
+        other = Organization.objects.create(name="Other", slug="other")
+        foreign = SupplierProduct.objects.create(
+            supplier=Supplier.objects.create(organization=other, name="X"), name="X", uom="kg"
+        )
+        for bad in (
+            self.manual("X", "1", "kg", foreign),
+            {**self.manual("Citrons", "1", "kg"), "order_in": "packs"},
+            {**self.manual("Citrons", "1", "kg"), "source": "other"},
+        ):
+            response = self.client.post(DRAFTS, self.payload(lines=[bad]), format="json")
+            self.assertEqual(response.status_code, 400, bad)
+        self.assertFalse(PurchaseOrder.objects.exists())
+
+    def test_receipt_outcome_only_on_sent_orders(self):
+        order = self.client.post(DRAFTS, self.payload(), format="json").json()
+        url = f"/api/v1/purchase-orders/{order['id']}/receipt-outcome/"
+        self.assertEqual(self.client.post(url, {"outcome": "ok"}, format="json").status_code, 409)
+        self.client.post(f"/api/v1/purchase-orders/{order['id']}/mark-sent/")
+        self.assertEqual(self.client.post(url, {"outcome": "maybe"}, format="json").status_code, 400)
+        issue = self.client.post(url, {"outcome": "issue", "note": "Mozza: 1 colis manquant, avoir demandé"}, format="json")
+        self.assertEqual(issue.status_code, 200)
+        body = issue.json()
+        self.assertEqual((body["receipt_outcome"], body["receipt_note"]), ("issue", "Mozza: 1 colis manquant, avoir demandé"))
+        self.assertIsNotNone(body["receipt_checked_at"])
+        reset = self.client.post(url, {"outcome": ""}, format="json").json()
+        self.assertEqual((reset["receipt_outcome"], reset["receipt_checked_at"]), ("", None))

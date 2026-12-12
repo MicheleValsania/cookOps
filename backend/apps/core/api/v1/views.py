@@ -24,6 +24,7 @@ from apps.core.api.v1.serializers import (
     SiteWriteSerializer,
 )
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
+from apps.core import org_settings
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.core.services.order_proposal import build_order_proposal, parse_need_lines
 from apps.core.services.service_order_list import FichesUnavailable, PlannedDish, build_service_order_list
@@ -777,4 +778,20 @@ class ServiceOrderProposalView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         stock_site = get_tenant_site(request, id=stock_site_id)
         return Response(build_order_proposal(organization_id_for(request), stock_site, lines))
+
+
+class OrganizationSettingsView(APIView):
+    """GET / PATCH the working preferences of the current organization (allowed keys only)."""
+
+    def _organization(self, request):
+        return get_object_or_404(Organization, pk=organization_id_for(request))
+
+    def get(self, request):
+        return Response(org_settings.read(self._organization(request)))
+
+    def patch(self, request):
+        try:
+            return Response(org_settings.update(self._organization(request), request.data))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 

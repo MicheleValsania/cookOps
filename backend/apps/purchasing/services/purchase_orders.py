@@ -7,16 +7,23 @@ supplier product, the pack size and the stock come from `build_order_proposal`, 
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from apps.catalog.models import Supplier
+from apps.catalog.models import Supplier, SupplierProduct
 from apps.core.models import Site
 from apps.core.services.order_proposal import MAX_LINES, NeedLine, build_order_proposal
-from apps.purchasing.models import PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus
+from apps.purchasing.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    PurchaseOrderLineSource,
+    PurchaseOrderStatus,
+    ReceiptOutcome,
+)
 
 MAX_QTY = Decimal("1000000")
 
@@ -38,6 +45,8 @@ class DraftLine:
     need_qty: Decimal | None
     order_qty: Decimal
     in_packs: bool
+    manual: bool = False
+    supplier_product_id: str = ""
 
 
 def _decimal(value, field: str, allow_none: bool = False) -> Decimal | None:
@@ -84,6 +93,12 @@ def parse_draft_lines(raw_lines) -> list[DraftLine]:
         order_in = str(raw.get("order_in") or "unit")
         if order_in not in {"packs", "unit"}:
             raise OrderError(f"lines[{index}].order_in: 'packs' o 'unit'.")
+        source = str(raw.get("source") or PurchaseOrderLineSource.NEED)
+        if source not in PurchaseOrderLineSource.values:
+            raise OrderError(f"lines[{index}].source: 'need' o 'manual'.")
+        manual = source == PurchaseOrderLineSource.MANUAL
+        if manual and order_in == "packs":
+            raise OrderError(f"lines[{index}]: una riga aggiunta a mano si ordina in un'unità (kg, pz, colis…).")
         lines.append(
             DraftLine(
                 product_id=_text(raw.get("product_id"), f"lines[{index}].product_id", 64),
@@ -93,6 +108,8 @@ def parse_draft_lines(raw_lines) -> list[DraftLine]:
                 need_qty=_decimal(raw.get("need_qty"), f"lines[{index}].need_qty", allow_none=True),
                 order_qty=_decimal(raw.get("order_qty"), f"lines[{index}].order_qty"),
                 in_packs=order_in == "packs",
+                manual=manual,
+                supplier_product_id=_text(raw.get("supplier_product_id"), f"lines[{index}].supplier_product_id", 64) if manual else "",
             )
         )
     return lines
@@ -108,8 +125,27 @@ def _resolve_supplier(organization_id, name: str, fiches_supplier_id: str) -> Su
     return Supplier.find_by_normalized_name(name, organization_id=organization_id)
 
 
+def _manual_products(organization_id, lines: list[DraftLine]) -> dict[str, SupplierProduct]:
+    """Supplier products chosen for manual lines, checked against the organization."""
+    wanted = {line.supplier_product_id for line in lines if line.manual and line.supplier_product_id}
+    if not wanted:
+        return {}
+    try:
+        ids = [str(uuid.UUID(value)) for value in wanted]
+    except ValueError:
+        raise OrderError("supplier_product_id non valido.") from None
+    found = {
+        str(product.id): product
+        for product in SupplierProduct.objects.filter(id__in=ids, supplier__organization_id=organization_id)
+    }
+    if len(found) != len(ids):
+        raise OrderError("Prodotto fornitore non trovato.")
+    return found
+
+
 def _build_lines(organization_id, stock_site: Site, fiches_supplier_id: str, lines: list[DraftLine]) -> list[PurchaseOrderLine]:
-    with_product = [line for line in lines if line.product_id]
+    manual_products = _manual_products(organization_id, lines)
+    with_product = [line for line in lines if line.product_id and not line.manual]
     proposal = {}
     if with_product:
         needs = [NeedLine(line.product_id, fiches_supplier_id, line.need_qty or Decimal("0"), line.unit) for line in with_product]
@@ -118,6 +154,20 @@ def _build_lines(organization_id, stock_site: Site, fiches_supplier_id: str, lin
 
     built = []
     for position, line in enumerate(lines):
+        if line.manual:
+            product = manual_products.get(line.supplier_product_id)
+            built.append(
+                PurchaseOrderLine(
+                    position=position,
+                    source=PurchaseOrderLineSource.MANUAL,
+                    supplier_product=product,
+                    product_name=line.product_name,
+                    supplier_code=line.supplier_code or ((product.supplier_sku or "") if product else ""),
+                    unit=line.unit,
+                    qty_value=line.order_qty,
+                )
+            )
+            continue
         info = proposal.get((line.product_id, line.unit), {})
         product = info.get("supplier_product") or {}
         pack = info.get("pack") or {}
@@ -201,6 +251,22 @@ def mark_sent(order: PurchaseOrder) -> PurchaseOrder:
     return order
 
 
+def set_receipt_outcome(order: PurchaseOrder, outcome, note) -> PurchaseOrder:
+    """The chef's conclusion after comparing a sent order with its delivery notes."""
+    if outcome not in (ReceiptOutcome.OK, ReceiptOutcome.ISSUE, ReceiptOutcome.NOT_CHECKED):
+        raise OrderError("outcome: 'ok', 'issue' oppure '' (da rivedere).")
+    note = _text(note, "note", 2000)
+    with transaction.atomic():
+        order = PurchaseOrder.objects.select_for_update().get(pk=order.pk)
+        if order.status != PurchaseOrderStatus.SENT:
+            raise OrderConflict("L'esito si registra solo su un ordine inviato.")
+        order.receipt_outcome = outcome
+        order.receipt_note = note
+        order.receipt_checked_at = timezone.now() if outcome else None
+        order.save(update_fields=["receipt_outcome", "receipt_note", "receipt_checked_at", "updated_at"])
+    return order
+
+
 def delete_draft(order: PurchaseOrder) -> None:
     if order.status != PurchaseOrderStatus.DRAFT:
         raise OrderConflict("Un ordine inviato non si elimina: resta nello storico.")
@@ -225,10 +291,14 @@ def order_to_dict(order: PurchaseOrder) -> dict:
         "plan_date_to": order.plan_date_to.isoformat() if order.plan_date_to else None,
         "notes": order.notes,
         "sent_at": order.sent_at.isoformat() if order.sent_at else None,
+        "receipt_outcome": order.receipt_outcome,
+        "receipt_note": order.receipt_note,
+        "receipt_checked_at": order.receipt_checked_at.isoformat() if order.receipt_checked_at else None,
         "created_at": order.created_at.isoformat(),
         "updated_at": order.updated_at.isoformat(),
         "lines": [
             {
+                "source": line.source,
                 "product_id": line.fiches_product_id or None,
                 "supplier_product": str(line.supplier_product_id) if line.supplier_product_id else None,
                 "product_name": line.product_name,
