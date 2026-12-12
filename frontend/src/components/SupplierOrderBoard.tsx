@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { readApiError } from "../api/errors";
 import type { Lang } from "../i18n";
+import { OrderReceiptCheck } from "./OrderReceiptCheck";
 
 // Supplier order cards of the Comande page: the need computed by Fiches, the stock CookOps knows and the
 // pack size side by side. The chef types the quantity to order; the proposal is only the need rounded up
@@ -125,6 +126,7 @@ export function SupplierOrderBoard({
   const [ordersTick, setOrdersTick] = useState(0);
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [busySupplier, setBusySupplier] = useState("");
+  const [checkOrder, setCheckOrder] = useState<SavedOrder | null>(null);
 
   const number = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 3 }), [lang]);
   // Values put in the inputs: no thousands separator, so that they can be read back.
@@ -666,6 +668,7 @@ export function SupplierOrderBoard({
                     <td className="num">{orderedLines(order).length}</td>
                     <td>
                       <span className="order-history__actions">
+                        <button type="button" onClick={() => setCheckOrder(order)}>{t("orders.checkReceiptButton")}</button>
                         <button type="button" onClick={() => setDeliveryDate(order.delivery_date)}>{t("orders.openDay")}</button>
                         <button type="button" onClick={() => copySaved(order)}>{t("orders.copyOrder")}</button>
                         <button type="button" onClick={() => printSaved(order)}>{t("action.print")}</button>
@@ -678,6 +681,17 @@ export function SupplierOrderBoard({
           </div>
         )}
       </section>
+      {checkOrder ? (
+        <OrderReceiptCheck
+          key={checkOrder.id}
+          t={t}
+          lang={lang}
+          orderId={checkOrder.id}
+          title={`${checkOrder.supplier_name} — ${t("orders.deliveryLabel", { date: dateText(checkOrder.delivery_date) })}`}
+          onClose={() => setCheckOrder(null)}
+          onError={onError}
+        />
+      ) : null}
     </>
   );
 }

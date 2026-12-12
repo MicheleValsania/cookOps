@@ -2589,3 +2589,51 @@ hr {
   font-size: 0.8rem;
   border-radius: 10px;
 }
+
+/* Comande: ordered vs delivered (OrderReceiptCheck). */
+.order-check {
+  margin-top: 12px;
+  padding: 12px;
+}
+
+.order-check__receipts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0;
+  font-size: 0.88rem;
+}
+
+.order-check__receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-check__receipt input {
+  width: auto;
+}
+
+.order-check--short,
+.order-check--missing {
+  background: #fde2e1;
+}
+
+.order-check--over,
+.order-check--unit_mismatch {
+  background: #fff1c2;
+}
+
+.order-check--ok {
+  background: var(--ok-soft);
+}
+
+.order-check-row--short td,
+.order-check-row--missing td {
+  background: #fff5f4;
+}
+
+.order-check-row--over td,
+.order-check-row--unit_mismatch td {
+  background: #fffbea;
+}

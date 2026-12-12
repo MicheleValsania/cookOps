@@ -19,6 +19,7 @@ from apps.purchasing.api.v1.serializers import (
 )
 from apps.purchasing.models import GoodsReceipt, Invoice, InvoiceGoodsReceiptMatch
 from apps.purchasing.models import PurchaseOrder
+from apps.purchasing.services.order_receipt_check import check_order
 from apps.purchasing.services.purchase_orders import (
     OrderConflict,
     OrderError,
@@ -229,4 +230,18 @@ class PurchaseOrderMarkSentView(APIView):
         except OrderConflict as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(order_to_dict(_tenant_orders(request).get(pk=order.pk)))
+
+
+class PurchaseOrderReceiptCheckView(APIView):
+    """Ordered vs delivered: GET ?receipts=<id>,<id> (default: every delivery note of the supplier around the day)."""
+
+    def get(self, request, order_id):
+        order = get_object_or_404(_tenant_orders(request).select_related("site"), pk=order_id)
+        raw = (request.query_params.get("receipts") or "").strip()
+        receipt_ids = None
+        if raw:
+            receipt_ids = [_uuid_or_none(item) for item in raw.split(",")]
+            if None in receipt_ids:
+                return Response({"detail": "receipts: identificativi non validi."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(check_order(order, receipt_ids))
 

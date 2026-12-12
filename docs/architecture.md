@@ -98,7 +98,13 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   commande complémentaire). Seul un brouillon se supprime. Chaque ligne garde la quantité choisie (colis ou
   unité du besoin, et l'équivalent en kg/l), le besoin, le stock et le colis au moment de l'enregistrement ;
   produit fournisseur, colis et stock sont recalculés par le serveur, jamais repris du client. L'envoi au
-  fournisseur reste manuel (copier, imprimer). Prochaine étape possible : comparer commande et bon de livraison.
+  fournisseur reste manuel (copier, imprimer).
+- **Commandé vs livré** (`GET /api/v1/purchase-orders/<id>/receipt-check/`, `services/order_receipt_check.py`) :
+  lecture seule, rien n'est écrit. Bons de livraison du même fournisseur (lien CookOps de la commande), tous
+  sites de l'organisation, de la veille à J+3 ; sélection possible (`?receipts=`). Lignes rapprochées comme
+  facture ↔ BL (produit fournisseur, puis code, puis nom), quantités comparées dans l'unité de la commande
+  (colis si le BL compte des pièces, sinon conversion kg/l puis colis). Tolérance 5 %. États : conforme, livré en
+  partie, en trop, non livré, unités différentes ; lignes du BL absentes de la commande listées à part.
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.
