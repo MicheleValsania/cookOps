@@ -126,6 +126,9 @@ class ServiceIngredientsApiTests(TestCase):
         self.assertEqual(Decimal(rows[("ats", "Mozza rapé 2,5kg")]["qty_total"]), Decimal("6.4"))
         self.assertEqual(rows[("gineys", "sucre poudre")]["supplier_code"], "SUC1")
         self.assertEqual(Decimal(rows[("gineys", "sucre poudre")]["qty_total"]), Decimal("0.5"))
+        # The Fiches product id goes with each supplier row, for the order proposal (stock and packs).
+        self.assertTrue(rows[("ats", "Mozza rapé 2,5kg")]["product_id"])
+        self.assertIsNone(rows[("Da verificare", "basilic frais")]["product_id"])
         to_check = rows[("Da verificare", "basilic frais")]
         self.assertEqual((Decimal(to_check["qty_total"]), to_check["unit"], to_check["to_check"]), (Decimal("160"), "feuilles", True))
         # Items to check come last, after the real suppliers.

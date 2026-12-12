@@ -7,6 +7,7 @@ from apps.core.api.v1.views import (
     LegacyLoginView,
     RegisterView,
     ServiceIngredientsView,
+    ServiceOrderProposalView,
     ServiceMenuEntrySyncView,
     SiteDetailView,
     SiteListView,
@@ -23,4 +24,5 @@ urlpatterns = [
     path("sites/<uuid:site_id>/", SiteDetailView.as_view(), name="site-detail"),
     path("servizio/menu-entries/sync", ServiceMenuEntrySyncView.as_view(), name="service-menu-entry-sync"),
     path("servizio/ingredients", ServiceIngredientsView.as_view(), name="service-ingredients"),
+    path("servizio/order-proposal", ServiceOrderProposalView.as_view(), name="service-order-proposal"),
 ]

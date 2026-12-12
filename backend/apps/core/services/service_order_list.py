@@ -139,6 +139,7 @@ def build_service_order_list(organization_id, dishes: list[PlannedDish]) -> Orde
         by_fiche[dish.fiche_id].append(dish)
     group_portions = {fiche_id: sum((d.portions for d in group), Decimal("0")) for fiche_id, group in by_fiche.items()}
     supplier_totals: dict[tuple, Decimal] = defaultdict(Decimal)
+    product_of_row: dict[tuple, tuple[str, str]] = {}
     old_fiches_answer = False
 
     for line in answer.get("lines") or []:
@@ -147,7 +148,10 @@ def build_service_order_list(organization_id, dishes: list[PlannedDish]) -> Orde
         name = str(line.get("product_name") or "").strip()
         unit = str(line.get("unit") or "").strip()
         total = _decimal(line.get("qty_gross"))
+        product_id = str(line.get("product_id") or "")
+        supplier_id = str(line.get("supplier_id") or "")
         supplier_totals[(supplier, name, code, unit, False)] += total
+        product_of_row[(supplier, name, code, unit)] = (product_id, supplier_id)
 
         shares = [item for item in line.get("fiches") or [] if isinstance(item, dict)]
         if shares and all("qty_gross" in item for item in shares):
@@ -166,7 +170,8 @@ def build_service_order_list(organization_id, dishes: list[PlannedDish]) -> Orde
                         "supplier_code": code,
                         "qty_total": str(qty * _share_of(dish, group_portions[fiche_id])),
                         "unit": unit,
-                        "product_id": line.get("product_id"),
+                        "product_id": product_id or None,
+                        "supplier_id": supplier_id or None,
                         "not_costed": bool(line.get("not_costed")),
                         "source_type": "direct",
                         "source_recipe_title": None,
@@ -202,6 +207,7 @@ def build_service_order_list(organization_id, dishes: list[PlannedDish]) -> Orde
                     "unit": unit,
                     "to_check": True,
                     "reason": reason,
+                    "reason_label": label,
                     "source_type": "direct",
                     "source_recipe_title": None,
                     "source_recipe_category": None,
@@ -219,6 +225,8 @@ def build_service_order_list(organization_id, dishes: list[PlannedDish]) -> Orde
             "qty_total": str(total),
             "unit": unit,
             "to_check": to_check,
+            "product_id": product_of_row.get((supplier, ingredient, code, unit), ("", ""))[0] or None,
+            "supplier_id": product_of_row.get((supplier, ingredient, code, unit), ("", ""))[1] or None,
             "source_type": "direct",
             "source_recipe_title": None,
         }

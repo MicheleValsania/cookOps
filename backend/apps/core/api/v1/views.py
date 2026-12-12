@@ -24,6 +24,8 @@ from apps.core.api.v1.serializers import (
     SiteWriteSerializer,
 )
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
+from apps.core.api.tenancy import get_tenant_site, organization_id_for
+from apps.core.services.order_proposal import build_order_proposal, parse_need_lines
 from apps.core.services.service_order_list import FichesUnavailable, PlannedDish, build_service_order_list
 from apps.integration.models import RecipeSnapshot
 from apps.core.api.client_ip import attempt_cache_key
@@ -756,3 +758,23 @@ class ServiceIngredientsView(APIView):
             "computed_at": result.computed_at,
         }
         return Response(payload)
+
+
+class ServiceOrderProposalView(APIView):
+    """Stock and pack sizes next to the purchase needs of the Comande page; the chef decides the order."""
+
+    def post(self, request):
+        stock_site_id = str(request.data.get("stock_site") or "").strip()
+        if not stock_site_id:
+            return Response({"detail": "stock_site obbligatorio."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            uuid.UUID(stock_site_id)
+        except ValueError:
+            return Response({"detail": "stock_site non valido."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            lines = parse_need_lines(request.data.get("lines"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        stock_site = get_tenant_site(request, id=stock_site_id)
+        return Response(build_order_proposal(organization_id_for(request), stock_site, lines))
+
