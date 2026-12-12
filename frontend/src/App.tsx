@@ -8,6 +8,7 @@ import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
 import { NoticeBanner } from "./components/NoticeBanner";
+import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
 
@@ -4369,6 +4370,10 @@ function App() {
                 ingredient,
                 unit: quantityMode === "with_qty" ? unit : "",
                 qty_total: 0,
+                product_id: ing.product_id ?? null,
+                supplier_id: ing.supplier_id ?? null,
+                to_check: Boolean(ing.to_check),
+                reason: ing.reason_label ?? ing.reason ?? null,
                 source_type: sourceType,
                 source_recipe_title: sourceRecipeTitle || null,
               });
@@ -4759,8 +4764,10 @@ function App() {
       }
       grouped.get(supplier)!.push(row);
     });
+    // Items to check (no product in Fiches) come after the real suppliers.
+    const isToCheck = (rows: Array<Record<string, unknown>>) => rows.length > 0 && rows.every((row) => Boolean(row.to_check));
     return Array.from(grouped.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
+      .sort((a, b) => Number(isToCheck(a[1])) - Number(isToCheck(b[1])) || a[0].localeCompare(b[0]))
       .map(([supplier, rows]) => ({ supplier, rows }));
   }, [ingredientsRows, ingredientsView]);
 
@@ -6464,6 +6471,21 @@ function App() {
                 ) : ingredientsView === "supplier" ? (
                   filteredSupplierGroups.length === 0 ? (
                     <p className="muted">{t("orders.noSupplierCard")}</p>
+                  ) : quantityMode === "with_qty" ? (
+                    <SupplierOrderBoard
+                      t={t}
+                      lang={lang}
+                      allGroups={supplierOrderGroups}
+                      groups={filteredSupplierGroups}
+                      sites={sites}
+                      defaultSiteId={siteId}
+                      planFrom={comandaDateFrom}
+                      planTo={comandaDateTo}
+                      productCode={getProductCode}
+                      onPrint={printChecklistTable}
+                      onError={notifyWarn}
+                      onDone={notifyOk}
+                    />
                   ) : (
                     <div className="supplier-order-grid">
                       {filteredSupplierGroups.map((group) => (
@@ -6480,9 +6502,6 @@ function App() {
                               <li key={`${group.supplier}-${idx}`}>
                                 {String(row.ingredient ?? "-")}
                                 {` · ${t("orders.productCodeLabel")}: ${getProductCode(row) || "NC"}`}
-                                {quantityMode === "with_qty"
-                                  ? ` - ${formatDisplayNumber(lang, row.qty_total ?? "-")} ${String(row.unit ?? "-")}`
-                                  : ""}
                                 {" "}
                                 {renderSourceBadge(row)}
                               </li>

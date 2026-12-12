@@ -1,0 +1,9 @@
+{
+  "name": "cookops-inbound-email-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npx wrangler deploy"
+  }
+}

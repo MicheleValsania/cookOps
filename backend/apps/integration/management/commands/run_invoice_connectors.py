@@ -5,7 +5,10 @@ from apps.integration.services.invoice_connectors import ConnectorBusy, run_conn
 
 
 class Command(BaseCommand):
-    help = "Fetch new purchase documents from the enabled invoice connectors (mailbox…). Meant for a Railway cron."
+    help = (
+        "Invoice connectors, for a Railway cron: fetch new documents from mailboxes, and read with the AI the "
+        "plain PDFs that arrived at dedicated addresses."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=50, help="Messages per connector and run.")

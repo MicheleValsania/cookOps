@@ -11,28 +11,16 @@ from __future__ import annotations
 
 import email
 import imaplib
-import io
-import posixpath
 import re
 import ssl
-import zipfile
 from datetime import date, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.utils import parseaddr
 
-from apps.integration.connectors.base import (
-    MAX_FILE_BYTES_DEFAULT,
-    BaseConnector,
-    ConnectorError,
-    FetchBatch,
-    IncomingFile,
-)
+from apps.integration.connectors.base import BaseConnector, ConnectorError, FetchBatch, IncomingFile
+from apps.integration.connectors.mime import clean_sender_rules, files_from_message
 
-PDF_TYPES = {"application/pdf", "application/x-pdf"}
-XML_TYPES = {"application/xml", "text/xml"}
-ZIP_TYPES = {"application/zip", "application/x-zip-compressed"}
-ZIP_MAX_MEMBERS = 50
 FIRST_RUN_DAYS_DEFAULT = 30
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 IMAP_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -45,46 +33,6 @@ def _imap_date(value: date) -> str:
 def _quote_mailbox(name: str) -> str:
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
-
-
-def _safe_filename(name: str, fallback: str) -> str:
-    base = posixpath.basename(str(name or "").replace("\\", "/")).strip()
-    base = re.sub(r"[\x00-\x1f]", "", base)
-    return base[:200] or fallback
-
-
-def _kind_of(filename: str, content_type: str) -> str | None:
-    lower = filename.lower()
-    ctype = (content_type or "").lower()
-    if lower.endswith(".pdf") or ctype in PDF_TYPES:
-        return "pdf"
-    if lower.endswith(".xml") or ctype in XML_TYPES:
-        return "xml"
-    if lower.endswith(".zip") or ctype in ZIP_TYPES:
-        return "zip"
-    return None
-
-
-def _content_type_for(kind: str) -> str:
-    return "application/pdf" if kind == "pdf" else "application/xml"
-
-
-def sender_allowed(sender: str, allowed: list[str]) -> bool:
-    if not allowed:
-        return True
-    sender = sender.strip().lower()
-    for rule in allowed:
-        rule = rule.strip().lower()
-        if not rule:
-            continue
-        if "@" in rule and not rule.startswith("@"):
-            if sender == rule:
-                return True
-        else:
-            domain = rule.lstrip("@")
-            if sender.endswith("@" + domain):
-                return True
-    return False
 
 
 class EmailImapConnector(BaseConnector):
@@ -106,10 +54,7 @@ class EmailImapConnector(BaseConnector):
         if not username:
             raise ValueError("username: utente della casella mancante.")
         folder = str(config.get("folder") or "INBOX").strip() or "INBOX"
-        raw_senders = config.get("allowed_senders") or []
-        if isinstance(raw_senders, str):
-            raw_senders = re.split(r"[,;\s]+", raw_senders)
-        allowed_senders = sorted({str(item).strip().lower() for item in raw_senders if str(item).strip()})
+        allowed_senders = clean_sender_rules(config.get("allowed_senders"))
         try:
             max_file_mb = int(config.get("max_file_mb") or 20)
         except (TypeError, ValueError):
@@ -229,90 +174,10 @@ class EmailImapConnector(BaseConnector):
         raise ConnectorError(f"Messaggio {uid} vuoto.")
 
     def _files_from_message(self, message: EmailMessage, *, uid: int, uidvalidity: str) -> tuple[list[IncomingFile], str]:
-        sender = parseaddr(str(message.get("From") or ""))[1].lower()
-        if not sender_allowed(sender, self.config.get("allowed_senders") or []):
-            return [], "sender_not_allowed"
-
-        base_metadata = {
-            "source_app": "email",
-            "email_from": sender,
-            "email_subject": str(message.get("Subject") or "")[:300],
-            "email_date": str(message.get("Date") or ""),
-            "email_message_id": str(message.get("Message-ID") or "")[:300],
-        }
-        max_bytes = int(self.config.get("max_file_mb") or 20) * 1024 * 1024 or MAX_FILE_BYTES_DEFAULT
-        files: list[IncomingFile] = []
-        too_large = False
-        index = 0
-        for part in message.walk():
-            if part.is_multipart():
-                continue
-            filename = part.get_filename() or ""
-            content_type = part.get_content_type()
-            kind = _kind_of(filename, content_type)
-            if kind is None or (not filename and part.get_content_disposition() != "attachment"):
-                continue
-            payload = part.get_payload(decode=True) or b""
-            if not payload:
-                continue
-            if len(payload) > max_bytes:
-                too_large = True
-                continue
-            index += 1
-            name = _safe_filename(filename, f"email-{uid}-{index}.{kind}")
-            if kind == "zip":
-                members, member_too_large = self._zip_members(payload, max_bytes)
-                too_large = too_large or member_too_large
-                for member_name, member_kind, member_data in members:
-                    files.append(
-                        IncomingFile(
-                            filename=_safe_filename(member_name, f"email-{uid}-{index}.{member_kind}"),
-                            content_type=_content_type_for(member_kind),
-                            data=member_data,
-                            external_ref=f"imap:{uidvalidity}:{uid}:{index}:{member_name}"[:255],
-                            metadata={**base_metadata, "attachment_name": name, "zip_member": member_name},
-                        )
-                    )
-                continue
-            files.append(
-                IncomingFile(
-                    filename=name,
-                    content_type=_content_type_for(kind),
-                    data=payload,
-                    external_ref=f"imap:{uidvalidity}:{uid}:{index}",
-                    metadata={**base_metadata, "attachment_name": name},
-                )
-            )
-        if files:
-            return files, ""
-        return [], "attachment_too_large" if too_large else "no_pdf_or_xml_attachment"
-
-    @staticmethod
-    def _zip_members(payload: bytes, max_bytes: int) -> tuple[list[tuple[str, str, bytes]], bool]:
-        """PDF and XML files of a ZIP (e.g. a Sage export), with limits against oversized archives."""
-        out: list[tuple[str, str, bytes]] = []
-        too_large = False
-        try:
-            archive = zipfile.ZipFile(io.BytesIO(payload))
-        except zipfile.BadZipFile:
-            return [], False
-        total = 0
-        with archive:
-            for info in archive.infolist()[:ZIP_MAX_MEMBERS]:
-                name = info.filename
-                if info.is_dir() or name.startswith("__MACOSX/") or posixpath.basename(name).startswith("."):
-                    continue
-                kind = _kind_of(name, "")
-                if kind not in {"pdf", "xml"}:
-                    continue
-                if info.file_size > max_bytes or total + info.file_size > max_bytes * 5:
-                    too_large = True
-                    continue
-                with archive.open(info) as handle:
-                    data = handle.read(max_bytes + 1)
-                if len(data) > max_bytes:
-                    too_large = True
-                    continue
-                total += len(data)
-                out.append((name, kind, data))
-        return out, too_large
+        return files_from_message(
+            message,
+            ref_prefix=f"imap:{uidvalidity}:{uid}",
+            allowed_senders=self.config.get("allowed_senders") or [],
+            max_bytes=int(self.config.get("max_file_mb") or 20) * 1024 * 1024,
+            extra_metadata={"source_app": "email"},
+        )
