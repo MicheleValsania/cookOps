@@ -31,7 +31,9 @@ if not DEBUG and SECRET_KEY == "dev-only-change-me":
 USE_X_FORWARDED_HOST = os.getenv("DJANGO_USE_X_FORWARDED_HOST", "true").lower() == "true"
 if os.getenv("DJANGO_TRUST_X_FORWARDED_PROTO", "true").lower() == "true":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",")
+# Comma separated; spaces around the names are ignored. On Railway include healthcheck.railway.app, the host
+# name of Railway's deployment health check (a refused health check marks the deploy as failed).
+ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()] or ["*"]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
