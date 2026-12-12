@@ -65,7 +65,8 @@ def cookops_configuration(app_configs=None, **kwargs):
     if not settings.DEBUG and "*" in settings.ALLOWED_HOSTS:
         found.append(Warning(
             "DJANGO_ALLOWED_HOSTS is not set: every host name is accepted.",
-            hint="Set DJANGO_ALLOWED_HOSTS to the backend's host names (e.g. api.chefside.fr and the Railway domain).",
+            hint="Set DJANGO_ALLOWED_HOSTS to the backend's host names: api.chefside.fr, the Railway domain "
+            "(…up.railway.app) and healthcheck.railway.app.",
             id="cookops.W007",
         ))
     return found
