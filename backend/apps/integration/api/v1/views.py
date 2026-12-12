@@ -20,6 +20,7 @@ from rest_framework.views import APIView
 from apps.catalog.models import Supplier, SupplierProduct
 from apps.core.models import Site
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
+from apps.integration.services.vat import split_vat
 from apps.integration.api.v1.serializers import (
     ClaudeExtractSerializer,
     DocumentReviewSerializer,
@@ -435,10 +436,8 @@ def _normalize_lines(lines, target: str):
                 _pick_first(line, "line_total", "total", "line_amount", "montant_ligne"),
                 places=4,
             )
-            row["vat_rate"] = _normalize_decimal_text(
-                _pick_first(line, "vat_rate", "vat", "tva", "tax_rate"),
-                places=2,
-            )
+            # Only a real VAT rate is stored: a supplier's VAT code (e.g. "4" on ATS) leaves the rate empty.
+            row["vat_rate"] = split_vat(_pick_first(line, "vat_rate", "vat", "tva", "tax_rate"))[0]
             row["note"] = _pick_first(line, "note", "line_note")
 
         if row.get("qty_value") and row.get("qty_unit"):

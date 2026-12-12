@@ -2,6 +2,7 @@
 
 from rest_framework import serializers
 
+from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import (
     CleaningCategory,
     CleaningElement,
@@ -89,7 +90,8 @@ class IntegrationDocumentSerializer(serializers.ModelSerializer):
             "extractor_version": extraction.extractor_version,
             "status": extraction.status,
             "raw_payload": extraction.raw_payload,
-            "normalized_payload": extraction.normalized_payload,
+            # Readings saved before the VAT rule (services/vat.py) are shown with the same rule applied.
+            "normalized_payload": clean_payload_vat(extraction.normalized_payload),
             "confidence": str(extraction.confidence) if extraction.confidence is not None else None,
             "error_message": extraction.error_message,
             "created_at": extraction.created_at.isoformat(),
