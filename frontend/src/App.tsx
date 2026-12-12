@@ -6,6 +6,7 @@ import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
 import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
+import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
@@ -7268,6 +7269,13 @@ function App() {
                   )}
                 </section>
               </div>
+              <InvoiceConnectorsPanel
+                t={t}
+                sites={sites.filter((site) => site.is_active).map((site) => ({ id: site.id, name: site.name }))}
+                siteId={siteId}
+                notify={notify}
+                onDocumentsArrived={() => void loadDocuments({ silent: true })}
+              />
             </div>
           )}
 

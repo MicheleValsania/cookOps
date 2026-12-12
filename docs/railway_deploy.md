@@ -44,6 +44,22 @@ Purpose: keeps Traccia's cleaning tasks generated 14 days ahead for every active
 (`manage.py generate_cleaning_schedules`). Safe to run several times: it never duplicates tasks.
 Needs the same variables as the web service, including `TRACCIA_API_BASE_URL` and `TRACCIA_API_KEY`.
 
+### 4. Invoice connectors cron service (mailbox)
+
+- Root directory: `backend`
+- Start command: `bash railway/run-connectors-cron.sh`
+- Public domain: no
+- Cron schedule: `0 5-21 * * *` (every hour, 06:00–22:00 in Paris in winter)
+
+Purpose: fetches PDF/XML attachments from the mailboxes set in Acquisti → "Fonti automatiche delle fatture"
+(`manage.py run_invoice_connectors`). The mailbox is opened read only; messages stay unread. E-invoices
+(Factur-X, UBL, CII) are read immediately; plain PDFs are read by the AI when the connector allows it.
+Nothing is recorded as an invoice automatically: documents wait for review in Acquisti.
+
+Each connector names the Railway variable holding its password (app password for Gmail/Outlook). The
+name must start with `COOKOPS_CONNECTOR_SECRET_` (e.g. `COOKOPS_CONNECTOR_SECRET_MAIL`) and the variable must be
+set on the web service and on this cron service. CookOps never stores the password itself.
+
 ## Required environment variables
 
 Both services should share the same variables:

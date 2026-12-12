@@ -4,6 +4,7 @@ from apps.integration.models import (
     DocumentExtraction,
     IntegrationDocument,
     IntegrationImportBatch,
+    InvoiceConnector,
     RecipeIngredientLink,
     RecipeSnapshot,
 )
@@ -42,3 +43,12 @@ class DocumentExtractionAdmin(admin.ModelAdmin):
     list_display = ("document", "extractor_name", "extractor_version", "status", "confidence", "created_at")
     search_fields = ("document__filename", "extractor_name", "extractor_version")
     list_filter = ("status", "extractor_name")
+
+
+@admin.register(InvoiceConnector)
+class InvoiceConnectorAdmin(admin.ModelAdmin):
+    list_display = ("name", "kind", "site", "enabled", "last_status", "last_run_at")
+    list_filter = ("kind", "enabled", "last_status")
+    search_fields = ("name",)
+    readonly_fields = ("last_run_at", "last_status", "last_result", "last_error", "created_at", "updated_at")
+

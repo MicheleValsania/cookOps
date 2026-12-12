@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from django.conf import settings
 from apps.core.models import Site
-from apps.integration.models import DocumentExtraction, DocumentStatus, IntegrationDocument
-from apps.integration.services.claude_extractor import run_claude_extraction
+from apps.integration.models import IntegrationDocument
+from apps.integration.services.document_intake import extract_and_store, sha256_of
 from apps.integration.services.document_storage import (
     link_document_to_existing_drive_file,
     resolve_drive_folder_id_for_document_type,
@@ -59,6 +59,7 @@ def _create_drive_document(
     content_type: str,
     file_size: int | None,
     metadata: dict,
+    content_sha256: str | None = None,
 ):
     document = IntegrationDocument.objects.create(
         site=site,
@@ -69,6 +70,7 @@ def _create_drive_document(
         file_size=file_size,
         status="uploaded",
         metadata=metadata,
+        content_sha256=content_sha256,
     )
     return link_document_to_existing_drive_file(
         document=document,
@@ -131,7 +133,8 @@ def import_drive_assets_for_site(
                 filename=filename,
                 content_type=content_type,
                 file_size=len(binary),
-                metadata=metadata,
+                metadata={**metadata, "file_sha256": sha256_of(binary)},
+                content_sha256=sha256_of(binary),
             )
             created_row = {
                 "document_id": str(document.id),
@@ -140,23 +143,7 @@ def import_drive_assets_for_site(
                 "extraction_status": "skipped",
             }
             if auto_extract:
-                result = run_claude_extraction(document)
-                extraction = DocumentExtraction.objects.create(
-                    document=document,
-                    extractor_name=result.extractor_name,
-                    extractor_version=result.extractor_version,
-                    status=result.status,
-                    raw_payload=result.raw_payload,
-                    normalized_payload=result.normalized_payload,
-                    confidence=result.confidence,
-                    error_message=result.error_message,
-                )
-                document.status = (
-                    DocumentStatus.EXTRACTED
-                    if result.status == "succeeded"
-                    else DocumentStatus.FAILED
-                )
-                document.save(update_fields=["status", "updated_at"])
+                extraction = extract_and_store(document)
                 created_row["extraction_id"] = str(extraction.id)
                 created_row["extraction_status"] = extraction.status
                 if extraction.error_message:

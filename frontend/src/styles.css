@@ -2475,3 +2475,140 @@ hr {
     padding-left: 0;
   }
 }
+
+/* Invoice connectors (Acquisti) */
+.connectors-panel .library-header > button {
+  width: auto;
+  margin-top: 0;
+  white-space: nowrap;
+  flex: none;
+}
+
+.connectors-list {
+  display: grid;
+  gap: 10px;
+}
+
+.connector-card {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  background: #fcfcfb;
+}
+
+.connector-card.is-disabled {
+  opacity: 0.65;
+}
+
+.connector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.connector-meta {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.connector-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.connectors-panel .status-chip {
+  text-transform: none;
+}
+
+.connector-result {
+  margin: 8px 0 0;
+  font-size: 0.92rem;
+}
+
+.connector-error {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.connector-details {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+}
+
+.connector-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.connectors-panel .connector-actions button,
+.connectors-panel .link-btn {
+  width: auto;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+
+.connectors-panel .secondary-btn {
+  background: #ffffff;
+}
+
+.connectors-panel .link-btn {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #3f6b1f;
+  text-decoration: underline;
+}
+
+.connector-form {
+  margin-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 12px;
+}
+
+.connector-form h3 {
+  margin: 0 0 10px;
+}
+
+.connector-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+
+.connector-form-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.connector-form-grid label .muted {
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+
+.connector-form-wide {
+  grid-column: 1 / -1;
+}
+
+.connector-form-grid label.checkline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+}
+
+.connector-form-grid label.checkline input {
+  width: auto;
+  margin: 0;
+}
