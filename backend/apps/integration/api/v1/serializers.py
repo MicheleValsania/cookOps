@@ -358,7 +358,6 @@ class CleaningElementSerializer(serializers.ModelSerializer):
         return element
 
     def _sync_areas(self, element: CleaningElement, areas_data: list[dict]):
-        existing = {str(area.id): area for area in element.areas.all()}
         incoming = []
         for raw in areas_data:
             sector_id = raw.get("sector_id")
