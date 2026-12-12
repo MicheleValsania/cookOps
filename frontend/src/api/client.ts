@@ -29,6 +29,7 @@ export type AuthFailureReason =
   | "registration_disabled"
   | "rate_limited"
   | "offline"
+  | "server_error"
   | "invalid_response";
 
 export type AuthResult = { ok: true } | { ok: false; reason: AuthFailureReason };
@@ -57,7 +58,10 @@ async function authenticate(path: string, payload: Record<string, string>): Prom
       if (knownReasons.includes(code as AuthFailureReason)) {
         return { ok: false, reason: code as AuthFailureReason };
       }
-      return { ok: false, reason: response.status === 429 ? "rate_limited" : "invalid_credentials" };
+      if (response.status === 429) return { ok: false, reason: "rate_limited" };
+      // A server failure is not a wrong password: saying so would send people changing passwords for nothing.
+      if (response.status >= 500) return { ok: false, reason: "server_error" };
+      return { ok: false, reason: "invalid_credentials" };
     }
     if (typeof body.token !== "string" || !body.token) {
       return { ok: false, reason: "invalid_response" };
