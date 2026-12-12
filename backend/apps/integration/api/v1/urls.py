@@ -20,6 +20,11 @@ from apps.integration.api.v1.haccp_views import (
     HaccpScheduleDetailView,
     HaccpScheduleListCreateView,
 )
+from apps.integration.api.v1.connector_views import (
+    InvoiceConnectorDetailView,
+    InvoiceConnectorListCreateView,
+    InvoiceConnectorRunView,
+)
 from apps.integration.api.v1.fiches_link_views import FichesProductLinksView, FichesSupplierLinksView
 from apps.integration.api.v1.cleaning_views import (
     CleaningBatchCompleteView,
@@ -53,6 +58,17 @@ router = DefaultRouter()
 router.register("integration/documents", IntegrationDocumentViewSet, basename="integration-document")
 
 urlpatterns = [
+    path("integration/connectors/", InvoiceConnectorListCreateView.as_view(), name="integration-connectors"),
+    path(
+        "integration/connectors/<uuid:connector_id>/",
+        InvoiceConnectorDetailView.as_view(),
+        name="integration-connector-detail",
+    ),
+    path(
+        "integration/connectors/<uuid:connector_id>/run/",
+        InvoiceConnectorRunView.as_view(),
+        name="integration-connector-run",
+    ),
     path(
         "integration/fiches/snapshots/import/",
         FicheSnapshotImportView.as_view(),

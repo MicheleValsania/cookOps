@@ -43,7 +43,7 @@ from apps.integration.models import (
     IntegrationDocument,
     TraceabilityReconciliationDecision,
 )
-from apps.integration.services.claude_extractor import run_claude_extraction
+from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_client import DriveClient, DriveClientError
 from apps.integration.services.drive_importer import import_drive_assets_for_site
@@ -164,21 +164,14 @@ def _document_exists_for_drive_file(site: Site, drive_file_id: str) -> bool:
 
 
 def _create_drive_document(*, site: Site, document_type: str, filename: str, content_type: str, binary: bytes, metadata: dict):
-    document = IntegrationDocument.objects.create(
+    return create_document_from_bytes(
         site=site,
         document_type=document_type,
         source=DocumentSource.DRIVE,
         filename=filename,
         content_type=content_type,
-        file_size=len(binary),
-        status="uploaded",
-        metadata=metadata,
-    )
-    return persist_document_binary(
-        document=document,
-        filename=filename,
-        content_type=content_type,
         binary=binary,
+        metadata=metadata,
     )
 
 
@@ -819,6 +812,41 @@ def _clean_vat(value):
     return "".join(ch for ch in str(value).upper() if ch.isalnum())
 
 
+def _clean_siren(value) -> str:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if len(digits) == 14:  # A SIRET (establishment) starts with the SIREN of the company.
+        digits = digits[:9]
+    return digits if len(digits) == 9 else ""
+
+
+def _siren_from_vat(vat: str) -> str:
+    # French VAT number: FR + 2-character key + SIREN (9 digits).
+    cleaned = _clean_vat(vat)
+    if cleaned.startswith("FR") and len(cleaned) == 13 and cleaned[4:].isdigit():
+        return cleaned[4:]
+    return ""
+
+
+def _supplier_siren(supplier: Supplier) -> str:
+    metadata = supplier.metadata if isinstance(supplier.metadata, dict) else {}
+    return _clean_siren(metadata.get("siren")) or _siren_from_vat(supplier.vat_number or "")
+
+
+def _remember_supplier_ids(supplier: Supplier, *, vat: str, siren: str) -> None:
+    """Keep the identifiers read on an invoice, so the next invoice is matched without the name."""
+    update_fields = []
+    if vat and not supplier.vat_number:
+        supplier.vat_number = vat
+        update_fields.append("vat_number")
+    metadata = dict(supplier.metadata) if isinstance(supplier.metadata, dict) else {}
+    if siren and not _clean_siren(metadata.get("siren")):
+        metadata["siren"] = siren
+        supplier.metadata = metadata
+        update_fields.append("metadata")
+    if update_fields:
+        supplier.save(update_fields=[*update_fields, "updated_at"])
+
+
 def _normalize_supplier_code(value, rules: dict | None = None):
     if not value:
         return ""
@@ -848,13 +876,23 @@ def _resolve_supplier_id(source: dict, supplier_id, organization_id):
     supplier_name = str(_pick_first(source, "supplier_name", default=metadata.get("supplier_name")) or "").strip()
     supplier_vat_raw = _pick_first(source, "supplier_vat", default=metadata.get("supplier_vat"))
     supplier_vat = _clean_vat(supplier_vat_raw)
+    # E-invoices always carry the seller's SIREN: the most reliable key after the full VAT number.
+    supplier_siren = _clean_siren(
+        _pick_first(source, "supplier_siren", default=metadata.get("supplier_siren"))
+    ) or _siren_from_vat(supplier_vat)
 
-    if supplier_vat:
-        for candidate in Supplier.objects.filter(organization_id=organization_id).exclude(
-            vat_number__isnull=True
-        ).exclude(vat_number=""):
-            if _clean_vat(candidate.vat_number) == supplier_vat:
-                return str(candidate.id)
+    if supplier_vat or supplier_siren:
+        candidates = list(Supplier.objects.filter(organization_id=organization_id))
+        if supplier_vat:
+            for candidate in candidates:
+                if candidate.vat_number and _clean_vat(candidate.vat_number) == supplier_vat:
+                    _remember_supplier_ids(candidate, vat=supplier_vat, siren=supplier_siren)
+                    return str(candidate.id)
+        if supplier_siren:
+            for candidate in candidates:
+                if _supplier_siren(candidate) == supplier_siren:
+                    _remember_supplier_ids(candidate, vat=supplier_vat, siren=supplier_siren)
+                    return str(candidate.id)
 
     if supplier_name:
         existing = Supplier.objects.filter(
@@ -862,17 +900,18 @@ def _resolve_supplier_id(source: dict, supplier_id, organization_id):
             name__iexact=supplier_name,
         ).first() or Supplier.find_by_normalized_name(supplier_name, organization_id=organization_id)
         if existing:
-            if supplier_vat and not existing.vat_number:
-                existing.vat_number = supplier_vat
-                existing.save(update_fields=["vat_number", "updated_at"])
+            _remember_supplier_ids(existing, vat=supplier_vat, siren=supplier_siren)
             return str(existing.id)
 
         try:
+            created_metadata = {"source": "claude_auto"}
+            if supplier_siren:
+                created_metadata["siren"] = supplier_siren
             created = Supplier.objects.create(
                 organization_id=organization_id,
                 name=supplier_name[:255],
                 vat_number=(supplier_vat or None),
-                metadata={"source": "claude_auto"},
+                metadata=created_metadata,
             )
             return str(created.id)
         except IntegrityError:
@@ -1624,36 +1663,21 @@ class DocumentClaudeExtractView(APIView):
         )
 
         try:
-            result = run_claude_extraction(document)
-            extraction = DocumentExtraction.objects.create(
-                document=document,
-                extractor_name=result.extractor_name,
-                extractor_version=result.extractor_version,
-                status=result.status,
-                raw_payload=result.raw_payload,
-                normalized_payload=result.normalized_payload,
-                confidence=result.confidence,
-                error_message=result.error_message,
-            )
-            if result.status == "succeeded":
-                document.status = "extracted"
-            else:
-                document.status = "failed"
-            document.save(update_fields=["status", "updated_at"])
+            extraction = extract_and_store(document)
             payload = DocumentExtractionSerializer(extraction).data
-            if result.status == "succeeded":
+            if extraction.status == "succeeded":
                 complete_batch(batch, status.HTTP_201_CREATED, payload)
                 return Response(payload, status=status.HTTP_201_CREATED)
             fail_batch(
                 batch,
                 status.HTTP_400_BAD_REQUEST,
                 {
-                    "detail": result.error_message or "Claude extraction failed.",
+                    "detail": extraction.error_message or "Claude extraction failed.",
                     "extraction": payload,
                 },
             )
             return Response(
-                {"detail": result.error_message or "Claude extraction failed.", "extraction": payload},
+                {"detail": extraction.error_message or "Claude extraction failed.", "extraction": payload},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         except Exception as exc:

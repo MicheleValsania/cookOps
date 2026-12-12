@@ -145,6 +145,11 @@ class IntegrationDocument(models.Model):
     storage_path = models.CharField(max_length=500, blank=True, null=True)
     status = models.CharField(max_length=24, choices=DocumentStatus.choices, default=DocumentStatus.UPLOADED)
     metadata = models.JSONField(default=dict, blank=True)
+    # SHA-256 of the file: the same invoice arriving twice (e-mail and upload, or the same mail
+    # forwarded again) is recognised whatever the source. Empty for documents older than this field.
+    content_sha256 = models.CharField(max_length=64, blank=True, null=True, db_index=True)
+    # Identifier of the file at its source (e-mail message and attachment, platform invoice id).
+    external_ref = models.CharField(max_length=255, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -154,6 +159,53 @@ class IntegrationDocument(models.Model):
 
     def __str__(self) -> str:
         return f"{self.document_type}:{self.filename}"
+
+
+class ConnectorKind(models.TextChoices):
+    EMAIL_IMAP = "email_imap", "email_imap"
+
+
+class ConnectorRunStatus(models.TextChoices):
+    NEVER = "never", "never"
+    RUNNING = "running", "running"
+    OK = "ok", "ok"
+    PARTIAL = "partial", "partial"
+    ERROR = "error", "error"
+
+
+class InvoiceConnector(models.Model):
+    """An external source that brings purchase documents into CookOps (mailbox today; Sage, Pennylane later).
+
+    Only non-secret settings are stored here. The password or token stays in a Railway variable whose name
+    is in `secret_env` and must start with COOKOPS_CONNECTOR_SECRET_, so a connector can never be made to
+    read another secret of the server.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="invoice_connectors")
+    kind = models.CharField(max_length=32, choices=ConnectorKind.choices)
+    name = models.CharField(max_length=120)
+    enabled = models.BooleanField(default=True)
+    document_type = models.CharField(max_length=32, choices=DocumentType.choices, default=DocumentType.INVOICE)
+    config = models.JSONField(default=dict, blank=True)
+    secret_env = models.CharField(max_length=120, blank=True, default="")
+    cursor = models.JSONField(default=dict, blank=True)
+    last_run_at = models.DateTimeField(blank=True, null=True)
+    last_status = models.CharField(max_length=16, choices=ConnectorRunStatus.choices, default=ConnectorRunStatus.NEVER)
+    last_result = models.JSONField(default=dict, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "integration_invoice_connector"
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["site", "name"], name="uq_integration_invoice_connector_site_name"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.name}"
 
 
 class ExtractionStatus(models.TextChoices):

@@ -11,6 +11,7 @@ from apps.integration.models import (
     DocumentExtraction,
     ExtractionStatus,
     IntegrationDocument,
+    InvoiceConnector,
     TraceabilityReconciliationDecision,
 )
 
@@ -70,6 +71,7 @@ class IntegrationDocumentSerializer(serializers.ModelSerializer):
             metadata = metadata.copy()
             metadata["file_sha256"] = digest.hexdigest()
             validated_data["metadata"] = metadata
+            validated_data["content_sha256"] = metadata["file_sha256"]
             file_obj.seek(0)
         document = super().create(validated_data)
         if document.file:
@@ -438,3 +440,90 @@ class TraceabilityReconciliationDecisionSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+
+class InvoiceConnectorSerializer(serializers.ModelSerializer):
+    """Settings and last run of a connector. The secret itself is never read nor returned."""
+
+    secret_configured = serializers.SerializerMethodField()
+    site_name = serializers.CharField(source="site.name", read_only=True)
+
+    class Meta:
+        model = InvoiceConnector
+        fields = (
+            "id",
+            "site",
+            "site_name",
+            "kind",
+            "name",
+            "enabled",
+            "document_type",
+            "config",
+            "secret_env",
+            "secret_configured",
+            "last_run_at",
+            "last_status",
+            "last_result",
+            "last_error",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "site_name",
+            "secret_configured",
+            "last_run_at",
+            "last_status",
+            "last_result",
+            "last_error",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_secret_configured(self, obj) -> bool:
+        from apps.integration.connectors.base import ConnectorError, secret_from_env
+
+        try:
+            secret_from_env(obj.secret_env)
+        except ConnectorError:
+            return False
+        return True
+
+    def validate(self, attrs):
+        from apps.integration.connectors.base import SECRET_ENV_PREFIX
+        from apps.integration.services.invoice_connectors import connector_class
+
+        request = self.context.get("request")
+        site = attrs.get("site") or getattr(self.instance, "site", None)
+        if request and site and site.organization_id != request.user.organization_id:
+            raise serializers.ValidationError({"site": "site not found."})
+        kind = attrs.get("kind") or getattr(self.instance, "kind", "")
+        if self.instance is not None and "kind" in attrs and attrs["kind"] != self.instance.kind:
+            raise serializers.ValidationError({"kind": "Il tipo di un connettore non si cambia: creane uno nuovo."})
+        try:
+            cls = connector_class(kind)
+        except ValueError as exc:
+            raise serializers.ValidationError({"kind": str(exc)}) from exc
+        config = attrs.get("config", getattr(self.instance, "config", {}))
+        try:
+            attrs["config"] = cls.clean_config(config)
+        except ValueError as exc:
+            raise serializers.ValidationError({"config": str(exc)}) from exc
+        secret_env = str(attrs.get("secret_env", getattr(self.instance, "secret_env", "")) or "").strip()
+        if not secret_env.startswith(SECRET_ENV_PREFIX) or not secret_env.replace("_", "").isalnum() or not secret_env.isupper():
+            raise serializers.ValidationError(
+                {"secret_env": f"Nome della variabile Railway che contiene la password: deve iniziare con {SECRET_ENV_PREFIX}."}
+            )
+        attrs["secret_env"] = secret_env
+        return attrs
+
+    def update(self, instance, validated_data):
+        # Another mailbox or folder: the saved position no longer means anything.
+        old = instance.config if isinstance(instance.config, dict) else {}
+        new = validated_data.get("config", old)
+        if any(str(old.get(key)) != str(new.get(key)) for key in ("host", "username", "folder")) or (
+            "site" in validated_data and validated_data["site"] != instance.site
+        ):
+            instance.cursor = {}
+        return super().update(instance, validated_data)
+
