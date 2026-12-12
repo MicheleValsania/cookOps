@@ -82,7 +82,15 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   (`apps/core/services/service_order_list.py`). La dernière réponse de chaque plan est gardée en cache
   (45 jours) et resservie, datée, si Fiches ne répond pas ; sans réponse gardée, l'API répond 503.
   Les snapshots ne servent plus qu'à relier une voix de menu à sa fiche (id, sinon titre) et à sa catégorie.
-  Étape suivante, côté CookOps : passer du besoin à la commande (stock disponible, arrondi aux colis `pack_qty`).
+- **Du besoin à la commande** (`POST /api/v1/servizio/order-proposal`, `apps/core/services/order_proposal.py`) :
+  pour chaque produit Fiches de la liste, CookOps retrouve ses produits fournisseurs liés
+  (`metadata.fiches_product_id`, celui du fournisseur Fiches en premier), le stock du site choisi
+  (entrées − sorties, même règle que la page Stock, converti dans l'unité du besoin par `apps/core/units.py` ;
+  une unité non convertible est signalée, jamais additionnée) et le colis (`pack_qty` + `pack_uom`).
+  La page Comande montre besoin, stock et colis côte à côte ; la quantité à commander est saisie par le chef,
+  proposée = besoin arrondi aux colis, **stock non déduit** (les consommations du service ne sont pas
+  enregistrées entre deux inventaires). `packs_net_of_stock` est déjà calculé pour une future option
+  d'organisation (restaurants qui enregistrent chaque entrée et sortie) ; il n'est pas utilisé aujourd'hui.
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.

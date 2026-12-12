@@ -2475,3 +2475,60 @@ hr {
     padding-left: 0;
   }
 }
+
+/* Comande: supplier order with stock and quantity to order (SupplierOrderBoard). */
+.order-stock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 16px;
+  margin: 8px 0 12px;
+}
+
+.order-stock-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.order-stock-bar p {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.supplier-order-grid--wide {
+  grid-template-columns: 1fr;
+}
+
+.order-table {
+  margin-top: 6px;
+}
+
+.order-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.order-qty input {
+  width: 5.5em;
+  padding: 6px 8px;
+  text-align: right;
+}
+
+.order-row--to-check td {
+  background: #fff8e1;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
