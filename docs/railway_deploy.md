@@ -49,10 +49,18 @@ Needs the same variables as the web service, including `TRACCIA_API_BASE_URL` an
 Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
 
 - **Dedicated address (recommended)**: each customer gets `<random>@COOKOPS_INBOUND_EMAIL_DOMAIN` and forwards
-  invoices there. Messages are received by Cloudflare Email Routing and posted, signed, to
-  `/api/v1/integration/inbound-email/` by the Worker in `infra/cloudflare-email-worker` (setup in its README).
-  Web service variables: `COOKOPS_INBOUND_EMAIL_DOMAIN`, `COOKOPS_INBOUND_EMAIL_SECRETS`. The cron below reads
-  with the AI the plain PDFs that arrived there.
+  invoices there. Two ways to receive these messages (one is enough):
+  - **Resend inbound (used for facture.chefside.fr)**. In Resend: add the subdomain, enable receiving, add its MX
+    record in Cloudflare DNS (name `facture` only: the MX/SPF of `chefside.fr` for Google Workspace and the
+    records of `mail.chefside.fr` stay untouched). Create a webhook on `email.received` pointing to
+    `https://<backend>/api/v1/integration/inbound-email/resend/` and an API key allowed to read received
+    e-mails. Web service variables: `COOKOPS_INBOUND_EMAIL_DOMAIN=facture.chefside.fr`,
+    `COOKOPS_RESEND_WEBHOOK_SECRETS` (the webhook's `whsec_…`), `COOKOPS_RESEND_API_KEY`.
+    Notes: received e-mails count in the same Resend quota as sent ones (shared with mail.chefside.fr); Resend
+    stores data in the United States for 30 days (to record in the GDPR register for customers).
+  - **Cloudflare Email Worker** (`infra/cloudflare-email-worker`, setup in its README): needs a domain with a
+    catch-all rule (apex only on Cloudflare). Variables: `COOKOPS_INBOUND_EMAIL_DOMAIN`, `COOKOPS_INBOUND_EMAIL_SECRETS`.
+  The cron below reads with the AI the plain PDFs that arrived there.
 - **IMAP mailbox (fallback)**: CookOps reads a mailbox with an app password (variables below).
 
 Cron service:
