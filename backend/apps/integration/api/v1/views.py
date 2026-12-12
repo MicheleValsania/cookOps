@@ -46,7 +46,7 @@ from apps.integration.models import (
 )
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
-from apps.integration.services.drive_client import DriveClient, DriveClientError
+from apps.integration.services.drive_client import DriveClientError
 from apps.integration.services.drive_importer import import_drive_assets_for_site
 from apps.integration.services.fiches_price_sync import push_invoice_prices_to_fiches
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError

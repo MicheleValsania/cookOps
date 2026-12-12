@@ -65,6 +65,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Lint (errors only, see backend/ruff.toml)
+        run: |
+          pip install ruff==0.16.9
+          ruff check .
+
       - name: Django checks
         run: python manage.py check
 

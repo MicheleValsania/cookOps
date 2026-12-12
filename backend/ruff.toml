@@ -1,0 +1,7 @@
+# Lint run in CI: only real errors (pyflakes: unused or undefined names, imports; syntax errors).
+# Style rules are deliberately not enabled: the code base is not formatted with one style yet.
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[lint]
+select = ["F", "E9"]

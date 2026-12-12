@@ -319,7 +319,6 @@ class HaccpTracciaReconciliationOverviewView(APIView):
                         matched_pairs.append(match)
 
             goods_qty = sum((line.qty_value for line in candidate_goods), Decimal("0"))
-            invoice_qty = sum((line.qty_value for line in candidate_invoices), Decimal("0"))
 
             if candidate_goods and not matched_pairs:
                 alerts.append("Bolla trovata ma non ancora riconciliata con una fattura.")
