@@ -30,7 +30,43 @@ type Proposal = {
   lines: ProposalLine[];
 };
 
+type SavedLine = {
+  product_id: string | null;
+  product_name: string;
+  supplier_code: string | null;
+  qty_packs: string | null;
+  pack_qty: string | null;
+  pack_unit: string | null;
+  qty_value: string | null;
+  unit: string;
+  need_qty: string | null;
+};
+
+type SavedOrder = {
+  id: string;
+  supplier_name: string;
+  delivery_date: string;
+  status: "draft" | "sent";
+  sent_at: string | null;
+  updated_at: string;
+  lines: SavedLine[];
+};
+
 const STOCK_SITE_STORAGE_KEY = "cookops_order_stock_site_v1";
+const RECENT_ORDERS = 20;
+
+function tomorrowIso(): string {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function parseQty(value: string): number | null {
+  const cleaned = value.replace(/\s/g, "").replace(",", ".");
+  if (!cleaned) return 0;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
 
 function readStoredSite(): string {
   try {
@@ -48,6 +84,10 @@ function needKey(productId: string, unit: string): string {
   return `${productId}|${unit.toLowerCase()}`;
 }
 
+function savedLineKey(supplier: string, productId: string | null, name: string, unit: string): string {
+  return `${supplier}|${productId || name}|${unit}`;
+}
+
 export function SupplierOrderBoard({
   t,
   lang,
@@ -55,28 +95,50 @@ export function SupplierOrderBoard({
   groups,
   sites,
   defaultSiteId,
+  planFrom,
+  planTo,
   productCode,
   onPrint,
   onError,
-  onCopied,
+  onDone,
 }: {
   t: Translate;
   lang: Lang;
   allGroups: Group[]; // every supplier of the generated list: one stock request, not one per search keystroke
   groups: Group[]; // the suppliers shown (search filter)
   sites: SiteOption[];
-  defaultSiteId: string;
+  defaultSiteId: string; // the site of the menu: orders belong to it
+  planFrom: string;
+  planTo: string;
   productCode: (row: Row) => string;
   onPrint: (title: string, headers: string[], rows: string[][]) => void;
   onError: (message: string) => void;
-  onCopied: () => void;
+  onDone: (message: string) => void;
 }) {
   const [stockSiteId, setStockSiteId] = useState(() => readStoredSite() || defaultSiteId);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [loading, setLoading] = useState(false);
   const [toOrder, setToOrder] = useState<Record<string, string>>({});
+  const [deliveryDate, setDeliveryDate] = useState(tomorrowIso);
+  const [dayOrders, setDayOrders] = useState<SavedOrder[]>([]);
+  const [recentOrders, setRecentOrders] = useState<SavedOrder[]>([]);
+  const [ordersTick, setOrdersTick] = useState(0);
+  const [dirty, setDirty] = useState<Set<string>>(new Set());
+  const [busySupplier, setBusySupplier] = useState("");
 
   const number = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 3 }), [lang]);
+  // Values put in the inputs: no thousands separator, so that they can be read back.
+  const plain = useMemo(() => new Intl.NumberFormat(lang, { maximumFractionDigits: 3, useGrouping: false }), [lang]);
+  const fmtInput = (value: string | number | null | undefined) => {
+    const parsed = Number.parseFloat(String(value ?? ""));
+    return Number.isFinite(parsed) ? plain.format(parsed) : "";
+  };
+  const dateText = (iso: string | null, withTime = false) =>
+    iso
+      ? new Intl.DateTimeFormat(lang, withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "medium" }).format(
+          new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)
+        )
+      : "";
   const fmt = (value: string | number | null | undefined) => {
     const parsed = Number.parseFloat(String(value ?? ""));
     return Number.isFinite(parsed) ? number.format(parsed) : "-";
@@ -106,10 +168,73 @@ export function SupplierOrderBoard({
     }
   }, [sites, stockSiteId, defaultSiteId]);
 
-  // A new list (or another stock site) means new proposals: quantities typed for the previous one are dropped.
+  // A new list, another stock site or another delivery day: quantities typed and not saved are dropped.
   useEffect(() => {
     setToOrder({});
-  }, [needsSignature, stockSiteId]);
+    setDirty(new Set());
+  }, [needsSignature, stockSiteId, deliveryDate]);
+
+  // Orders saved for this site: those of the delivery day (drafts reopen in the cards) and the last ones.
+  useEffect(() => {
+    if (!defaultSiteId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const site = encodeURIComponent(defaultSiteId);
+        const [day, recent] = await Promise.all([
+          deliveryDate ? apiFetch(`/purchase-orders/?site=${site}&delivery_date=${encodeURIComponent(deliveryDate)}`) : null,
+          apiFetch(`/purchase-orders/?site=${site}&limit=${RECENT_ORDERS}`),
+        ]);
+        for (const response of [day, recent]) {
+          if (response && !response.ok) {
+            const detail = await readApiError(response);
+            if (!cancelled) onError(t("orders.ordersUnavailable", { detail }));
+            return;
+          }
+        }
+        const dayBody = day ? await day.json() : { results: [] };
+        const recentBody = await recent.json();
+        if (!cancelled) {
+          setDayOrders(Array.isArray(dayBody.results) ? dayBody.results : []);
+          setRecentOrders(Array.isArray(recentBody.results) ? recentBody.results : []);
+        }
+      } catch (err) {
+        if (!cancelled) onError(t("orders.ordersUnavailable", { detail: err instanceof Error ? err.message : String(err) }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // onError and t change identity on every render of App.
+  }, [defaultSiteId, deliveryDate, ordersTick]);
+
+  const draftBySupplier = useMemo(() => {
+    const map = new Map<string, SavedOrder>();
+    dayOrders.filter((order) => order.status === "draft").forEach((order) => map.set(order.supplier_name, order));
+    return map;
+  }, [dayOrders]);
+
+  const sentBySupplier = useMemo(() => {
+    const map = new Map<string, SavedOrder[]>();
+    dayOrders
+      .filter((order) => order.status === "sent")
+      .forEach((order) => map.set(order.supplier_name, [...(map.get(order.supplier_name) ?? []), order]));
+    return map;
+  }, [dayOrders]);
+
+  const savedLines = useMemo(() => {
+    const map = new Map<string, SavedLine>();
+    draftBySupplier.forEach((order, supplier) =>
+      order.lines.forEach((line) => map.set(savedLineKey(supplier, line.product_id, line.product_name, line.unit), line))
+    );
+    return map;
+  }, [draftBySupplier]);
+
+  function savedLineFor(row: Row): SavedLine | undefined {
+    return savedLines.get(
+      savedLineKey(String(row.supplier ?? ""), String(row.product_id ?? "") || null, String(row.ingredient ?? ""), String(row.unit ?? ""))
+    );
+  }
 
   useEffect(() => {
     if (!stockSiteId || needs.length === 0) {
@@ -162,18 +287,28 @@ export function SupplierOrderBoard({
   }
 
   function orderUnit(row: Row, line: ProposalLine | undefined): string {
-    return line?.packs_for_need != null ? t("orders.packsUnit") : String(row.unit ?? "");
+    return orderedInPacks(row, line) ? t("orders.packsUnit") : String(row.unit ?? "");
   }
 
   function suggestion(row: Row, line: ProposalLine | undefined): string {
     if (row.to_check) return "";
     if (line?.packs_for_need != null) return String(line.packs_for_need);
-    return fmt(String(row.qty_total ?? ""));
+    return fmtInput(String(row.qty_total ?? ""));
   }
 
+  // Typed (not saved yet) > saved in the draft > proposal.
   function orderValue(row: Row): string {
     const key = rowKey(row);
-    return key in toOrder ? toOrder[key] : suggestion(row, lineFor(row));
+    if (key in toOrder) return toOrder[key];
+    const saved = savedLineFor(row);
+    if (saved) return fmtInput(saved.qty_packs ?? saved.qty_value);
+    return suggestion(row, lineFor(row));
+  }
+
+  function orderedInPacks(row: Row, line: ProposalLine | undefined): boolean {
+    const saved = savedLineFor(row);
+    if (saved && !(rowKey(row) in toOrder)) return saved.qty_packs != null;
+    return line?.packs_for_need != null;
   }
 
   function stockText(row: Row, line: ProposalLine | undefined): { text: string; title: string } {
@@ -211,21 +346,156 @@ export function SupplierOrderBoard({
       return [c.ingredient, c.code, c.need, c.stock.text || "-", c.pack, c.order || "_____"];
     });
     const toCheck = group.rows.every((row) => Boolean(row.to_check));
-    onPrint(toCheck ? t("orders.toCheckGroup") : `${t("orders.supplierOrderCard")}: ${group.supplier}`, headers, rows);
+    onPrint(
+      toCheck
+        ? t("orders.toCheckGroup")
+        : `${t("orders.supplierOrderCard")}: ${group.supplier} — ${t("orders.deliveryLabel", { date: dateText(deliveryDate) })}`,
+      headers,
+      rows
+    );
   }
 
-  async function copy(group: Group) {
-    const lines = group.rows
-      .map((row) => cells(row))
-      .filter((c) => c.order && !/^0([.,]0*)?\s/.test(c.order))
-      .map((c) => `- ${c.ingredient}${c.code !== "NC" ? ` (${c.code})` : ""} : ${c.order}`);
-    const text = [`${t("orders.supplierOrderCard")} — ${group.supplier}`, ...lines].join("\n");
+  function savedOrderText(line: SavedLine): string {
+    if (line.qty_packs != null) {
+      return `${fmt(line.qty_packs)} ${t("orders.packsUnit")} (${fmt(line.pack_qty)} ${line.pack_unit ?? ""})`.trim();
+    }
+    return `${fmt(line.qty_value)} ${line.unit}`.trim();
+  }
+
+  function orderedLines(order: SavedOrder): SavedLine[] {
+    return order.lines.filter((line) => Number.parseFloat(line.qty_packs ?? line.qty_value ?? "0") > 0);
+  }
+
+  function printSaved(order: SavedOrder) {
+    const headers = [t("table.ingredient"), t("table.supplierCode"), t("table.need"), t("table.toOrder")];
+    const rows = orderedLines(order).map((line) => [
+      line.product_name,
+      line.supplier_code || "NC",
+      line.need_qty != null ? `${fmt(line.need_qty)} ${line.unit}` : "-",
+      savedOrderText(line),
+    ]);
+    onPrint(`${t("orders.supplierOrderCard")}: ${order.supplier_name} — ${t("orders.deliveryLabel", { date: dateText(order.delivery_date) })}`, headers, rows);
+  }
+
+  async function copyText(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      onCopied();
+      onDone(t("orders.orderCopied"));
     } catch {
       onError(t("orders.copyFailed"));
     }
+  }
+
+  function copySaved(order: SavedOrder) {
+    const lines = orderedLines(order).map(
+      (line) => `- ${line.product_name}${line.supplier_code ? ` (${line.supplier_code})` : ""} : ${savedOrderText(line)}`
+    );
+    void copyText(
+      [`${t("orders.supplierOrderCard")} — ${order.supplier_name} — ${t("orders.deliveryLabel", { date: dateText(order.delivery_date) })}`, ...lines].join("\n")
+    );
+  }
+
+  function forgetTyped(group: Group) {
+    setToOrder((current) => {
+      const next = { ...current };
+      group.rows.forEach((row) => delete next[rowKey(row)]);
+      return next;
+    });
+    setDirty((current) => {
+      const next = new Set(current);
+      next.delete(group.supplier);
+      return next;
+    });
+  }
+
+  async function saveDraft(group: Group) {
+    const lines = [];
+    for (const row of group.rows) {
+      if (row.to_check) continue;
+      const line = lineFor(row);
+      const qty = parseQty(orderValue(row));
+      if (qty == null) {
+        onError(t("orders.invalidQty", { product: String(row.ingredient ?? "") }));
+        return;
+      }
+      const code = productCode(row);
+      lines.push({
+        product_id: String(row.product_id ?? ""),
+        product_name: String(row.ingredient ?? ""),
+        supplier_code: code && code !== "NC" ? code : "",
+        unit: String(row.unit ?? ""),
+        need_qty: String(row.qty_total ?? ""),
+        order_qty: String(qty),
+        order_in: orderedInPacks(row, line) ? "packs" : "unit",
+      });
+    }
+    setBusySupplier(group.supplier);
+    try {
+      const response = await apiFetch("/purchase-orders/drafts/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          site: defaultSiteId,
+          stock_site: stockSiteId,
+          supplier_name: group.supplier,
+          fiches_supplier_id: String(group.rows.find((row) => row.supplier_id)?.supplier_id ?? ""),
+          delivery_date: deliveryDate,
+          plan_date_from: planFrom,
+          plan_date_to: planTo,
+          lines,
+        }),
+      });
+      if (!response.ok) {
+        onError(t("orders.saveFailed", { detail: await readApiError(response) }));
+        return;
+      }
+      forgetTyped(group);
+      setOrdersTick((tick) => tick + 1);
+      onDone(t("orders.draftSaved", { supplier: group.supplier }));
+    } catch (err) {
+      onError(t("orders.saveFailed", { detail: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setBusySupplier("");
+    }
+  }
+
+  async function orderAction(group: Group, order: SavedOrder, action: "send" | "delete") {
+    setBusySupplier(group.supplier);
+    try {
+      const response =
+        action === "send"
+          ? await apiFetch(`/purchase-orders/${order.id}/mark-sent/`, { method: "POST" })
+          : await apiFetch(`/purchase-orders/${order.id}/`, { method: "DELETE" });
+      if (!response.ok) {
+        onError(t("orders.saveFailed", { detail: await readApiError(response) }));
+        return;
+      }
+      forgetTyped(group);
+      setOrdersTick((tick) => tick + 1);
+      onDone(t(action === "send" ? "orders.orderMarkedSent" : "orders.draftDeleted", { supplier: group.supplier }));
+    } catch (err) {
+      onError(t("orders.saveFailed", { detail: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setBusySupplier("");
+    }
+  }
+
+  function needChanged(group: Group, draft: SavedOrder): boolean {
+    return group.rows.some((row) => {
+      const saved = savedLineFor(row);
+      if (!saved) return !row.to_check && draft.lines.length > 0;
+      return Math.abs(Number.parseFloat(saved.need_qty ?? "0") - Number.parseFloat(String(row.qty_total ?? "0"))) > 0.0005;
+    });
+  }
+
+  function copy(group: Group) {
+    const lines = group.rows
+      .filter((row) => !row.to_check && (parseQty(orderValue(row)) ?? 0) > 0)
+      .map((row) => cells(row))
+      .map((c) => `- ${c.ingredient}${c.code !== "NC" ? ` (${c.code})` : ""} : ${c.order}`);
+    void copyText(
+      [`${t("orders.supplierOrderCard")} — ${group.supplier} — ${t("orders.deliveryLabel", { date: dateText(deliveryDate) })}`, ...lines].join("\n")
+    );
   }
 
   const inventoryDate = proposal?.last_complete_inventory_at
@@ -235,6 +505,10 @@ export function SupplierOrderBoard({
   return (
     <>
       <div className="order-stock-bar no-print">
+        <label>
+          {t("orders.deliveryDate")}
+          <input type="date" value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} />
+        </label>
         <label>
           {t("orders.stockSite")}
           <select value={stockSiteId} onChange={(event) => {
@@ -259,15 +533,54 @@ export function SupplierOrderBoard({
       <div className="supplier-order-grid supplier-order-grid--wide">
         {groups.map((group) => {
           const toCheck = group.rows.length > 0 && group.rows.every((row) => Boolean(row.to_check));
+          const draft = draftBySupplier.get(group.supplier);
+          const sent = sentBySupplier.get(group.supplier) ?? [];
+          const isDirty = dirty.has(group.supplier);
+          const busy = busySupplier === group.supplier;
           return (
           <article key={group.supplier} className="panel supplier-order-card">
             <div className="supplier-order-card__head">
               <div>
                 <h4>{toCheck ? t("orders.toCheckGroup") : group.supplier}</h4>
                 {toCheck ? <p className="muted">{t("orders.toCheckHint")}</p> : null}
+                {!toCheck ? (
+                  <p className="order-status muted">
+                    {sent.map((order) => (
+                      <span key={order.id} className="order-badge order-badge--sent">
+                        {t("orders.sentAt", { date: dateText(order.sent_at, true) })}
+                      </span>
+                    ))}
+                    {draft ? (
+                      <span className="order-badge">{t("orders.draftSavedAt", { date: dateText(draft.updated_at, true) })}</span>
+                    ) : null}
+                    {isDirty ? <span className="order-badge order-badge--warn">{t("orders.unsaved")}</span> : null}
+                    {draft && !isDirty && needChanged(group, draft) ? <span>{t("orders.needChanged")}</span> : null}
+                    {sent.length > 0 && !draft ? <span>{t("orders.supplementaryHint")}</span> : null}
+                  </p>
+                ) : null}
               </div>
               <div className="supplier-order-card__actions no-print">
-                {toCheck ? null : <button type="button" onClick={() => void copy(group)}>{t("orders.copyOrder")}</button>}
+                {toCheck ? null : (
+                  <>
+                    <button type="button" disabled={busy} onClick={() => void saveDraft(group)}>{t("orders.saveDraft")}</button>
+                    {draft ? (
+                      <button
+                        type="button"
+                        disabled={busy || isDirty}
+                        title={isDirty ? t("orders.saveBeforeSending") : undefined}
+                        onClick={() => void orderAction(group, draft, "send")}
+                      >
+                        {t("orders.markSent")}
+                      </button>
+                    ) : null}
+                    {draft ? (
+                      <button type="button" disabled={busy} onClick={() => void orderAction(group, draft, "delete")}>
+                        {t("orders.deleteDraft")}
+                      </button>
+                    ) : null}
+                    <button type="button" onClick={() => copy(group)}>{t("orders.copyOrder")}</button>
+                  </>
+                )}
                 <button type="button" onClick={() => print(group)}>{t("action.print")}</button>
               </div>
             </div>
@@ -304,7 +617,11 @@ export function SupplierOrderBoard({
                                 inputMode="decimal"
                                 aria-label={`${t("table.toOrder")} ${c.ingredient}`}
                                 value={orderValue(row)}
-                                onChange={(event) => setToOrder((current) => ({ ...current, [key]: event.target.value }))}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setToOrder((current) => ({ ...current, [key]: value }));
+                                  setDirty((current) => new Set(current).add(group.supplier));
+                                }}
                               />
                               <span className="muted">{orderUnit(row, line)}</span>
                             </span>
@@ -320,6 +637,47 @@ export function SupplierOrderBoard({
           );
         })}
       </div>
+      <section className="panel order-history no-print">
+        <h4>{t("orders.savedOrders")}</h4>
+        {recentOrders.length === 0 ? (
+          <p className="muted">{t("orders.noSavedOrders")}</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="order-table">
+              <thead>
+                <tr>
+                  <th>{t("orders.deliveryDate")}</th>
+                  <th>{t("table.supplier")}</th>
+                  <th>{t("orders.status")}</th>
+                  <th className="num">{t("orders.linesCount")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {recentOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td>{dateText(order.delivery_date)}</td>
+                    <td>{order.supplier_name}</td>
+                    <td>
+                      {order.status === "sent"
+                        ? t("orders.sentAt", { date: dateText(order.sent_at, true) })
+                        : t("orders.draftSavedAt", { date: dateText(order.updated_at, true) })}
+                    </td>
+                    <td className="num">{orderedLines(order).length}</td>
+                    <td>
+                      <span className="order-history__actions">
+                        <button type="button" onClick={() => setDeliveryDate(order.delivery_date)}>{t("orders.openDay")}</button>
+                        <button type="button" onClick={() => copySaved(order)}>{t("orders.copyOrder")}</button>
+                        <button type="button" onClick={() => printSaved(order)}>{t("action.print")}</button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }

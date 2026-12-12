@@ -2532,3 +2532,60 @@ hr {
 .table-scroll {
   overflow-x: auto;
 }
+
+.order-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+}
+
+.order-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: #1e2f4c;
+  font-weight: 600;
+}
+
+.order-badge--sent {
+  background: #dbeafe;
+}
+
+.order-badge--warn {
+  background: #fff1c2;
+}
+
+.supplier-order-card__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.supplier-order-card__actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.order-history {
+  margin-top: 12px;
+  padding: 12px;
+}
+
+.order-history h4 {
+  margin: 0;
+}
+
+.order-history__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.order-history__actions button {
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}

@@ -6478,10 +6478,12 @@ function App() {
                       groups={filteredSupplierGroups}
                       sites={sites}
                       defaultSiteId={siteId}
+                      planFrom={comandaDateFrom}
+                      planTo={comandaDateTo}
                       productCode={getProductCode}
                       onPrint={printChecklistTable}
                       onError={notifyWarn}
-                      onCopied={() => notifyOk(t("orders.orderCopied"))}
+                      onDone={notifyOk}
                     />
                   ) : (
                     <div className="supplier-order-grid">

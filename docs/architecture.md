@@ -91,6 +91,14 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   proposée = besoin arrondi aux colis, **stock non déduit** (les consommations du service ne sont pas
   enregistrées entre deux inventaires). `packs_net_of_stock` est déjà calculé pour une future option
   d'organisation (restaurants qui enregistrent chaque entrée et sortie) ; il n'est pas utilisé aujourd'hui.
+- **Commandes enregistrées** (`apps/purchasing`, `PurchaseOrder` / `PurchaseOrderLine`,
+  `services/purchase_orders.py`) : une commande = un fournisseur × une date de livraison. Brouillon
+  (`POST /api/v1/purchase-orders/drafts/`, un seul par site, fournisseur et jour : réenregistrer remplace ses
+  lignes) puis « envoyée » (`/purchase-orders/<id>/mark-sent/`, figée ; un nouvel enregistrement crée une
+  commande complémentaire). Seul un brouillon se supprime. Chaque ligne garde la quantité choisie (colis ou
+  unité du besoin, et l'équivalent en kg/l), le besoin, le stock et le colis au moment de l'enregistrement ;
+  produit fournisseur, colis et stock sont recalculés par le serveur, jamais repris du client. L'envoi au
+  fournisseur reste manuel (copier, imprimer). Prochaine étape possible : comparer commande et bon de livraison.
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.
