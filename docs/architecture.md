@@ -82,7 +82,36 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
   (`apps/core/services/service_order_list.py`). La dernière réponse de chaque plan est gardée en cache
   (45 jours) et resservie, datée, si Fiches ne répond pas ; sans réponse gardée, l'API répond 503.
   Les snapshots ne servent plus qu'à relier une voix de menu à sa fiche (id, sinon titre) et à sa catégorie.
-  Étape suivante, côté CookOps : passer du besoin à la commande (stock disponible, arrondi aux colis `pack_qty`).
+- **Du besoin à la commande** (`POST /api/v1/servizio/order-proposal`, `apps/core/services/order_proposal.py`) :
+  pour chaque produit Fiches de la liste, CookOps retrouve ses produits fournisseurs liés
+  (`metadata.fiches_product_id`, celui du fournisseur Fiches en premier), le stock du site choisi
+  (entrées − sorties, même règle que la page Stock, converti dans l'unité du besoin par `apps/core/units.py` ;
+  une unité non convertible est signalée, jamais additionnée) et le colis (`pack_qty` + `pack_uom`).
+  La page Comande montre besoin, stock et colis côte à côte ; la quantité à commander est saisie par le chef,
+  proposée = besoin arrondi aux colis, **stock non déduit** (les consommations du service ne sont pas
+  enregistrées entre deux inventaires). `packs_net_of_stock` est déjà calculé pour une future option
+  d'organisation (restaurants qui enregistrent chaque entrée et sortie) ; il n'est pas utilisé aujourd'hui.
+- **Commandes enregistrées** (`apps/purchasing`, `PurchaseOrder` / `PurchaseOrderLine`,
+  `services/purchase_orders.py`) : une commande = un fournisseur × une date de livraison. Brouillon
+  (`POST /api/v1/purchase-orders/drafts/`, un seul par site, fournisseur et jour : réenregistrer remplace ses
+  lignes) puis « envoyée » (`/purchase-orders/<id>/mark-sent/`, figée ; un nouvel enregistrement crée une
+  commande complémentaire). Seul un brouillon se supprime. Chaque ligne garde la quantité choisie (colis ou
+  unité du besoin, et l'équivalent en kg/l), le besoin, le stock et le colis au moment de l'enregistrement ;
+  produit fournisseur, colis et stock sont recalculés par le serveur, jamais repris du client. L'envoi au
+  fournisseur reste manuel (copier, imprimer).
+- **Commandé vs livré** (`GET /api/v1/purchase-orders/<id>/receipt-check/`, `services/order_receipt_check.py`) :
+  lecture seule, rien n'est écrit. Bons de livraison du même fournisseur (lien CookOps de la commande), tous
+  sites de l'organisation, de la veille à J+3 ; sélection possible (`?receipts=`). Lignes rapprochées comme
+  facture ↔ BL (produit fournisseur, puis code, puis nom), quantités comparées dans l'unité de la commande
+  (colis si le BL compte des pièces, sinon conversion kg/l puis colis). Tolérance 5 %. États : conforme, livré en
+  partie, en trop, non livré, unités différentes ; lignes du BL absentes de la commande listées à part.
+  Le chef enregistre seulement sa conclusion sur une commande envoyée (`POST /purchase-orders/<id>/receipt-outcome/`,
+  `ok` / `issue` + note) et peut copier un texte de réclamation ; la comparaison elle-même n'est jamais stockée.
+- **Lignes ajoutées à la main** (`source = manual`) : produit du catalogue CookOps (vérifié dans l'organisation) ou
+  texte libre, dans une unité (kg, pc, colis…), jamais en colis calculés ni avec besoin/stock.
+- **Réglage d'organisation** `orders_subtract_stock` (`Organization.settings`, `apps/core/org_settings.py`,
+  `GET|PATCH /api/v1/organization/settings`, clés connues seulement) : si actif, la proposition = besoin − stock
+  arrondi aux colis (`packs_net_of_stock`). Désactivé par défaut.
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.

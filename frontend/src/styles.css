@@ -2658,4 +2658,270 @@ hr {
   flex-basis: 100%;
   margin: 2px 0 0;
   font-size: 0.86rem;
+
+/* Comande: supplier order with stock and quantity to order (SupplierOrderBoard). */
+.order-stock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 16px;
+  margin: 8px 0 12px;
+}
+
+.order-stock-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.order-stock-bar p {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.supplier-order-grid--wide {
+  grid-template-columns: 1fr;
+}
+
+.order-table {
+  margin-top: 6px;
+}
+
+.order-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.order-qty input {
+  width: 5.5em;
+  padding: 6px 8px;
+  text-align: right;
+}
+
+.order-row--to-check td {
+  background: #fff8e1;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.order-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+}
+
+.order-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: #1e2f4c;
+  font-weight: 600;
+}
+
+.order-badge--sent {
+  background: #dbeafe;
+}
+
+.order-badge--warn {
+  background: #fff1c2;
+}
+
+.supplier-order-card__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.supplier-order-card__actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.order-history {
+  margin-top: 12px;
+  padding: 12px;
+}
+
+.order-history h4 {
+  margin: 0;
+}
+
+.order-history__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.order-history__actions button {
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}
+
+/* Comande: ordered vs delivered (OrderReceiptCheck). */
+.order-check {
+  margin-top: 12px;
+  padding: 12px;
+}
+
+.order-check__receipts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0;
+  font-size: 0.88rem;
+}
+
+.order-check__receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-check__receipt input {
+  width: auto;
+}
+
+.order-check--short,
+.order-check--missing {
+  background: #fde2e1;
+}
+
+.order-check--over,
+.order-check--unit_mismatch {
+  background: #fff1c2;
+}
+
+.order-check--ok {
+  background: var(--ok-soft);
+}
+
+.order-check-row--short td,
+.order-check-row--missing td {
+  background: #fff5f4;
+}
+
+.order-check-row--over td,
+.order-check-row--unit_mismatch td {
+  background: #fffbea;
+}
+
+/* Comande: lines added by hand, organization setting, receipt outcome. */
+.manual-lines {
+  margin-top: 6px;
+}
+
+.manual-lines__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.manual-lines__search {
+  position: relative;
+  flex: 1 1 260px;
+}
+
+.manual-lines__qty {
+  width: 6em;
+}
+
+.manual-lines__add select,
+.order-qty select {
+  width: auto;
+  padding: 6px 8px;
+}
+
+.manual-lines__add button,
+.order-qty button,
+.order-outcome button {
+  width: auto;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.manual-lines__hits {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  margin: 2px 0 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.manual-lines__hits button {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  text-align: left;
+  font-weight: 500;
+  padding: 6px 8px;
+}
+
+.order-row--manual td {
+  background: #f6f8ff;
+}
+
+.order-badge--manual {
+  margin-left: 6px;
+  background: #e0e7ff;
+  font-size: 0.75rem;
+}
+
+.order-setting {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-basis: 100%;
+  font-size: 0.88rem;
+}
+
+.order-setting input {
+  width: auto;
+  margin-top: 3px;
+}
+
+.order-outcome {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.order-outcome textarea {
+  min-height: 0;
+}
+
+.order-outcome .supplier-order-card__actions {
+  justify-content: flex-start;
+}
+
+.order-outcome button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent-strong);
 }
