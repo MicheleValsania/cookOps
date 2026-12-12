@@ -23,6 +23,7 @@ import hashlib
 import hmac
 import json
 import time
+from urllib.error import HTTPError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
@@ -31,6 +32,9 @@ from django.conf import settings
 SIGNATURE_TOLERANCE_SECONDS = 300
 API_BASE = "https://api.resend.com"
 TIMEOUT_SECONDS = 30
+# Resend rejects requests without a User-Agent, and the edge in front of it blocks urllib's default one
+# ("Python-urllib/3.x") with 403 / error 1010: always send our own.
+USER_AGENT = "CookOps/1.0 (+https://chefside.fr)"
 MAX_RAW_BYTES = 30 * 1024 * 1024  # CookOps limit (invoices are small); larger messages are refused.
 
 
@@ -97,7 +101,15 @@ def event_recipients(data: dict) -> list[str]:
     return found
 
 
+def _describe(exc: Exception) -> str:
+    """Short reason for the logs, never the response body (it could hold message content)."""
+    if isinstance(exc, HTTPError):
+        return f"HTTP {exc.code}"
+    return exc.__class__.__name__
+
+
 def _get(url: str, headers: dict, limit: int) -> bytes:
+    headers = {"User-Agent": USER_AGENT, **headers}
     with urlopen(Request(url, headers=headers), timeout=TIMEOUT_SECONDS) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
@@ -120,7 +132,7 @@ def fetch_raw_message(email_id: str) -> bytes:
     except ResendError:
         raise
     except Exception as exc:
-        raise ResendError(f"Lettura del messaggio da Resend non riuscita: {exc.__class__.__name__}.") from None
+        raise ResendError(f"Lettura del messaggio da Resend non riuscita: {_describe(exc)}.") from None
     download_url = str(((meta or {}).get("raw") or {}).get("download_url") or "")
     if urlparse(download_url).scheme != "https":
         raise ResendError("Resend non ha fornito il messaggio originale.")
@@ -129,4 +141,4 @@ def fetch_raw_message(email_id: str) -> bytes:
     except ResendError:
         raise
     except Exception as exc:
-        raise ResendError(f"Download del messaggio non riuscito: {exc.__class__.__name__}.") from None
+        raise ResendError(f"Download del messaggio non riuscito: {_describe(exc)}.") from None

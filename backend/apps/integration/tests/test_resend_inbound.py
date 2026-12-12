@@ -151,6 +151,42 @@ class FetchRawMessageTests(TestCase):
         self.assertEqual(calls[0], ("https://api.resend.com/emails/receiving/em_1", {"Authorization": "Bearer re_test", "Accept": "application/json"}))
         self.assertEqual(calls[1], ("https://files.resend.test/raw/em_1?sig=x", {}))  # no API key sent to the file host
 
+    def test_every_request_carries_our_user_agent(self):
+        sent = []
+
+        class FakeResponse:
+            def __init__(self, data):
+                self.data = data
+
+            def read(self, limit):
+                return self.data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout):
+            sent.append(request)
+            if "api.resend.com" in request.full_url:
+                return FakeResponse(json.dumps({"raw": {"download_url": "https://files.resend.test/raw"}}).encode())
+            return FakeResponse(b"MIME")
+
+        with patch("apps.integration.connectors.resend_inbound.urlopen", side_effect=fake_urlopen):
+            self.assertEqual(resend_inbound.fetch_raw_message("em_1"), b"MIME")
+        self.assertEqual([r.get_header("User-agent") for r in sent], [resend_inbound.USER_AGENT] * 2)
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer re_test")
+        self.assertIsNone(sent[1].get_header("Authorization"))
+
+    def test_http_errors_are_reported_with_their_status(self):
+        from urllib.error import HTTPError
+
+        error = HTTPError("https://api.resend.com/emails/receiving/em_1", 403, "Forbidden", {}, None)
+        with patch("apps.integration.connectors.resend_inbound.urlopen", side_effect=error):
+            with self.assertRaisesRegex(resend_inbound.ResendError, "HTTP 403"):
+                resend_inbound.fetch_raw_message("em_1")
+
     def test_missing_or_non_https_link_is_an_error(self):
         for meta in ({"id": "em_1"}, {"raw": {"download_url": "http://insecure/raw"}}):
             with patch("apps.integration.connectors.resend_inbound._get", return_value=json.dumps(meta).encode()):
