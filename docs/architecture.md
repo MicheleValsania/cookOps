@@ -74,6 +74,15 @@ Objectif : analyses, explosion besoins, forecast & calcul théorique vs réel.
 - Catalogue Fiches : `GET /api/integration/catalog` (fournisseurs et produits du tenant de service, avec codes et prix), pour proposer les liens.
 - Les snapshots d'une fiche que Fiches ne liste plus parmi ses fiches actives (archivée ou supprimée) sont marqués `source_active = false` après une synchronisation complète : gardés pour l'historique et les menus, plus proposés dans « Recettes et cartes ».
 - CookOps ne lit jamais la base de Fiches (accès SQL direct supprimé le 2026-12-10, conforme au §1.2).
+- **Besoins d'achat (Comande)** : CookOps ne calcule plus les quantités des fiches (lecture des quantités,
+  rendements, sous-recettes, unités). Il envoie le plan du jour (fiche × portions prévues des voix du menu) à
+  `POST /api/orders/build-list` et met en forme la réponse : par fournisseur (`qty_gross`, unité et code du
+  produit Fiches), par plat (part de chaque fiche, `fiches[].qty_gross`), et « Da verificare » pour les lignes non
+  résolues, avec leur raison et la quantité nécessaire quand Fiches la donne
+  (`apps/core/services/service_order_list.py`). La dernière réponse de chaque plan est gardée en cache
+  (45 jours) et resservie, datée, si Fiches ne répond pas ; sans réponse gardée, l'API répond 503.
+  Les snapshots ne servent plus qu'à relier une voix de menu à sa fiche (id, sinon titre) et à sa catégorie.
+  Étape suivante, côté CookOps : passer du besoin à la commande (stock disponible, arrondi aux colis `pack_qty`).
 
 ### 3.2 CookOps → Fiches (écritures ciblées, token de service)
 Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit que deux choses dans Fiches, jamais de produit ni de fournisseur.
