@@ -168,12 +168,17 @@ COOKOPS_REGISTRATION_ENABLED = (
 # overwrites X-Real-IP on every request. Empty value: use the socket address (REMOTE_ADDR).
 COOKOPS_CLIENT_IP_META_KEY = os.getenv("COOKOPS_CLIENT_IP_META_KEY", "HTTP_X_REAL_IP").strip()
 
-# Dedicated invoice addresses (<random>@COOKOPS_INBOUND_EMAIL_DOMAIN), received by a Cloudflare Email Worker
-# that signs each message. Use a domain whose mail is NOT handled elsewhere (Cloudflare Email Routing and
-# Google Workspace cannot share the MX records of a domain). Empty = feature off.
-# Secrets: comma separated, at least 32 characters each (two during a rotation).
+# Dedicated invoice addresses (<random>@COOKOPS_INBOUND_EMAIL_DOMAIN). Empty domain = feature off.
+# Two ways to receive them (one is enough):
+# - Resend inbound on a subdomain (e.g. facture.chefside.fr: its own MX, Google Workspace on chefside.fr
+#   untouched): COOKOPS_RESEND_WEBHOOK_SECRETS (whsec_…, comma separated during a rotation) and
+#   COOKOPS_RESEND_API_KEY (Resend "Full access" key: no read-only permission exists); webhook URL /api/v1/integration/inbound-email/resend/.
+# - Cloudflare Email Worker (infra/cloudflare-email-worker) on a domain with a catch-all rule (catch-all is
+#   apex-only on Cloudflare): COOKOPS_INBOUND_EMAIL_SECRETS, at least 32 characters each.
 COOKOPS_INBOUND_EMAIL_DOMAIN = os.getenv("COOKOPS_INBOUND_EMAIL_DOMAIN", "").strip().lower()
 COOKOPS_INBOUND_EMAIL_SECRETS = os.getenv("COOKOPS_INBOUND_EMAIL_SECRETS", "")
+COOKOPS_RESEND_WEBHOOK_SECRETS = os.getenv("COOKOPS_RESEND_WEBHOOK_SECRETS", "")
+COOKOPS_RESEND_API_KEY = os.getenv("COOKOPS_RESEND_API_KEY", "")
 
 # Shared cache in the database: the login attempt counter must be the same for every gunicorn worker
 # and survive restarts. The table is created by `manage.py createcachetable` (railway/run-web.sh).

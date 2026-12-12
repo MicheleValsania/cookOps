@@ -26,7 +26,7 @@ from apps.integration.api.v1.connector_views import (
     InvoiceConnectorRegenerateAddressView,
     InvoiceConnectorRunView,
 )
-from apps.integration.api.v1.inbound_email_views import inbound_email_webhook
+from apps.integration.api.v1.inbound_email_views import inbound_email_webhook, resend_inbound_webhook
 from apps.integration.api.v1.fiches_link_views import FichesProductLinksView, FichesSupplierLinksView
 from apps.integration.api.v1.cleaning_views import (
     CleaningBatchCompleteView,
@@ -61,6 +61,7 @@ router.register("integration/documents", IntegrationDocumentViewSet, basename="i
 
 urlpatterns = [
     path("integration/inbound-email/", inbound_email_webhook, name="integration-inbound-email"),
+    path("integration/inbound-email/resend/", resend_inbound_webhook, name="integration-inbound-email-resend"),
     path(
         "integration/connectors/<uuid:connector_id>/regenerate-address/",
         InvoiceConnectorRegenerateAddressView.as_view(),
