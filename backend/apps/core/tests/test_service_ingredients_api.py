@@ -1,336 +1,228 @@
+"""Comande lists: CookOps sends the menu plan to Fiches (/orders/build-list) and shapes the answer."""
+
 import uuid
 from decimal import Decimal
+from unittest.mock import patch
+from urllib.error import URLError
 
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.core.models import Site
 from apps.integration.models import RecipeSnapshot
 
+POST = "apps.integration.services.fiches_api.post_json"
+FICHES = {"FICHES_API_BASE_URL": "https://fiches.test/api", "FICHES_API_SERVICE_TOKEN": "service-token"}
+DATE = "2026-07-10"
 
+
+def fiches_answer(lines=None, unresolved=None):
+    return {"ok": True, "lines": lines or [], "preparations": [], "unresolved": unresolved or []}
+
+
+def product_line(name, supplier, qty, unit, shares, code=None):
+    return {
+        "product_id": str(uuid.uuid4()),
+        "product_name": name,
+        "supplier_name": supplier,
+        "supplier_code": code,
+        "unit": unit,
+        "qty_net": qty,
+        "qty_gross": qty,
+        "not_costed": False,
+        "fiches": shares,
+    }
+
+
+@override_settings(**FICHES)
 class ServiceIngredientsApiTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.client.credentials(HTTP_X_API_KEY="dev-api-key")
         self.site, _ = Site.objects.get_or_create(
-            code="LE_JARDIN_DES_PINS",
-            defaults={"name": "Le Jardin des Pins", "is_active": True},
+            code="LE_JARDIN_DES_PINS", defaults={"name": "Le Jardin des Pins", "is_active": True}
         )
-
-    def test_sync_and_aggregate_supplier_view(self):
-        fiche_id = uuid.uuid4()
+        self.pizza = uuid.uuid4()
+        self.tiramisu = uuid.uuid4()
         RecipeSnapshot.objects.create(
-            fiche_product_id=fiche_id,
-            title="Pizza Margherita",
-            snapshot_hash="hash-pizza",
-            portions="4",
-            payload={
-                "ingredients": [
-                    {"name": "Farina", "qty": "1.000", "unit": "kg", "supplier": "AEM"},
-                    {"name": "Mozzarella", "qty": "0.500", "unit": "kg", "supplier": "AEM"},
-                ]
-            },
+            fiche_product_id=self.pizza, title="Pizza Margherita", snapshot_hash="h1", portions="1", payload={"category": "Pizza"}
+        )
+        RecipeSnapshot.objects.create(
+            fiche_product_id=self.tiramisu, title="Tiramisu", snapshot_hash="h2", portions="10", payload={"category": "Dessert"}
         )
 
-        sync_response = self.client.post(
+    def _menu(self, entries):
+        response = self.client.post(
             "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "carta-principale",
-                        "section": "Pizze",
-                        "title": "Pizza Margherita",
-                        "fiche_product_id": str(fiche_id),
-                        "expected_qty": "2.000",
-                        "sort_order": 0,
-                    }
-                ],
-            },
+            {"site_id": str(self.site.id), "service_date": DATE, "entries": entries},
             format="json",
         )
+        self.assertEqual(response.status_code, 201, response.content)
 
-        self.assertEqual(sync_response.status_code, 201)
-        self.assertEqual(sync_response.json()["count"], 1)
+    def _get(self, view="supplier"):
+        return self.client.get(f"/api/v1/servizio/ingredients?site={self.site.id}&date={DATE}&view={view}")
 
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["view"], "supplier")
-        self.assertEqual(len(body["warnings"]), 0)
-        self.assertEqual(len(body["rows"]), 2)
-        by_ingredient = {row["ingredient"]: row for row in body["rows"]}
-        self.assertEqual(Decimal(str(by_ingredient["Farina"]["qty_total"])), Decimal("0.5"))
-        self.assertEqual(by_ingredient["Farina"]["unit"], "kg")
-        self.assertEqual(Decimal(str(by_ingredient["Mozzarella"]["qty_total"])), Decimal("0.25"))
-        self.assertEqual(by_ingredient["Mozzarella"]["unit"], "kg")
-
-    def test_qty_string_is_parsed_from_fiche_payload(self):
-        fiche_id = uuid.uuid4()
-        RecipeSnapshot.objects.create(
-            fiche_product_id=fiche_id,
-            title="Insalata Caesar",
-            snapshot_hash="hash-caesar",
-            payload={
-                "ingredients": [
-                    {"name": "Pollo", "qty": "130 g", "supplier": "AEM"},
-                ]
-            },
-        )
-        self.client.post(
-            "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "menu-giorno",
-                        "title": "Insalata Caesar",
-                        "fiche_product_id": str(fiche_id),
-                        "expected_qty": "2.000",
-                    }
-                ],
-            },
-            format="json",
-        )
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-        self.assertEqual(response.status_code, 200)
-        rows = response.json()["rows"]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["ingredient"], "Pollo")
-        self.assertEqual(rows[0]["unit"], "kg")
-        self.assertEqual(Decimal(str(rows[0]["qty_total"])), Decimal("0.26"))
-
-    def test_ingredients_fallback_to_title_when_uuid_not_found(self):
-        RecipeSnapshot.objects.create(
-            fiche_product_id=uuid.uuid4(),
-            title="Gazpacho Andaluz",
-            snapshot_hash="hash-gazpacho",
-            payload={
-                "ingredients": [
-                    {"name": "Pomodoro", "qty": "2.000", "unit": "kg", "supplier": "Orto"},
-                ]
-            },
+    def _standard_menu(self):
+        self._menu(
+            [
+                {"space_key": "carta", "section": "Pizze", "title": "Pizza Margherita", "fiche_product_id": str(self.pizza), "expected_qty": "30"},
+                {"space_key": "snack", "section": "Pizze", "title": "Pizza Margherita", "fiche_product_id": str(self.pizza), "expected_qty": "10"},
+                {"space_key": "carta", "section": "Dolci", "title": "Tiramisu", "fiche_product_id": str(self.tiramisu), "expected_qty": "20"},
+            ]
         )
 
-        sync_response = self.client.post(
-            "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "menu-giorno",
-                        "section": "Speciali",
-                        "title": "Gazpacho Andaluz",
-                        "fiche_product_id": str(uuid.uuid4()),
-                        "expected_qty": "1.000",
-                        "sort_order": 0,
-                    }
-                ],
-            },
-            format="json",
-        )
-        self.assertEqual(sync_response.status_code, 201)
-
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["view"], "supplier")
-        self.assertEqual(len(body["rows"]), 1)
-        self.assertEqual(body["rows"][0]["ingredient"], "Pomodoro")
-
-    def test_filters_entries_by_validity_window(self):
-        fiche_id = uuid.uuid4()
-        RecipeSnapshot.objects.create(
-            fiche_product_id=fiche_id,
-            title="Panisse",
-            snapshot_hash="hash-panisse",
-            payload={
-                "ingredients": [
-                    {"name": "Ceci", "qty": "1.000", "unit": "kg", "supplier": "AEM"},
-                ]
-            },
-        )
-        self.client.post(
-            "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "carta-principale",
-                        "title": "Panisse",
-                        "fiche_product_id": str(fiche_id),
-                        "expected_qty": "1.000",
-                        "metadata": {
-                            "valid_from": "2026-04-02",
-                            "valid_to": "2026-11-01",
-                        },
-                    }
-                ],
-            },
-            format="json",
-        )
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["rows"], [])
-
-    def test_expands_nested_recipe_ingredients(self):
-        bouillon_id = uuid.uuid4()
-        soupe_id = uuid.uuid4()
-        RecipeSnapshot.objects.create(
-            fiche_product_id=bouillon_id,
-            title="bouillon de poisson",
-            snapshot_hash="hash-bouillon",
-            portions="10",
-            payload={
-                "ingredients": [
-                    {"name": "aretes de poisson", "qty": "1.000", "unit": "kg", "supplier": "Poissonnerie"},
-                    {"name": "oignons", "qty": "0.300", "unit": "kg", "supplier": "Orto"},
-                ]
-            },
-        )
-        RecipeSnapshot.objects.create(
-            fiche_product_id=soupe_id,
-            title="Soupe de la mer",
-            snapshot_hash="hash-soupe",
-            portions="4",
-            payload={
-                "ingredients": [
-                    {"name": "bouillon de poisson", "qty": "2.000", "unit": "l"},
-                ]
-            },
-        )
-        self.client.post(
-            "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "menu-giorno",
-                        "title": "Soupe de la mer",
-                        "fiche_product_id": str(soupe_id),
-                        "expected_qty": "4.000",
-                    }
-                ],
-            },
-            format="json",
+    def _standard_answer(self):
+        return fiches_answer(
+            lines=[
+                product_line("Mozza rapé 2,5kg", "ats", 6.4, "kg", [{"id": str(self.pizza), "title": "Pizza", "qty_net": 6.4, "qty_gross": 6.4}]),
+                product_line(
+                    "sucre poudre",
+                    "gineys",
+                    0.5,
+                    "kg",
+                    [
+                        {"id": str(self.pizza), "title": "Pizza", "qty_net": 0.1, "qty_gross": 0.1},
+                        {"id": str(self.tiramisu), "title": "Tiramisu", "qty_net": 0.4, "qty_gross": 0.4},
+                    ],
+                    code="SUC1",
+                ),
+            ],
+            unresolved=[
+                {
+                    "fiche_id": str(self.pizza),
+                    "fiche_title": "Pizza Margherita",
+                    "root_fiche_id": str(self.pizza),
+                    "root_fiche_title": "Pizza Margherita",
+                    "ingredient": "basilic frais",
+                    "qty": "4 feuilles",
+                    "reason": "not_linked",
+                    "qty_needed": 160,
+                    "qty_needed_gross": 160,
+                    "unit_needed": "feuilles",
+                }
+            ],
         )
 
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-        self.assertEqual(response.status_code, 200)
-        rows = response.json()["rows"]
-        by_ingredient = {row["ingredient"]: row for row in rows}
-        self.assertIn("aretes de poisson", by_ingredient)
-        self.assertIn("oignons", by_ingredient)
-        self.assertNotIn("bouillon de poisson", by_ingredient)
-        self.assertEqual(Decimal(str(by_ingredient["aretes de poisson"]["qty_total"])), Decimal("0.2"))
-        self.assertEqual(by_ingredient["aretes de poisson"]["unit"], "kg")
-        self.assertEqual(by_ingredient["aretes de poisson"]["source_type"], "derived_recipe")
-        self.assertEqual(by_ingredient["aretes de poisson"]["source_recipe_title"], "bouillon de poisson")
+    def test_plan_sent_to_fiches_with_portions_summed_per_fiche(self):
+        self._standard_menu()
+        with patch(POST, return_value=self._standard_answer()) as post:
+            response = self._get()
 
-    def _sync_single_entry(self, fiche_id, title, expected_qty="4.000"):
-        self.client.post(
-            "/api/v1/servizio/menu-entries/sync",
-            {
-                "site_id": str(self.site.id),
-                "service_date": "2026-02-27",
-                "entries": [
-                    {
-                        "space_key": "menu-giorno",
-                        "title": title,
-                        "fiche_product_id": str(fiche_id),
-                        "expected_qty": expected_qty,
-                    }
-                ],
-            },
-            format="json",
-        )
-        response = self.client.get(
-            f"/api/v1/servizio/ingredients?site={self.site.id}&date=2026-02-27&view=supplier"
-        )
-        self.assertEqual(response.status_code, 200)
-        return {row["ingredient"]: row for row in response.json()["rows"]}
+        self.assertEqual(response.status_code, 200, response.content)
+        url, payload = post.call_args.args
+        self.assertEqual(url, "https://fiches.test/api/orders/build-list")
+        plan = {line["fiche_id"]: line["portions"] for line in payload["lines"]}
+        self.assertEqual(plan, {str(self.pizza): 40.0, str(self.tiramisu): 20.0})
 
-    def test_explicit_sub_recipe_link_uses_batch_yield_and_ingredient_yield(self):
-        fond_id = uuid.uuid4()
-        plat_id = uuid.uuid4()
-        RecipeSnapshot.objects.create(
-            fiche_product_id=fond_id,
-            title="Fond brun maison",
-            snapshot_hash="hash-fond",
-            portions="10",
-            payload={
-                "batch_yield": {"value": 5, "unit": "l"},
-                "ingredients": [
-                    {"ingredient_name_raw": "Os de veau", "quantity_raw": "3 kg", "supplier_name": "Boucherie"},
-                ],
-            },
+    def test_supplier_list_comes_from_fiches_with_codes_and_items_to_check(self):
+        self._standard_menu()
+        with patch(POST, return_value=self._standard_answer()):
+            body = self._get().json()
+
+        self.assertEqual((body["view"], body["source"]), ("supplier", "fiches"))
+        rows = {(row["supplier"], row["ingredient"]): row for row in body["rows"]}
+        self.assertEqual(Decimal(rows[("ats", "Mozza rapé 2,5kg")]["qty_total"]), Decimal("6.4"))
+        self.assertEqual(rows[("gineys", "sucre poudre")]["supplier_code"], "SUC1")
+        self.assertEqual(Decimal(rows[("gineys", "sucre poudre")]["qty_total"]), Decimal("0.5"))
+        to_check = rows[("Da verificare", "basilic frais")]
+        self.assertEqual((Decimal(to_check["qty_total"]), to_check["unit"], to_check["to_check"]), (Decimal("160"), "feuilles", True))
+        # Items to check come last, after the real suppliers.
+        self.assertEqual(body["rows"][-1]["supplier"], "Da verificare")
+        self.assertTrue(any("basilic frais" in warning and "non collegato" in warning for warning in body["warnings"]))
+
+    def test_recipe_rows_split_each_product_by_dish_and_portions(self):
+        self._standard_menu()
+        with patch(POST, return_value=self._standard_answer()):
+            body = self._get("recipe").json()
+
+        rows = {(row["space"], row["title"]): row for row in body["rows"]}
+        carta_pizza = {ing["ingredient"]: ing for ing in rows[("carta", "Pizza Margherita")]["ingredients"]}
+        snack_pizza = {ing["ingredient"]: ing for ing in rows[("snack", "Pizza Margherita")]["ingredients"]}
+        # 30 of the 40 pizzas are in "carta", 10 in "snack".
+        self.assertEqual(Decimal(carta_pizza["Mozza rapé 2,5kg"]["qty_total"]), Decimal("4.8"))
+        self.assertEqual(Decimal(snack_pizza["Mozza rapé 2,5kg"]["qty_total"]), Decimal("1.6"))
+        self.assertEqual(Decimal(carta_pizza["basilic frais"]["qty_total"]), Decimal("120"))
+        self.assertTrue(carta_pizza["basilic frais"]["to_check"])
+        tiramisu = {ing["ingredient"]: ing for ing in rows[("carta", "Tiramisu")]["ingredients"]}
+        self.assertEqual(Decimal(tiramisu["sucre poudre"]["qty_total"]), Decimal("0.4"))
+        self.assertEqual(rows[("carta", "Tiramisu")]["recipe_category"], "Desserts")
+        # The sum of the dishes is the supplier total.
+        total = sum(
+            Decimal(ing["qty_total"])
+            for row in body["rows"]
+            for ing in row["ingredients"]
+            if ing["ingredient"] == "Mozza rapé 2,5kg"
         )
-        RecipeSnapshot.objects.create(
-            fiche_product_id=plat_id,
-            title="Joue de boeuf",
-            snapshot_hash="hash-plat",
-            portions="4",
-            payload={
-                "ingredients": [
-                    # Title differs from the fiche title: only the explicit link can resolve it.
-                    {"ingredient_name_raw": "Fond", "quantity_raw": "500 ml", "sub_fiche_id": str(fond_id)},
-                    {
-                        "ingredient_name_raw": "Joue de boeuf",
-                        "quantity_raw": "700 g",
-                        "supplier_name": "Boucherie",
-                        "yield_pct": 70,
-                    },
-                ]
-            },
+        self.assertEqual(total, Decimal("6.4"))
+
+    def test_last_answer_is_used_when_fiches_is_down(self):
+        self._standard_menu()
+        with patch(POST, return_value=self._standard_answer()):
+            self._get()
+        with patch(POST, side_effect=URLError("connection refused")):
+            body = self._get().json()
+
+        self.assertEqual(body["source"], "cache")
+        self.assertTrue(body["warnings"][0].startswith("Fiches non risponde"))
+        self.assertEqual(len(body["rows"]), 3)
+
+    def test_fiches_down_without_previous_answer_is_an_explicit_error(self):
+        self._standard_menu()
+        with patch(POST, side_effect=URLError("connection refused")):
+            response = self._get()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Fiches non risponde", response.json()["detail"])
+
+    @override_settings(FICHES_API_BASE_URL="")
+    def test_fiches_not_configured(self):
+        self._standard_menu()
+        with patch(POST) as post:
+            response = self._get()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("FICHES_API_BASE_URL", response.json()["detail"])
+        post.assert_not_called()
+
+    def test_answer_of_an_older_fiches_keeps_totals_and_warns(self):
+        self._standard_menu()
+        old = fiches_answer(lines=[product_line("Mozza rapé 2,5kg", "ats", 6.4, "kg", [{"id": str(self.pizza), "title": "Pizza"}])])
+        with patch(POST, return_value=old):
+            body = self._get("recipe").json()
+        total = sum(Decimal(ing["qty_total"]) for row in body["rows"] for ing in row["ingredients"])
+        self.assertEqual(total, Decimal("6.4"))
+        self.assertTrue(any("Fiches da aggiornare" in warning for warning in body["warnings"]))
+
+    def test_title_fallback_when_the_entry_id_no_longer_exists(self):
+        self._menu([{"space_key": "menu", "title": "Tiramisu", "fiche_product_id": str(uuid.uuid4()), "expected_qty": "5"}])
+        with patch(POST, return_value=fiches_answer()) as post:
+            self._get()
+        self.assertEqual(post.call_args.args[1]["lines"], [{"fiche_id": str(self.tiramisu), "portions": 5.0}])
+
+    def test_entries_outside_their_validity_window_and_without_portions_are_not_sent(self):
+        self._menu(
+            [
+                {
+                    "space_key": "carta",
+                    "title": "Pizza Margherita",
+                    "fiche_product_id": str(self.pizza),
+                    "expected_qty": "3",
+                    "metadata": {"valid_from": "2026-08-01", "valid_to": "2026-09-01"},
+                },
+                {"space_key": "carta", "title": "Tiramisu", "fiche_product_id": str(self.tiramisu), "expected_qty": "0"},
+            ]
         )
+        with patch(POST) as post:
+            body = self._get().json()
+        post.assert_not_called()
+        self.assertEqual(body["rows"], [])
+        self.assertTrue(any("porzioni previste" in warning for warning in body["warnings"]))
 
-        rows = self._sync_single_entry(plat_id, "Joue de boeuf")
+    def test_more_than_100_fiches_are_sent_in_several_calls(self):
+        from apps.core.services import service_order_list
 
-        self.assertNotIn("Fond", rows)
-        # 500 ml of a 5 l batch -> 10% of 3 kg bones
-        self.assertEqual(Decimal(str(rows["Os de veau"]["qty_total"])), Decimal("0.3"))
-        self.assertEqual(rows["Os de veau"]["source_recipe_title"], "Fond brun maison")
-        # 700 g net at 70% yield -> 1 kg to buy
-        self.assertEqual(Decimal(str(rows["Joue de boeuf"]["qty_total"])), Decimal("1"))
-
-    def test_batch_yield_with_incompatible_unit_falls_back_to_portions(self):
-        sauce_id = uuid.uuid4()
-        plat_id = uuid.uuid4()
-        RecipeSnapshot.objects.create(
-            fiche_product_id=sauce_id,
-            title="Sauce",
-            snapshot_hash="hash-sauce",
-            portions="10",
-            payload={
-                "batch_yield": {"value": 2, "unit": "kg"},
-                "ingredients": [{"name": "Tomate", "qty": "2.000", "unit": "kg", "supplier": "Orto"}],
-            },
-        )
-        RecipeSnapshot.objects.create(
-            fiche_product_id=plat_id,
-            title="Pates",
-            snapshot_hash="hash-pates",
-            portions="4",
-            payload={"ingredients": [{"name": "Sauce", "qty": "2", "unit": "pc", "sub_fiche_id": str(sauce_id)}]},
-        )
-
-        rows = self._sync_single_entry(plat_id, "Pates")
-
-        # 2 portions of a 10-portion sauce -> 20% of 2 kg
-        self.assertEqual(Decimal(str(rows["Tomate"]["qty_total"])), Decimal("0.4"))
+        with patch.object(service_order_list, "MAX_LINES_PER_CALL", 1):
+            self._standard_menu()
+            with patch(POST, return_value=fiches_answer()) as post:
+                self._get()
+        self.assertEqual(post.call_count, 2)

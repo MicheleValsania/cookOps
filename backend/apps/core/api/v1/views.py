@@ -1,5 +1,4 @@
-﻿from collections import defaultdict
-from datetime import date
+﻿from datetime import date
 from decimal import Decimal
 import re
 import secrets
@@ -18,7 +17,6 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.catalog.models import SupplierProduct
 from apps.core.api.v1.serializers import (
     ServiceMenuEntrySerializer,
     ServiceMenuEntrySyncSerializer,
@@ -26,12 +24,7 @@ from apps.core.api.v1.serializers import (
     SiteWriteSerializer,
 )
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
-from apps.core.services.service_ingredients import (
-    batch_yield_of,
-    extract_ingredients,
-    gross_qty,
-    normalize_qty_unit,
-)
+from apps.core.services.service_order_list import FichesUnavailable, PlannedDish, build_service_order_list
 from apps.integration.models import RecipeSnapshot
 from apps.core.api.client_ip import attempt_cache_key
 from apps.core.api.tokens import access_token_ttl, issue_access_token, legacy_login_passwords
@@ -643,51 +636,6 @@ class ServiceIngredientsView(APIView):
             return snapshot
         return snapshots.filter(title__icontains=title).order_by("-source_updated_at", "-created_at").first()
 
-    @classmethod
-    def _resolve_nested_snapshot(cls, ingredient: dict, organization_id):
-        """Explicit Fiches sub-recipe link first, then the historical title match."""
-        sub_fiche_id = str(ingredient.get("sub_fiche_id") or "").strip()
-        if sub_fiche_id:
-            try:
-                fiche_uuid = uuid.UUID(sub_fiche_id)
-            except (ValueError, TypeError):
-                fiche_uuid = None
-            if fiche_uuid:
-                linked = (
-                    RecipeSnapshot.objects.filter(organization_id=organization_id, fiche_product_id=fiche_uuid)
-                    .order_by("-source_updated_at", "-created_at")
-                    .first()
-                )
-                if linked:
-                    return linked
-        return cls._resolve_snapshot_for_ingredient_title(ingredient.get("name") or "", organization_id)
-
-    @staticmethod
-    def _nested_multiplier(qty_total: Decimal, unit: str | None, nested_snapshot) -> Decimal:
-        """Share of the nested recipe needed: by declared batch yield when units match, else by portions."""
-        batch = batch_yield_of(nested_snapshot.payload or {})
-        if batch:
-            batch_qty, batch_unit = batch
-            needed_qty, needed_unit = normalize_qty_unit(qty_total, unit)
-            if needed_unit == batch_unit and batch_qty > 0:
-                return needed_qty / batch_qty
-        nested_portions = nested_snapshot.portions if nested_snapshot.portions and nested_snapshot.portions > 0 else None
-        return qty_total / nested_portions if nested_portions else qty_total
-
-    @staticmethod
-    def _resolve_snapshot_for_ingredient_title(title: str, organization_id):
-        cleaned = (title or "").strip()
-        if not cleaned:
-            return None
-        return (
-            RecipeSnapshot.objects.filter(
-                organization_id=organization_id,
-                title__iexact=cleaned,
-            )
-            .order_by("-source_updated_at", "-created_at")
-            .first()
-        )
-
     @staticmethod
     def _parse_iso_date(raw_value):
         if not raw_value:
@@ -743,154 +691,6 @@ class ServiceIngredientsView(APIView):
         normalized = cls._normalize_text(text)
         return cls.CATEGORY_CANONICAL_MAP.get(normalized, text)
 
-    def _build_supplier_code_lookup(self, ingredients: list[dict]) -> dict[tuple[str, str], str]:
-        supplier_names = {
-            self._normalize_text(str(item.get("supplier") or ""))
-            for item in ingredients
-            if self._normalize_text(str(item.get("supplier") or ""))
-        }
-        ingredient_names = {
-            self._normalize_text(str(item.get("name") or item.get("ingredient") or ""))
-            for item in ingredients
-            if self._normalize_text(str(item.get("name") or item.get("ingredient") or ""))
-        }
-        if not supplier_names or not ingredient_names:
-            return {}
-
-        queryset = SupplierProduct.objects.select_related("supplier").filter(active=True)
-        lookup: dict[tuple[str, str], str] = {}
-        fuzzy_pool: dict[str, list[tuple[str, str]]] = defaultdict(list)
-        for item in queryset:
-            supplier_key = self._normalize_text(item.supplier.name)
-            product_key = self._normalize_text(item.name)
-            if supplier_key not in supplier_names:
-                continue
-            sku = (item.supplier_sku or "").strip()
-            if sku:
-                if product_key in ingredient_names:
-                    lookup[(supplier_key, product_key)] = sku
-                fuzzy_pool[supplier_key].append((product_key, sku))
-        for supplier_key in supplier_names:
-            for ingredient_key in ingredient_names:
-                if (supplier_key, ingredient_key) in lookup:
-                    continue
-                best_sku = ""
-                best_score = -1
-                for product_key, sku in fuzzy_pool.get(supplier_key, []):
-                    if not product_key:
-                        continue
-                    if ingredient_key == product_key:
-                        best_sku = sku
-                        best_score = 10_000
-                        break
-                    if ingredient_key in product_key or product_key in ingredient_key:
-                        overlap = min(len(ingredient_key), len(product_key))
-                        if overlap > best_score:
-                            best_score = overlap
-                            best_sku = sku
-                if best_sku:
-                    lookup[(supplier_key, ingredient_key)] = best_sku
-        return lookup
-
-    def _resolve_supplier_code(self, ingredient_item: dict, code_lookup: dict[tuple[str, str], str]) -> str:
-        raw_code = (ingredient_item.get("supplier_code") or "").strip()
-        if raw_code:
-            return raw_code
-        supplier_key = self._normalize_text(str(ingredient_item.get("supplier") or ""))
-        ingredient_key = self._normalize_text(str(ingredient_item.get("name") or ingredient_item.get("ingredient") or ""))
-        if not supplier_key or not ingredient_key:
-            return ""
-        return code_lookup.get((supplier_key, ingredient_key), "")
-
-    def _expand_snapshot_ingredients(
-        self,
-        snapshot,
-        multiplier: Decimal,
-        warnings: list[str],
-        visited: set[str],
-        depth: int = 0,
-        derived_from_recipe: str | None = None,
-        derived_from_category: str | None = None,
-    ):
-        ingredients = extract_ingredients(snapshot.payload or {})
-        if not ingredients:
-            return []
-
-        max_depth = 6
-        if depth > max_depth:
-            warnings.append(f"Espansione ingredienti interrotta: profondita massima superata per '{snapshot.title}'.")
-            return []
-
-        expanded: list[dict] = []
-        for ing in ingredients:
-            ingredient_name = (ing.get("name") or "").strip()
-            qty_total = (ing.get("qty") or Decimal("0")) * multiplier
-            supplier = ing.get("supplier") or "Senza fornitore"
-            supplier_code = (ing.get("supplier_code") or "").strip()
-
-            nested_snapshot = self._resolve_nested_snapshot(ing, snapshot.organization_id)
-            nested_key = ""
-            if nested_snapshot:
-                nested_key = str(nested_snapshot.fiche_product_id).lower()
-                if nested_key and nested_key in visited:
-                    warnings.append(f"Ciclo rilevato su preparazione interna '{ingredient_name}'. Espansione saltata.")
-                    nested_snapshot = None
-
-            if nested_snapshot and qty_total > 0:
-                nested_multiplier = self._nested_multiplier(qty_total, ing.get("unit"), nested_snapshot)
-                nested_visited = set(visited)
-                if nested_key:
-                    nested_visited.add(nested_key)
-                nested_items = self._expand_snapshot_ingredients(
-                    nested_snapshot,
-                    nested_multiplier,
-                    warnings,
-                    nested_visited,
-                    depth + 1,
-                    derived_from_recipe or nested_snapshot.title,
-                    derived_from_category or self._canonicalize_category(self._extract_snapshot_category(nested_snapshot)),
-                )
-                if nested_items:
-                    expanded.extend(nested_items)
-                    continue
-            if nested_snapshot and qty_total <= 0:
-                nested_portions = nested_snapshot.portions if nested_snapshot.portions and nested_snapshot.portions > 0 else None
-                # Fallback: internal prep without qty is treated as one portion.
-                nested_multiplier = Decimal("1") / nested_portions if nested_portions else Decimal("1")
-                warnings.append(
-                    f"'{ingredient_name}': quantita non valorizzata, applicata assunzione 1 porzione per espansione ingredienti."
-                )
-                nested_visited = set(visited)
-                if nested_key:
-                    nested_visited.add(nested_key)
-                nested_items = self._expand_snapshot_ingredients(
-                    nested_snapshot,
-                    nested_multiplier,
-                    warnings,
-                    nested_visited,
-                    depth + 1,
-                    derived_from_recipe or nested_snapshot.title,
-                    derived_from_category or self._canonicalize_category(self._extract_snapshot_category(nested_snapshot)),
-                )
-                if nested_items:
-                    expanded.extend(nested_items)
-                    continue
-
-            qty_normalized, unit_normalized = normalize_qty_unit(gross_qty(qty_total, ing.get("yield_pct")), ing.get("unit"))
-            expanded.append(
-                {
-                    "ingredient": ingredient_name,
-                    "supplier": supplier,
-                    "supplier_code": supplier_code,
-                    "qty_total": qty_normalized,
-                    "unit": unit_normalized,
-                    "source_type": "derived_recipe" if derived_from_recipe else "direct",
-                    "source_recipe_title": derived_from_recipe,
-                    "source_recipe_category": self._canonicalize_category(derived_from_category),
-                }
-            )
-        return expanded
-
     def get(self, request):
         site_id = request.query_params.get("site")
         service_date = request.query_params.get("date")
@@ -906,86 +706,53 @@ class ServiceIngredientsView(APIView):
         get_object_or_404(Site, id=site_id, organization_id=request.user.organization_id)
         entries = ServiceMenuEntrySyncView._get_effective_entries(site_id, parsed_service_date)
         if not entries:
-            return Response({"rows": [], "warnings": ["Nessuna voce menu attiva per data/sede selezionata."]})
+            return Response({"view": view_mode, "rows": [], "warnings": ["Nessuna voce menu attiva per data/sede selezionata."]})
 
         warnings: list[str] = []
-
-        supplier_agg: dict[tuple[str, str, str, str, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
-        recipe_rows: list[dict] = []
-
+        dishes: list[PlannedDish] = []
         for entry in entries:
             if not self._is_entry_valid_for_service_date(entry, parsed_service_date):
                 continue
             snapshot = self._resolve_snapshot_for_entry(entry)
-            if not snapshot:
-                warnings.append(f"'{entry.title}': nessuna fiche importata trovata (uuid/titolo).")
+            # The fiche found (by id, else by title) wins over an id that no longer exists in Fiches.
+            fiche_id = (snapshot.fiche_product_id if snapshot else None) or entry.fiche_product_id
+            if not fiche_id:
+                warnings.append(f"'{entry.title}': nessuna fiche trovata (uuid/titolo).")
                 continue
-
             planned_portions = entry.expected_qty or Decimal("0")
             if planned_portions <= 0:
-                warnings.append(f"'{entry.title}': porzioni target non valorizzate (> 0).")
+                warnings.append(f"'{entry.title}': porzioni previste non indicate (> 0).")
                 continue
-
-            recipe_portions = snapshot.portions if snapshot.portions and snapshot.portions > 0 else None
-            multiplier = planned_portions / recipe_portions if recipe_portions else planned_portions
-            root_key = str(snapshot.fiche_product_id).lower() if snapshot.fiche_product_id else ""
-            visited = {root_key} if root_key else set()
-            expanded_ingredients = self._expand_snapshot_ingredients(snapshot, multiplier, warnings, visited, 0)
-            if not expanded_ingredients:
-                warnings.append(f"'{entry.title}': nessun ingrediente nel payload fiche.")
-                continue
-
-            recipe_ingredients: list[dict] = []
-            code_lookup = self._build_supplier_code_lookup(expanded_ingredients)
-            for ing in expanded_ingredients:
-                qty_total = ing["qty_total"]
-                supplier = ing["supplier"] or "Senza fornitore"
-                supplier_code = self._resolve_supplier_code(ing, code_lookup)
-                source_type = ing.get("source_type") or "direct"
-                source_recipe_title = ing.get("source_recipe_title") or ""
-                source_recipe_category = ing.get("source_recipe_category") or ""
-                supplier_agg[(supplier, ing["ingredient"], supplier_code, ing["unit"], source_type, source_recipe_title)] += qty_total
-                recipe_ingredients.append(
-                    {
-                        "ingredient": ing["ingredient"],
-                        "supplier": supplier,
-                        "supplier_code": supplier_code,
-                        "qty_total": str(qty_total),
-                        "unit": ing["unit"],
-                        "source_type": source_type,
-                        "source_recipe_title": source_recipe_title or None,
-                        "source_recipe_category": source_recipe_category or None,
-                    }
+            recipe_portions = snapshot.portions if snapshot and snapshot.portions and snapshot.portions > 0 else None
+            category = self._canonicalize_category(self._extract_snapshot_category(snapshot)) if snapshot else ""
+            dishes.append(
+                PlannedDish(
+                    key=str(entry.id),
+                    fiche_id=str(fiche_id),
+                    portions=planned_portions,
+                    row={
+                        "space": entry.space_key,
+                        "section": entry.section,
+                        "recipe_category": category or entry.section,
+                        "title": entry.title,
+                        "expected_qty": str(planned_portions),
+                        "recipe_portions": str(recipe_portions) if recipe_portions else None,
+                    },
                 )
-
-            recipe_rows.append(
-                {
-                    "space": entry.space_key,
-                    "section": entry.section,
-                    "recipe_category": self._canonicalize_category(self._extract_snapshot_category(snapshot)) or entry.section,
-                    "title": entry.title,
-                    "expected_qty": str(planned_portions),
-                    "recipe_portions": str(recipe_portions) if recipe_portions else None,
-                    "ingredients": recipe_ingredients,
-                }
             )
 
-        if view_mode == "recipe":
-            return Response({"view": "recipe", "rows": recipe_rows, "warnings": warnings})
-
-        supplier_rows = [
-            {
-                "supplier": supplier,
-                "ingredient": ingredient,
-                "supplier_code": supplier_code or None,
-                "qty_total": str(total),
-                "unit": unit,
-                "source_type": source_type,
-                "source_recipe_title": source_recipe_title or None,
-            }
-            for (supplier, ingredient, supplier_code, unit, source_type, source_recipe_title), total in sorted(
-                supplier_agg.items(),
-                key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][4], item[0][5]),
+        try:
+            result = build_service_order_list(request.user.organization_id, dishes)
+        except FichesUnavailable as exc:
+            return Response(
+                {"detail": f"Lista non disponibile: {exc}", "warnings": warnings},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        ]
-        return Response({"view": "supplier", "rows": supplier_rows, "warnings": warnings})
+        payload = {
+            "view": "recipe" if view_mode == "recipe" else "supplier",
+            "rows": result.rows if view_mode == "recipe" else result.supplier_rows,
+            "warnings": warnings + result.warnings,
+            "source": result.source,
+            "computed_at": result.computed_at,
+        }
+        return Response(payload)
