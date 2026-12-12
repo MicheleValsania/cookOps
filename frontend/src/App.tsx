@@ -82,6 +82,7 @@ type InvoiceRecord = {
     unit_price?: string | null;
     line_total?: string | null;
     vat_rate?: string | null;
+    vat_code?: string | null;
     note?: string | null;
   }>;
 };
@@ -6968,7 +6969,9 @@ function App() {
                             <td>{String(line.qty_value ?? line.quantity ?? "-")}</td>
                             <td>{String(line.unit_price ?? "-")}</td>
                             <td>{String(line.line_total ?? line.total ?? "-")}</td>
-                            <td>{String(line.vat_rate ?? line.vat ?? "-")}</td>
+                            <td title={line.vat_code ? t("ocr.vatCodeHint") : undefined}>
+                              {line.vat_rate ? String(line.vat_rate) : line.vat_code ? `${t("ocr.vatCode")} ${String(line.vat_code)}` : "-"}
+                            </td>
                             <td>{String(line.supplier_lot_code ?? line.lot ?? "-")}</td>
                             <td>{String(line.dlc_date ?? line.expiry_date ?? "-")}</td>
                           </tr>

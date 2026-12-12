@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import DocumentType, IntegrationDocument
 from apps.integration.services import einvoice
 from apps.integration.services.document_storage import read_document_bytes
@@ -64,6 +65,7 @@ def _build_schema_hint(document_type: str) -> dict[str, Any]:
         "unit_price": None,
         "line_total": None,
         "vat_rate": None,
+        "vat_code": None,
         "supplier_lot_code": None,
         "dlc_date": None,
         "note": None,
@@ -203,6 +205,8 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
         "Ice cream, gelato, sorbet and similar frozen desserts should be categorized as glaces. "
         "Other frozen items should be categorized as surgeles when the product name indicates frozen storage; words such as surgele, surgeles, surgelé, IQF, congelé or frozen are strong signals for surgeles even if the item is fish, meat or grocery. "
         "Use null when the category is not reasonably inferable from the product name. "
+        "vat_rate is a VAT percentage (e.g. 5.5, 10, 20). Some suppliers print a VAT code (1, 2, 3...) in the VAT column instead: "
+        "then put that value in vat_code and leave vat_rate null; never convert a code into a rate. "
         "Return compact JSON (single line) and omit optional fields that are null at line level. "
         "If supplier/site UUIDs are not present in the file, keep them as null. "
         f"Target schema: {json.dumps(schema_hint)}"
@@ -295,7 +299,8 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
     return ClaudeExtractionResult(
         status="succeeded",
         raw_payload={"response_text": output_text},
-        normalized_payload=normalized,
+        # A VAT code read as a rate (e.g. "4" on ATS invoices) is moved to vat_code: see services/vat.py.
+        normalized_payload=clean_payload_vat(normalized),
         confidence=None,
         extractor_version=model,
     )
