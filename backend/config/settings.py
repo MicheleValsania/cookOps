@@ -172,7 +172,7 @@ COOKOPS_CLIENT_IP_META_KEY = os.getenv("COOKOPS_CLIENT_IP_META_KEY", "HTTP_X_REA
 # Two ways to receive them (one is enough):
 # - Resend inbound on a subdomain (e.g. facture.chefside.fr: its own MX, Google Workspace on chefside.fr
 #   untouched): COOKOPS_RESEND_WEBHOOK_SECRETS (whsec_…, comma separated during a rotation) and
-#   COOKOPS_RESEND_API_KEY (Full access key of a Resend team used only for receiving); webhook URL /api/v1/integration/inbound-email/resend/.
+#   COOKOPS_RESEND_API_KEY (Resend "Full access" key: no read-only permission exists); webhook URL /api/v1/integration/inbound-email/resend/.
 # - Cloudflare Email Worker (infra/cloudflare-email-worker) on a domain with a catch-all rule (catch-all is
 #   apex-only on Cloudflare): COOKOPS_INBOUND_EMAIL_SECRETS, at least 32 characters each.
 COOKOPS_INBOUND_EMAIL_DOMAIN = os.getenv("COOKOPS_INBOUND_EMAIL_DOMAIN", "").strip().lower()

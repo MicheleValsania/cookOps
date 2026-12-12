@@ -54,9 +54,10 @@ Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
     record in Cloudflare DNS (name `facture` only: the MX/SPF of `chefside.fr` for Google Workspace and the
     records of `mail.chefside.fr` stay untouched). Create a webhook on `email.received` pointing to
     `https://<backend>/api/v1/integration/inbound-email/resend/` and an API key. Resend has only "Full access" and
-    "Sending access" keys, and reading received e-mails needs Full access: create the receiving subdomain and
-    this key in a **separate Resend team** (sending disabled on that domain), so that the key cannot send as
-    chefside.fr nor change the other domains. Web service variables: `COOKOPS_INBOUND_EMAIL_DOMAIN=facture.chefside.fr`,
+    "Sending access" keys, and reading received e-mails needs Full access: that key can also send from every
+    domain of the account and manage them. Accepted for Les Tournels (12/12): key only in Railway, named
+    "cookops-ricezione-fatture", replaced at the first doubt, last use checked in Resend. With more customers,
+    isolate receiving in its own account/plan. Web service variables: `COOKOPS_INBOUND_EMAIL_DOMAIN=facture.chefside.fr`,
     `COOKOPS_RESEND_WEBHOOK_SECRETS` (the webhook's `whsec_…`), `COOKOPS_RESEND_API_KEY`.
     Notes: received e-mails count in the same Resend quota as sent ones (shared with mail.chefside.fr); Resend
     stores data in the United States for 30 days (to record in the GDPR register for customers).

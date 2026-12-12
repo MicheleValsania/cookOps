@@ -9,9 +9,9 @@ Security:
 - webhook signed by Resend with Svix: base64 HMAC-SHA256 over "<svix-id>.<svix-timestamp>.<body>", key =
   base64 part of the `whsec_…` secret (COOKOPS_RESEND_WEBHOOK_SECRETS, two values during a rotation);
   events older or newer than 5 minutes are refused;
-- Resend has no read-only key: reading received e-mails needs a "Full access" key. Keep it in a Resend team
-  used only for the receiving subdomain (sending disabled there), so that a leaked key cannot send as
-  chefside.fr nor touch other domains. It lives in Railway, never in code;
+- Resend has no read-only key: reading received e-mails needs a "Full access" key, which can also send and
+  manage domains. It lives only in Railway (never in code), with a recognisable name, and is replaced at
+  the first doubt. When possible, isolate it in an account used only for receiving;
 - the message itself is downloaded from Resend by CookOps, never taken from the request.
 """
 
