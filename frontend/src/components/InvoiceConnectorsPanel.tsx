@@ -4,7 +4,8 @@ import { apiFetch } from "../api/client";
 import { errorMessage, isNetworkError, readApiError } from "../api/errors";
 import type { NoticeTone } from "../notice";
 
-// Automatic sources of purchase documents (a mailbox today; accounting platforms later).
+// Automatic sources of purchase documents. Recommended: a dedicated address the customer forwards invoices to
+// (no password stored). Fallback: CookOps reads a mailbox over IMAP. Accounting platforms later.
 // Documents they bring appear in the list of Acquisti, ready for review like an upload.
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -23,28 +24,31 @@ type ConnectorResult = {
   has_more?: boolean;
 };
 
-type EmailConfig = {
-  host: string;
-  port: number;
-  username: string;
-  folder: string;
-  allowed_senders: string[];
-  max_file_mb: number;
-  start_date: string;
-  ai_for_pdf: boolean;
+type ConnectorKind = "inbound_email" | "email_imap";
+
+type ConnectorConfig = {
+  host?: string;
+  port?: number;
+  username?: string;
+  folder?: string;
+  allowed_senders?: string[];
+  max_file_mb?: number;
+  start_date?: string;
+  ai_for_pdf?: boolean;
 };
 
 type Connector = {
   id: string;
   site: string;
   site_name: string;
-  kind: "email_imap";
+  kind: ConnectorKind;
   name: string;
   enabled: boolean;
   document_type: string;
-  config: EmailConfig;
+  config: ConnectorConfig;
   secret_env: string;
   secret_configured: boolean;
+  inbound_address: string;
   last_run_at: string | null;
   last_status: "never" | "running" | "ok" | "partial" | "error";
   last_result: ConnectorResult;
@@ -54,6 +58,7 @@ type Connector = {
 type SiteOption = { id: string; name: string };
 
 type FormState = {
+  kind: ConnectorKind;
   name: string;
   site: string;
   host: string;
@@ -76,8 +81,9 @@ const STATUS_CHIP: Record<Connector["last_status"], string> = {
   error: "report-alert",
 };
 
-function emptyForm(siteId: string): FormState {
+function emptyForm(siteId: string, kind: ConnectorKind): FormState {
   return {
+    kind,
     name: "",
     site: siteId,
     host: "",
@@ -93,11 +99,12 @@ function emptyForm(siteId: string): FormState {
 
 function formFromConnector(connector: Connector): FormState {
   return {
+    kind: connector.kind,
     name: connector.name,
     site: connector.site,
-    host: connector.config.host,
+    host: connector.config.host ?? "",
     port: String(connector.config.port ?? 993),
-    username: connector.config.username,
+    username: connector.config.username ?? "",
     folder: connector.config.folder || "INBOX",
     allowedSenders: (connector.config.allowed_senders ?? []).join(", "),
     secretEnv: connector.secret_env,
@@ -239,9 +246,38 @@ export function InvoiceConnectorsPanel({
     }
   }
 
-  function startCreate() {
+  function startCreate(kind: ConnectorKind) {
     setEditingId(null);
-    setForm(emptyForm(siteId || sites[0]?.id || ""));
+    setForm(emptyForm(siteId || sites[0]?.id || "", kind));
+  }
+
+  async function onCopyAddress(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      notify("ok", t("connectors.addressCopied"));
+    } catch {
+      // Clipboard refused (permissions, insecure context): the address stays selectable on screen.
+      notify("warn", t("connectors.copyFailed"));
+    }
+  }
+
+  async function onRegenerate(connector: Connector) {
+    if (!window.confirm(t("connectors.confirmRegenerate"))) return;
+    setBusyId(connector.id);
+    try {
+      const res = await apiFetch(`/integration/connectors/${connector.id}/regenerate-address/`, { method: "POST", body: "{}" });
+      if (!res.ok) {
+        notify("error", t("notice.opFailed", { op: t("connectors.opRegenerate"), detail: await readApiError(res) }).trim());
+        return;
+      }
+      const updated = (await res.json()) as Connector;
+      setConnectors((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
+      notify("warn", t("connectors.regenerated"));
+    } catch (error) {
+      failure("connectors.opRegenerate", error);
+    } finally {
+      setBusyId(null);
+    }
   }
 
   function startEdit(connector: Connector) {
@@ -253,21 +289,29 @@ export function InvoiceConnectorsPanel({
     event.preventDefault();
     if (!form) return;
     setSaving(true);
-    const payload = {
-      name: form.name.trim(),
-      site: form.site,
-      kind: "email_imap",
-      secret_env: form.secretEnv.trim().toUpperCase(),
-      config: {
-        host: form.host.trim(),
-        port: Number(form.port) || 993,
-        username: form.username.trim(),
-        folder: form.folder.trim() || "INBOX",
-        allowed_senders: form.allowedSenders,
-        ai_for_pdf: form.aiForPdf,
-        start_date: form.startDate,
-      },
-    };
+    const payload =
+      form.kind === "inbound_email"
+        ? {
+            name: form.name.trim(),
+            site: form.site,
+            kind: form.kind,
+            config: { allowed_senders: form.allowedSenders, ai_for_pdf: form.aiForPdf },
+          }
+        : {
+            name: form.name.trim(),
+            site: form.site,
+            kind: form.kind,
+            secret_env: form.secretEnv.trim().toUpperCase(),
+            config: {
+              host: form.host.trim(),
+              port: Number(form.port) || 993,
+              username: form.username.trim(),
+              folder: form.folder.trim() || "INBOX",
+              allowed_senders: form.allowedSenders,
+              ai_for_pdf: form.aiForPdf,
+              start_date: form.startDate,
+            },
+          };
     try {
       const res = await apiFetch(editingId ? `/integration/connectors/${editingId}/` : "/integration/connectors/", {
         method: editingId ? "PATCH" : "POST",
@@ -283,7 +327,13 @@ export function InvoiceConnectorsPanel({
       );
       setForm(null);
       setEditingId(null);
-      notify(saved.secret_configured ? "ok" : "warn", saved.secret_configured ? t("connectors.saved") : t("connectors.savedNoSecret", { env: saved.secret_env }));
+      if (!saved.secret_configured) {
+        notify("warn", t("connectors.savedNoSecret", { env: saved.secret_env }));
+      } else if (saved.kind === "inbound_email" && !editingId) {
+        notify("ok", t("connectors.inboundCreated"));
+      } else {
+        notify("ok", t("connectors.saved"));
+      }
     } catch (error) {
       failure("connectors.opSave", error);
     } finally {
@@ -301,9 +351,14 @@ export function InvoiceConnectorsPanel({
           <p className="muted">{t("connectors.desc")}</p>
         </div>
         {!form && (
-          <button type="button" onClick={startCreate}>
-            {t("connectors.addEmail")}
-          </button>
+          <div className="connector-add">
+            <button type="button" onClick={() => startCreate("inbound_email")}>
+              {t("connectors.addInbound")}
+            </button>
+            <button type="button" className="link-btn" onClick={() => startCreate("email_imap")}>
+              {t("connectors.addEmail")}
+            </button>
+          </div>
         )}
       </div>
 
@@ -314,15 +369,24 @@ export function InvoiceConnectorsPanel({
           const result = connector.last_result ?? {};
           const skipped = result.skipped_messages ?? [];
           const fileErrors = result.errors ?? [];
+          const inbound = connector.kind === "inbound_email";
           return (
             <article key={connector.id} className={`connector-card${connector.enabled ? "" : " is-disabled"}`}>
               <div className="connector-head">
                 <div>
                   <strong>{connector.name}</strong>
                   <div className="muted connector-meta">
-                    {t("connectors.kindEmail")} · {connector.config.username} @ {connector.config.host}
-                    {connector.config.folder && connector.config.folder !== "INBOX" ? ` · ${connector.config.folder}` : ""} ·{" "}
-                    {connector.site_name}
+                    {inbound ? (
+                      <>
+                        {t("connectors.kindInbound")} · {connector.site_name}
+                      </>
+                    ) : (
+                      <>
+                        {t("connectors.kindEmail")} · {connector.config.username} @ {connector.config.host}
+                        {connector.config.folder && connector.config.folder !== "INBOX" ? ` · ${connector.config.folder}` : ""} ·{" "}
+                        {connector.site_name}
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="connector-chips">
@@ -333,15 +397,32 @@ export function InvoiceConnectorsPanel({
                     </span>
                   )}
                   <span className={`status-chip status-chip--${STATUS_CHIP[connector.last_status]}`}>
-                    {t(`connectors.status.${connector.last_status}`)}
+                    {inbound && connector.last_status === "never"
+                      ? t("connectors.status.waiting")
+                      : t(`connectors.status.${connector.last_status}`)}
                   </span>
                 </div>
               </div>
 
+              {inbound &&
+                (connector.inbound_address ? (
+                  <div className="connector-address">
+                    <code>{connector.inbound_address}</code>
+                    <button type="button" onClick={() => void onCopyAddress(connector.inbound_address)}>
+                      {t("connectors.copy")}
+                    </button>
+                    <p className="muted">{t("connectors.inboundHowTo")}</p>
+                  </div>
+                ) : (
+                  <p className="connector-error">{t("connectors.domainMissing")}</p>
+                ))}
+
               {connector.last_run_at && (
                 <p className="connector-result">
                   <span className="muted">
-                    {t("connectors.lastRun", { when: new Date(connector.last_run_at).toLocaleString() })}
+                    {t(inbound ? "connectors.lastMessage" : "connectors.lastRun", {
+                      when: new Date(connector.last_run_at).toLocaleString(),
+                    })}
                   </span>{" "}
                   {connector.last_status !== "error" && summary(result)}
                 </p>
@@ -373,13 +454,24 @@ export function InvoiceConnectorsPanel({
               )}
 
               <div className="connector-actions">
-                <button
-                  type="button"
-                  onClick={() => void onRun(connector)}
-                  disabled={!connector.enabled || busyId === connector.id || connector.last_status === "running"}
-                >
-                  {busyId === connector.id ? t("connectors.running") : t("connectors.runNow")}
-                </button>
+                {inbound ? (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => void onRegenerate(connector)}
+                    disabled={busyId === connector.id}
+                  >
+                    {t("connectors.regenerate")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void onRun(connector)}
+                    disabled={!connector.enabled || busyId === connector.id || connector.last_status === "running"}
+                  >
+                    {busyId === connector.id ? t("connectors.running") : t("connectors.runNow")}
+                  </button>
+                )}
                 <button type="button" className="secondary-btn" onClick={() => startEdit(connector)} disabled={busyId === connector.id}>
                   {t("connectors.edit")}
                 </button>
@@ -397,7 +489,17 @@ export function InvoiceConnectorsPanel({
 
       {form && (
         <form className="connector-form" onSubmit={onSubmit}>
-          <h3>{editingId ? t("connectors.editTitle") : t("connectors.addEmail")}</h3>
+          <h3>
+            {form.kind === "inbound_email"
+              ? editingId
+                ? t("connectors.editInboundTitle")
+                : t("connectors.addInbound")
+              : editingId
+                ? t("connectors.editTitle")
+                : t("connectors.addEmail")}
+          </h3>
+          {form.kind === "inbound_email" && !editingId && <p className="muted">{t("connectors.inboundIntro")}</p>}
+          {form.kind === "email_imap" && !editingId && <p className="muted">{t("connectors.imapIntro")}</p>}
           <div className="connector-form-grid">
             <label>
               {t("connectors.fieldName")}
@@ -413,22 +515,26 @@ export function InvoiceConnectorsPanel({
                 ))}
               </select>
             </label>
-            <label>
-              {t("connectors.fieldHost")}
-              <input value={form.host} onChange={(e) => update({ host: e.target.value })} placeholder="imap.gmail.com" required />
-            </label>
-            <label>
-              {t("connectors.fieldPort")}
-              <input value={form.port} onChange={(e) => update({ port: e.target.value })} inputMode="numeric" />
-            </label>
-            <label>
-              {t("connectors.fieldUser")}
-              <input value={form.username} onChange={(e) => update({ username: e.target.value })} placeholder="fatture@…" required />
-            </label>
-            <label>
-              {t("connectors.fieldFolder")}
-              <input value={form.folder} onChange={(e) => update({ folder: e.target.value })} />
-            </label>
+            {form.kind === "email_imap" && (
+              <>
+                <label>
+                  {t("connectors.fieldHost")}
+                  <input value={form.host} onChange={(e) => update({ host: e.target.value })} placeholder="imap.gmail.com" required />
+                </label>
+                <label>
+                  {t("connectors.fieldPort")}
+                  <input value={form.port} onChange={(e) => update({ port: e.target.value })} inputMode="numeric" />
+                </label>
+                <label>
+                  {t("connectors.fieldUser")}
+                  <input value={form.username} onChange={(e) => update({ username: e.target.value })} placeholder="fatture@…" required />
+                </label>
+                <label>
+                  {t("connectors.fieldFolder")}
+                  <input value={form.folder} onChange={(e) => update({ folder: e.target.value })} />
+                </label>
+              </>
+            )}
             <label className="connector-form-wide">
               {t("connectors.fieldSenders")}
               <input
@@ -438,16 +544,20 @@ export function InvoiceConnectorsPanel({
               />
               <span className="muted">{t("connectors.fieldSendersHint")}</span>
             </label>
-            <label className="connector-form-wide">
-              {t("connectors.fieldSecret")}
-              <input value={form.secretEnv} onChange={(e) => update({ secretEnv: e.target.value })} required />
-              <span className="muted">{t("connectors.fieldSecretHint", { prefix: SECRET_PREFIX })}</span>
-            </label>
-            <label>
-              {t("connectors.fieldStart")}
-              <input type="date" value={form.startDate} onChange={(e) => update({ startDate: e.target.value })} />
-              <span className="muted">{t("connectors.fieldStartHint")}</span>
-            </label>
+            {form.kind === "email_imap" && (
+              <>
+                <label className="connector-form-wide">
+                  {t("connectors.fieldSecret")}
+                  <input value={form.secretEnv} onChange={(e) => update({ secretEnv: e.target.value })} required />
+                  <span className="muted">{t("connectors.fieldSecretHint", { prefix: SECRET_PREFIX })}</span>
+                </label>
+                <label>
+                  {t("connectors.fieldStart")}
+                  <input type="date" value={form.startDate} onChange={(e) => update({ startDate: e.target.value })} />
+                  <span className="muted">{t("connectors.fieldStartHint")}</span>
+                </label>
+              </>
+            )}
             <label className="checkline">
               <input type="checkbox" checked={form.aiForPdf} onChange={(e) => update({ aiForPdf: e.target.checked })} />
               {t("connectors.fieldAi")}

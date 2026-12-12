@@ -44,7 +44,18 @@ Purpose: keeps Traccia's cleaning tasks generated 14 days ahead for every active
 (`manage.py generate_cleaning_schedules`). Safe to run several times: it never duplicates tasks.
 Needs the same variables as the web service, including `TRACCIA_API_BASE_URL` and `TRACCIA_API_KEY`.
 
-### 4. Invoice connectors cron service (mailbox)
+### 4. Invoice connectors cron service
+
+Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
+
+- **Dedicated address (recommended)**: each customer gets `<random>@COOKOPS_INBOUND_EMAIL_DOMAIN` and forwards
+  invoices there. Messages are received by Cloudflare Email Routing and posted, signed, to
+  `/api/v1/integration/inbound-email/` by the Worker in `infra/cloudflare-email-worker` (setup in its README).
+  Web service variables: `COOKOPS_INBOUND_EMAIL_DOMAIN`, `COOKOPS_INBOUND_EMAIL_SECRETS`. The cron below reads
+  with the AI the plain PDFs that arrived there.
+- **IMAP mailbox (fallback)**: CookOps reads a mailbox with an app password (variables below).
+
+Cron service:
 
 - Root directory: `backend`
 - Start command: `bash railway/run-connectors-cron.sh`

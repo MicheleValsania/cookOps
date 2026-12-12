@@ -7,8 +7,8 @@ from rest_framework.views import APIView
 
 from apps.core.api.tenancy import organization_id_for
 from apps.integration.api.v1.serializers import InvoiceConnectorSerializer
-from apps.integration.models import InvoiceConnector
-from apps.integration.services.invoice_connectors import ConnectorBusy, run_connector
+from apps.integration.models import ConnectorKind, InvoiceConnector
+from apps.integration.services.invoice_connectors import ConnectorBusy, assign_new_inbound_address, run_connector
 
 # A button press must answer within the web server timeout: few messages, and no AI reading
 # (plain PDFs are read by the automatic run or with "Estrai" in Acquisti).
@@ -60,3 +60,16 @@ class InvoiceConnectorRunView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         connector.refresh_from_db()
         return Response(InvoiceConnectorSerializer(connector).data)
+
+
+class InvoiceConnectorRegenerateAddressView(APIView):
+    """New random address for a dedicated-address source: whoever knows the old one is cut off."""
+
+    def post(self, request, connector_id):
+        connector = get_object_or_404(_tenant_connectors(request), id=connector_id)
+        if connector.kind != ConnectorKind.INBOUND_EMAIL:
+            return Response({"detail": "Solo le fonti con indirizzo dedicato hanno un indirizzo."}, status=status.HTTP_400_BAD_REQUEST)
+        assign_new_inbound_address(connector)
+        connector.refresh_from_db()
+        return Response(InvoiceConnectorSerializer(connector).data)
+

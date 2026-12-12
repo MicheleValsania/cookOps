@@ -12,7 +12,8 @@ from rest_framework.test import APITestCase
 from apps.catalog.models import Supplier
 from apps.core.models import Organization, Site
 from apps.integration.connectors.base import ConnectorError, secret_from_env
-from apps.integration.connectors.email_imap import EmailImapConnector, sender_allowed
+from apps.integration.connectors.email_imap import EmailImapConnector
+from apps.integration.connectors.mime import sender_allowed
 from apps.integration.models import IntegrationDocument, InvoiceConnector
 from apps.integration.services.invoice_connectors import run_connector
 from apps.integration.tests.test_einvoice_import import CII_INVOICE, facturx_pdf

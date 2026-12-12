@@ -23,8 +23,10 @@ from apps.integration.api.v1.haccp_views import (
 from apps.integration.api.v1.connector_views import (
     InvoiceConnectorDetailView,
     InvoiceConnectorListCreateView,
+    InvoiceConnectorRegenerateAddressView,
     InvoiceConnectorRunView,
 )
+from apps.integration.api.v1.inbound_email_views import inbound_email_webhook
 from apps.integration.api.v1.fiches_link_views import FichesProductLinksView, FichesSupplierLinksView
 from apps.integration.api.v1.cleaning_views import (
     CleaningBatchCompleteView,
@@ -58,6 +60,12 @@ router = DefaultRouter()
 router.register("integration/documents", IntegrationDocumentViewSet, basename="integration-document")
 
 urlpatterns = [
+    path("integration/inbound-email/", inbound_email_webhook, name="integration-inbound-email"),
+    path(
+        "integration/connectors/<uuid:connector_id>/regenerate-address/",
+        InvoiceConnectorRegenerateAddressView.as_view(),
+        name="integration-connector-regenerate-address",
+    ),
     path("integration/connectors/", InvoiceConnectorListCreateView.as_view(), name="integration-connectors"),
     path(
         "integration/connectors/<uuid:connector_id>/",
