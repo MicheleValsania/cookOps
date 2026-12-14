@@ -3238,3 +3238,29 @@ body.has-full-page-panel::after {
   border-color: #ef4444;
   color: #ffffff;
 }
+
+.cleaning-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cleaning-add-row button {
+  width: auto;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.cleaning-frequent {
+  margin: 6px 0;
+}
+
+.cleaning-frequent summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 0;
+}
+
+.cleaning-selection .cleaning-chips {
+  margin-bottom: 0;
+}

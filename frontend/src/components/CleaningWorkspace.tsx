@@ -176,7 +176,8 @@ export function CleaningWorkspace({
   const [elementCategory, setElementCategory] = useState("");
   const [elementProcedure, setElementProcedure] = useState("");
   const [elementZoneIds, setElementZoneIds] = useState<string[]>([]);
-  const [suggestionKeys, setSuggestionKeys] = useState<string[]>([]);
+  // Names waiting to be added (create mode): from the suggestions or typed freely.
+  const [pendingNames, setPendingNames] = useState<string[]>([]);
 
   // Library forms
   const [editingCategoryId, setEditingCategoryId] = useState("");
@@ -458,7 +459,28 @@ export function CleaningWorkspace({
 
   // ----- Elements -----
   const existingNames = new Set(elements.map((item) => item.name.trim().toLowerCase()));
-  const suggestions = SUGGESTED_ELEMENTS.filter((key) => !existingNames.has(t(`cleaning.suggest.${key}`).trim().toLowerCase()));
+  const suggestionNames = SUGGESTED_ELEMENTS.map((key) => t(`cleaning.suggest.${key}`)).filter(
+    (name) => !existingNames.has(name.trim().toLowerCase()),
+  );
+  const isPending = (name: string) => pendingNames.some((item) => item.toLowerCase() === name.trim().toLowerCase());
+  // The typed name counts too, so pressing "Add" without Enter still adds it.
+  function withName(list: string[], name: string) {
+    const typed = name.trim();
+    // "cappa" typed by hand becomes the suggestion "Cappa": same element, same spelling.
+    const clean = suggestionNames.find((item) => item.toLowerCase() === typed.toLowerCase()) ?? typed;
+    return clean && !list.some((item) => item.toLowerCase() === clean.toLowerCase()) ? [...list, clean] : list;
+  }
+  function addPending(name: string) {
+    setPendingNames((current) => withName(current, name));
+    setElementName("");
+  }
+  function togglePending(name: string) {
+    setPendingNames((current) =>
+      current.some((item) => item.toLowerCase() === name.toLowerCase())
+        ? current.filter((item) => item.toLowerCase() !== name.toLowerCase())
+        : [...current, name],
+    );
+  }
   const plansCount = (elementId: string) => plans.filter((plan) => plan.element === elementId).length;
 
   // Elements by zone, in the order of the zones; an element in two zones appears under both.
@@ -495,7 +517,7 @@ export function CleaningWorkspace({
     setElementCategory("");
     setElementProcedure("");
     setElementZoneIds([]);
-    setSuggestionKeys([]);
+    setPendingNames([]);
   }
 
   function openEditElement(element: CleaningElement) {
@@ -504,7 +526,7 @@ export function CleaningWorkspace({
     setElementCategory(element.category || "");
     setElementProcedure(element.procedure || "");
     setElementZoneIds(element.areas.map((area) => area.sector_id));
-    setSuggestionKeys([]);
+    setPendingNames([]);
   }
 
   async function onSaveElements(e: FormEvent) {
@@ -512,7 +534,7 @@ export function CleaningWorkspace({
     if (!siteId) return;
     const names = editingElementId
       ? [elementName.trim()]
-      : [elementName.trim(), ...suggestionKeys.map((key) => t(`cleaning.suggest.${key}`))].filter(Boolean);
+      : withName(pendingNames, elementName);
     if (!names.length || !names[0]) {
       notifyWarn(t("cleaning.elementNameRequired"));
       return;
@@ -957,41 +979,85 @@ export function CleaningWorkspace({
             canExpand={false}
           >
             <form onSubmit={(e) => void onSaveElements(e)} className="cleaning-form">
-              {!editingElementId && suggestions.length > 0 ? (
+              {editingElementId ? (
                 <>
-                  <label>{t("cleaning.suggestions")}</label>
-                  <p className="muted">{t("cleaning.suggestionsHint")}</p>
-                  <div className="cleaning-chips">
-                    {suggestions.map((key) => {
-                      const on = suggestionKeys.includes(key);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          className={on ? "cleaning-chip cleaning-chip--on" : "cleaning-chip"}
-                          aria-pressed={on}
-                          onClick={() => setSuggestionKeys(on ? suggestionKeys.filter((item) => item !== key) : [...suggestionKeys, key])}
-                        >
-                          {on ? "✓ " : ""}{t(`cleaning.suggest.${key}`)}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <label>{t("cleaning.elementName")}</label>
+                  <input value={elementName} onChange={(e) => setElementName(e.target.value)} maxLength={200} />
                 </>
-              ) : null}
-              <label>{editingElementId ? t("cleaning.elementName") : t("cleaning.otherElement")}</label>
-              <input
-                value={elementName}
-                onChange={(e) => setElementName(e.target.value)}
-                placeholder={t("cleaning.elementNamePlaceholder")}
-                maxLength={200}
-              />
-              {!editingElementId && (suggestionKeys.length > 0 || elementName.trim()) ? (
-                <div className="cleaning-selection">
-                  <strong>{t("cleaning.toAdd")}</strong>{" "}
-                  {[...suggestionKeys.map((key) => t(`cleaning.suggest.${key}`)), elementName.trim()].filter(Boolean).join(", ")}
-                </div>
-              ) : null}
+              ) : (
+                <>
+                  <label>{t("cleaning.elementSearch")}</label>
+                  <div className="cleaning-add-row">
+                    <input
+                      list="cleaning-suggestions"
+                      value={elementName}
+                      maxLength={200}
+                      placeholder={t("cleaning.elementSearchPlaceholder")}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        // Picking a suggestion from the list adds it at once; typing only fills the field.
+                        const picked = (e.nativeEvent as InputEvent).inputType === "insertReplacementText" || !(e.nativeEvent as InputEvent).inputType;
+                        if (picked && suggestionNames.includes(value)) addPending(value);
+                        else setElementName(value);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addPending(elementName);
+                        }
+                      }}
+                    />
+                    <button type="button" onClick={() => addPending(elementName)} disabled={!elementName.trim()}>
+                      {t("cleaning.addToList")}
+                    </button>
+                  </div>
+                  <datalist id="cleaning-suggestions">
+                    {suggestionNames.filter((name) => !isPending(name)).map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                  {pendingNames.length > 0 ? (
+                    <div className="cleaning-selection">
+                      <strong>{t("cleaning.toAdd")}</strong>
+                      <div className="cleaning-chips">
+                        {pendingNames.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            className="cleaning-chip cleaning-chip--on"
+                            onClick={() => togglePending(name)}
+                            aria-label={t("cleaning.removeFromList", { name })}
+                          >
+                            {name} ×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {suggestionNames.length > 0 ? (
+                    <details className="cleaning-frequent">
+                      <summary>{t("cleaning.suggestions")} ({suggestionNames.length})</summary>
+                      <p className="muted">{t("cleaning.suggestionsHint")}</p>
+                      <div className="cleaning-chips">
+                        {suggestionNames.map((name) => {
+                          const on = isPending(name);
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              className={on ? "cleaning-chip cleaning-chip--on" : "cleaning-chip"}
+                              aria-pressed={on}
+                              onClick={() => togglePending(name)}
+                            >
+                              {on ? "✓ " : ""}{name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  ) : null}
+                </>
+              )}
               <label>{t("cleaning.elementZones")}</label>
               {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
               <label>{t("cleaning.elementCategory")}</label>
@@ -1009,12 +1075,12 @@ export function CleaningWorkspace({
                 ))}
               </select>
               <div className="entry-actions">
-                <button type="submit" disabled={disabled || (!elementName.trim() && suggestionKeys.length === 0)}>
+                <button type="submit" disabled={disabled || (!elementName.trim() && pendingNames.length === 0)}>
                   {editingElementId
                     ? t("connectors.save")
-                    : t("cleaning.addCount", { count: suggestionKeys.length + (elementName.trim() ? 1 : 0) })}
+                    : t("cleaning.addCount", { count: withName(pendingNames, elementName).length })}
                 </button>
-                {editingElementId || suggestionKeys.length || elementName ? (
+                {editingElementId || pendingNames.length || elementName ? (
                   <button type="button" onClick={resetElementForm}>{t("connectors.cancel")}</button>
                 ) : null}
               </div>
