@@ -730,6 +730,20 @@ function getTodayIsoDate() {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Date ranges: the end follows the start. Choosing a start after the end moves the end to the start;
+ * choosing an end before the start moves the start to the end. ISO dates compare as strings.
+ */
+function changeRangeStart(value: string, end: string, setStart: (v: string) => void, setEnd: (v: string) => void) {
+  setStart(value);
+  if (value && end && end < value) setEnd(value);
+}
+
+function changeRangeEnd(value: string, start: string, setStart: (v: string) => void, setEnd: (v: string) => void) {
+  setEnd(value);
+  if (value && start && value < start) setStart(value);
+}
+
 function readReportFilters() {
   try {
     const raw = localStorage.getItem(REPORT_FILTERS_STORAGE_KEY);
@@ -1142,8 +1156,9 @@ function App() {
   const [haccpView, setHaccpView] = useState<HaccpViewKey>("temperature");
   const [selectedHaccpDocumentId, setSelectedHaccpDocumentId] = useState("");
   const [traceabilityImportStatus, setTraceabilityImportStatus] = useState("");
-  const [reportDateFrom, setReportDateFrom] = useState(() => String(readReportFilters()?.date_from ?? getTodayIsoDate().slice(0, 8) + "01"));
-  const [reportDateTo, setReportDateTo] = useState(() => String(readReportFilters()?.date_to ?? getTodayIsoDate()));
+  // Reports open on today; the other filters are remembered.
+  const [reportDateFrom, setReportDateFrom] = useState(getTodayIsoDate);
+  const [reportDateTo, setReportDateTo] = useState(getTodayIsoDate);
   const [reportReviewStatus, setReportReviewStatus] = useState(() => String(readReportFilters()?.review_status ?? "all"));
   const [reportSearch, setReportSearch] = useState(() => String(readReportFilters()?.search ?? ""));
   const [reportOnlyAnomalies, setReportOnlyAnomalies] = useState(() => Boolean(readReportFilters()?.only_anomalies ?? false));
@@ -1381,9 +1396,10 @@ function App() {
 
   useEffect(() => {
     if (nav !== "haccp" && nav !== "tracciabilita" && nav !== "dashboard" && nav !== "report") return;
-    if (!siteId) return;
+    // Wait for the site list and for a site that is in it (a site remembered by the browser may be gone).
+    if (!siteId || !sites.some((site) => site.id === siteId)) return;
     void loadHaccpData();
-  }, [nav, siteId]);
+  }, [nav, siteId, sites]);
 
   useEffect(() => {
     if (!isTraceabilityReconciliationPage) return;
@@ -2064,6 +2080,9 @@ function App() {
       notifyWarn(t("validation.selectSite"));
       return false;
     }
+    // The site list may not be loaded yet (the selected site is restored from the browser at start-up):
+    // the caller runs again once it is, so no warning here.
+    if (sites.length === 0) return false;
     const site = sites.find((item) => item.id === resolvedSiteId);
     if (!site) {
       notifyWarn(t("msg.siteNotInSession", { id: resolvedSiteId }));
@@ -5191,7 +5210,7 @@ function App() {
   }
 
   function resetReportFilters() {
-    setReportDateFrom(getTodayIsoDate().slice(0, 8) + "01");
+    setReportDateFrom(getTodayIsoDate());
     setReportDateTo(getTodayIsoDate());
     setReportReviewStatus("all");
     setReportSearch("");
@@ -5229,7 +5248,45 @@ function App() {
   }
 
   function renderTemperatureStatusChip(isAlert: boolean) {
-    return <span className={`status-chip ${isAlert ? "status-chip--report-alert" : "status-chip--report-ok"}`}>{isAlert ? "Fuori soglia" : "OK"}</span>;
+    return (
+      <span className={`status-chip ${isAlert ? "status-chip--report-alert" : "status-chip--report-ok"}`}>
+        {t(isAlert ? "report.temp.alert" : "report.temp.ok")}
+      </span>
+    );
+  }
+
+  // Source of a reading as Traccia sends it (backend/core/serializers.py, SOURCE_CHOICES there).
+  function temperatureSourceLabel(source: string | null | undefined) {
+    const key = String(source || "").trim().toUpperCase();
+    if (key === "MANUAL_PRESET") return t("report.temp.sourceManual");
+    if (key === "MANUAL_OUT_OF_RANGE") return t("report.temp.sourceManualOutOfRange");
+    if (key === "OCR_PHOTO_CONFIRMED") return t("report.temp.sourcePhoto");
+    return source || "-";
+  }
+
+  // Same columns, in the same order, on screen, in print/PDF and in the CSV export.
+  function temperatureReportHeaders() {
+    return [
+      t("report.temp.sector"),
+      t("report.temp.coldPoint"),
+      t("report.temp.temperature"),
+      t("report.temp.status"),
+      t("report.temp.reference"),
+      t("report.temp.observedAt"),
+      t("report.temp.source"),
+    ];
+  }
+
+  function temperatureReportCells(row: (typeof filteredTemperatureReportRows)[number]) {
+    return [
+      row.sector_name || "-",
+      row.cold_point_name || row.register_name || "-",
+      `${row.temperature_celsius || "-"} ${row.unit || "C"}`,
+      t(row.isAlert ? "report.temp.alert" : "report.temp.ok"),
+      row.reference_temperature_celsius || "-",
+      String(row.observed_at ?? "-").replace("T", " ").slice(0, 19),
+      temperatureSourceLabel(row.source),
+    ];
   }
 
   function renderReconciliationStatusChip(value: string) {
@@ -6309,11 +6366,11 @@ function App() {
                 <div className="grid grid-2">
                   <div>
                     <label>{t("orders.dateFrom")}</label>
-                    <input type="date" value={comandaDateFrom} onChange={(e) => setComandaDateFrom(e.target.value)} />
+                    <input type="date" value={comandaDateFrom} onChange={(e) => changeRangeStart(e.target.value, comandaDateTo, setComandaDateFrom, setComandaDateTo)} />
                   </div>
                   <div>
                     <label>{t("orders.dateTo")}</label>
-                    <input type="date" value={comandaDateTo} onChange={(e) => setComandaDateTo(e.target.value)} />
+                    <input type="date" value={comandaDateTo} min={comandaDateFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, comandaDateFrom, setComandaDateFrom, setComandaDateTo)} />
                   </div>
                 </div>
                 <div className="grid grid-2">
@@ -7632,17 +7689,9 @@ function App() {
                       type="button"
                       onClick={() =>
                         exportPdfReport(
-                          "Report temperature",
-                          ["Settore", "Punto freddo", "Temperatura", "Riferimento", "Rilevata il", "Sorgente", "Stato"],
-                          filteredTemperatureReportRows.map((row) => [
-                            row.sector_name || "-",
-                            row.cold_point_name || row.register_name || "-",
-                            `${row.temperature_celsius || "-"} ${row.unit || "C"}`,
-                            row.reference_temperature_celsius || "-",
-                            String(row.observed_at ?? "-").replace("T", " ").slice(0, 19),
-                            row.source || "-",
-                            row.isAlert ? "Fuori soglia" : "OK",
-                          ])
+                          t("report.temp.title"),
+                          temperatureReportHeaders(),
+                          filteredTemperatureReportRows.map(temperatureReportCells)
                         )
                       }
                     >
@@ -7653,16 +7702,8 @@ function App() {
                       onClick={() =>
                         exportCsv(
                           `report-temperature-${reportDateFrom || "all"}-${reportDateTo || "all"}.csv`,
-                          ["Settore", "Punto freddo", "Temperatura", "Riferimento", "Rilevata il", "Sorgente", "Stato"],
-                          filteredTemperatureReportRows.map((row) => [
-                            row.sector_name || "-",
-                            row.cold_point_name || row.register_name || "-",
-                            `${row.temperature_celsius || "-"} ${row.unit || "C"}`,
-                            row.reference_temperature_celsius || "-",
-                            String(row.observed_at ?? "-").replace("T", " ").slice(0, 19),
-                            row.source || "-",
-                            row.isAlert ? "Fuori soglia" : "OK",
-                          ])
+                          temperatureReportHeaders(),
+                          filteredTemperatureReportRows.map(temperatureReportCells)
                         )
                       }
                     >
@@ -7677,11 +7718,11 @@ function App() {
                 <div className="grid grid-2">
                   <div>
                     <label>Data da</label>
-                    <input type="date" value={reportDateFrom} onChange={(e) => setReportDateFrom(e.target.value)} />
+                    <input type="date" value={reportDateFrom} onChange={(e) => changeRangeStart(e.target.value, reportDateTo, setReportDateFrom, setReportDateTo)} />
                   </div>
                   <div>
                     <label>Data a</label>
-                    <input type="date" value={reportDateTo} onChange={(e) => setReportDateTo(e.target.value)} />
+                    <input type="date" value={reportDateTo} min={reportDateFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, reportDateFrom, setReportDateFrom, setReportDateTo)} />
                   </div>
                   <div>
                     <label>Stato</label>
@@ -7778,35 +7819,31 @@ function App() {
 
                 <section className="panel">
                   <div className="doc-preview__head">
-                    <h2>2. Report temperature</h2>
+                    <h2>2. {t("report.temp.title")}</h2>
                   </div>
-                  <p className="muted">Rilevazioni temperatura eseguite, con evidenza delle misure sopra il riferimento.</p>
+                  <p className="muted">{t("report.temp.intro")}</p>
                   {filteredTemperatureReportRows.length === 0 ? (
-                    <p className="muted">Nessuna rilevazione temperatura disponibile.</p>
+                    <p className="muted">{t("report.temp.empty")}</p>
                   ) : (
                     <div className="sheet-wrap">
                       <table className="sheet-table">
                         <thead>
                           <tr>
-                            <th>Settore</th>
-                            <th>Punto freddo</th>
-                            <th>Temperatura</th>
-                            <th>Riferimento</th>
-                            <th>Rilevata il</th>
-                            <th>Sorgente</th>
-                            <th>Stato</th>
+                            {temperatureReportHeaders().map((header) => (
+                              <th key={header}>{header}</th>
+                            ))}
                           </tr>
                         </thead>
                         <tbody>
                           {filteredTemperatureReportRows.slice(0, 120).map((row) => (
-                            <tr key={row.id}>
+                            <tr key={row.id} className={row.isAlert ? "report-row--alert" : undefined}>
                               <td>{row.sector_name || "-"}</td>
                               <td>{row.cold_point_name || row.register_name || "-"}</td>
                               <td>{row.temperature_celsius || "-"} {row.unit || "C"}</td>
+                              <td>{renderTemperatureStatusChip(row.isAlert)}</td>
                               <td>{row.reference_temperature_celsius || "-"}</td>
                               <td>{String(row.observed_at ?? "-").replace("T", " ").slice(0, 19)}</td>
-                              <td>{row.source || "-"}</td>
-                              <td>{renderTemperatureStatusChip(row.isAlert)}</td>
+                              <td>{temperatureSourceLabel(row.source)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -8355,11 +8392,11 @@ function App() {
               <div className="grid grid-2">
                 <div>
                   <label>{t("menuEditor.validFrom")}</label>
-                  <input type="date" value={entryValidFrom} onChange={(e) => setEntryValidFrom(e.target.value)} />
+                  <input type="date" value={entryValidFrom} onChange={(e) => changeRangeStart(e.target.value, entryValidTo, setEntryValidFrom, setEntryValidTo)} />
                 </div>
                 <div>
                   <label>{t("menuEditor.validTo")}</label>
-                  <input type="date" value={entryValidTo} onChange={(e) => setEntryValidTo(e.target.value)} />
+                  <input type="date" value={entryValidTo} min={entryValidFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, entryValidFrom, setEntryValidFrom, setEntryValidTo)} />
                 </div>
               </div>
               <button type="submit">{editingEntryId ? t("menuEditor.saveReplacement") : t("menuEditor.addEntry")}</button>
