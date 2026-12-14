@@ -461,6 +461,28 @@ export function CleaningWorkspace({
   const suggestions = SUGGESTED_ELEMENTS.filter((key) => !existingNames.has(t(`cleaning.suggest.${key}`).trim().toLowerCase()));
   const plansCount = (elementId: string) => plans.filter((plan) => plan.element === elementId).length;
 
+  // Elements by zone, in the order of the zones; an element in two zones appears under both.
+  const elementsByZone = (() => {
+    const byName = (a: CleaningElement, b: CleaningElement) => a.name.localeCompare(b.name);
+    const groups = sectors
+      .map((sector) => ({
+        key: sector.id,
+        label: sector.name,
+        items: elements.filter((element) => element.areas.some((area) => area.sector_id === sector.id)).sort(byName),
+      }))
+      .filter((group) => group.items.length > 0);
+    const known = new Set(sectors.map((sector) => sector.id));
+    const elsewhere = elements.filter((element) => !element.areas.some((area) => known.has(area.sector_id))).sort(byName);
+    return elsewhere.length ? [...groups, { key: "none", label: t("cleaning.noZone"), items: elsewhere }] : groups;
+  })();
+  const plansByZone = sortedPlans.reduce<Array<{ label: string; items: CleaningPlan[] }>>((acc, plan) => {
+    const label = plan.sector_name || t("cleaning.noZone");
+    const last = acc[acc.length - 1];
+    if (last && last.label === label) last.items.push(plan);
+    else acc.push({ label, items: [plan] });
+    return acc;
+  }, []);
+
   function zonesPayload(zoneIds: string[]) {
     return zoneIds
       .map((zoneId, index) => ({ sector_id: zoneId, sector_name: sectorName(zoneId), sort_order: index }))
@@ -513,7 +535,10 @@ export function CleaningWorkspace({
           return;
         }
       } else {
-        for (const name of names) {
+        // One element per name: to clean it in another zone too, edit its zones.
+        const already = names.filter((name) => existingNames.has(name.trim().toLowerCase()));
+        const fresh = names.filter((name) => !existingNames.has(name.trim().toLowerCase()));
+        for (const name of fresh) {
           const res = await apiFetch("/haccp/cleaning/elements/", {
             method: "POST",
             body: JSON.stringify({ site: siteId, name, ...shared }),
@@ -524,7 +549,8 @@ export function CleaningWorkspace({
             return;
           }
         }
-        notifyOk(t("cleaning.elementsAdded", { count: names.length }));
+        if (already.length) notifyWarn(t("cleaning.elementExists", { count: fresh.length, names: already.join(", ") }));
+        else notifyOk(t("cleaning.elementsAdded", { count: fresh.length }));
       }
       resetElementForm();
       await loadAll();
@@ -884,8 +910,12 @@ export function CleaningWorkspace({
                     <th>{t("common.action")}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {sortedPlans.map((plan) => {
+                {plansByZone.map((group) => (
+                <tbody key={group.label}>
+                  <tr className="cleaning-zone-row">
+                    <th colSpan={8}>{group.label} <span className="muted">({group.items.length})</span></th>
+                  </tr>
+                  {group.items.map((plan) => {
                     const element = elementOf(plan.element);
                     return (
                       <tr key={plan.id} className={plan.is_active === false ? "cleaning-row--inactive" : undefined}>
@@ -911,6 +941,7 @@ export function CleaningWorkspace({
                     );
                   })}
                 </tbody>
+                ))}
               </table>
             )}
           </Panel>
@@ -941,7 +972,7 @@ export function CleaningWorkspace({
                           aria-pressed={on}
                           onClick={() => setSuggestionKeys(on ? suggestionKeys.filter((item) => item !== key) : [...suggestionKeys, key])}
                         >
-                          {t(`cleaning.suggest.${key}`)}
+                          {on ? "✓ " : ""}{t(`cleaning.suggest.${key}`)}
                         </button>
                       );
                     })}
@@ -955,6 +986,12 @@ export function CleaningWorkspace({
                 placeholder={t("cleaning.elementNamePlaceholder")}
                 maxLength={200}
               />
+              {!editingElementId && (suggestionKeys.length > 0 || elementName.trim()) ? (
+                <div className="cleaning-selection">
+                  <strong>{t("cleaning.toAdd")}</strong>{" "}
+                  {[...suggestionKeys.map((key) => t(`cleaning.suggest.${key}`)), elementName.trim()].filter(Boolean).join(", ")}
+                </div>
+              ) : null}
               <label>{t("cleaning.elementZones")}</label>
               {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
               <label>{t("cleaning.elementCategory")}</label>
@@ -999,9 +1036,13 @@ export function CleaningWorkspace({
                     <th>{t("common.action")}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {[...elements].sort((a, b) => a.name.localeCompare(b.name)).map((element) => (
-                    <tr key={element.id}>
+                {elementsByZone.map((group) => (
+                <tbody key={group.key}>
+                  <tr className="cleaning-zone-row">
+                    <th colSpan={6}>{group.label} <span className="muted">({group.items.length})</span></th>
+                  </tr>
+                  {group.items.map((element) => (
+                    <tr key={`${group.key}-${element.id}`}>
                       <td>{element.name}</td>
                       <td>{element.areas.map((area) => area.sector_name).join(", ") || "-"}</td>
                       <td>{categoryName_(element.category) || "-"}</td>
@@ -1018,6 +1059,7 @@ export function CleaningWorkspace({
                     </tr>
                   ))}
                 </tbody>
+                ))}
               </table>
             )}
           </Panel>

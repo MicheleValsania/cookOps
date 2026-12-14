@@ -3216,3 +3216,25 @@ body.has-full-page-panel::after {
   margin: 4px 0;
   padding-left: 20px;
 }
+
+.cleaning-zone-row th {
+  padding-top: 14px;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  text-align: left;
+  border-bottom: 2px solid var(--accent-strong);
+}
+
+.cleaning-selection {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+.cleaning-workspace .entry-actions > .danger-btn {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
