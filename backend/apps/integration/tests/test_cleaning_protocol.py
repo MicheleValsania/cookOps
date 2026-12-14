@@ -26,11 +26,11 @@ class CategoryProtocolTests(APITestCase):
         self.kitchen = str(uuid.uuid4())
         self.pizzeria = str(uuid.uuid4())
 
-    def add_routine(self, procedure, cadence, due_time="22:00", dry_run=False):
+    def add_routine(self, procedure, cadence, due_time="22:00", dry_run=False, **extra):
         url = "/api/v1/haccp/cleaning/routines/" + ("?dry_run=1" if dry_run else "")
         return self.client.post(
             url,
-            {"category": str(self.category.id), "procedure": str(procedure.id), "cadence": cadence, "due_time": due_time},
+            {"category": str(self.category.id), "procedure": str(procedure.id), "cadence": cadence, "due_time": due_time, **extra},
             format="json",
         )
 
@@ -51,12 +51,13 @@ class CategoryProtocolTests(APITestCase):
 
     def test_an_element_gets_one_plan_per_routine_and_zone(self):
         self.add_routine(self.wipe, "daily")
-        self.add_routine(self.full, "weekly", "15:00")
+        self.add_routine(self.full, "weekly", "15:00", executed_by="Commis", checked_by="Chef", source_note="GBPH 2015 p. 22")
         response = self.add_element("Table réfrigérée", [(self.kitchen, "Cuisine"), (self.pizzeria, "Pizzeria")])
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["protocol"]["created"], 4)
         self.assertEqual(self.plans(is_active=True).count(), 4)
         titles = {row["title"] for row in self.traccia.rows}
+        self.assertEqual({row["metadata"]["cleaning_checked_by"] for row in self.traccia.rows}, {"", "Chef"})
         self.assertIn("Table réfrigérée · Nettoyage complet", titles)
         self.assertIn("Table réfrigérée · Poignées et joints", titles)
 

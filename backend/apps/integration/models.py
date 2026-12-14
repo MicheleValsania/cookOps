@@ -369,6 +369,11 @@ class CleaningRoutine(models.Model):
     )
     cadence = models.CharField(max_length=32, choices=CleaningCadence.choices, default=CleaningCadence.DAILY)
     due_time = models.TimeField(default=datetime.time(22, 0))
+    # Who does it and who checks it, by job and not by name (GBPH restaurateur, p. 18).
+    executed_by = models.CharField(max_length=120, blank=True, default="")
+    checked_by = models.CharField(max_length=120, blank=True, default="")
+    # Where the proposed values come from (e.g. "GBPH 2015 p. 22"); empty when the chef wrote them.
+    source_note = models.CharField(max_length=160, blank=True, default="")
     sort_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
