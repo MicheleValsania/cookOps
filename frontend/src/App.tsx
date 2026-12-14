@@ -363,14 +363,7 @@ type TraceabilityReconciliationDecision = {
   updated_at?: string | null;
 };
 
-type HaccpViewKey =
-  | "reports"
-  | "validation"
-  | "temperature"
-  | "labels"
-  | "lifecycle"
-  | "anomalies"
-  | "cleaning";
+type HaccpViewKey = "temperature" | "labels" | "cleaning";
 
 type EntryScheduleMode = "permanent" | "date_specific" | "recurring_weekly";
 
@@ -537,10 +530,6 @@ function inferScheduleModeFromSpaceId(spaceId: string): EntryScheduleMode {
 
 function getMenuSpacesCacheContextKey(siteId: string, serviceDate: string): string {
   return `${siteId}::${serviceDate}`;
-}
-
-function getHaccpLocalSchedulesContextKey(siteId: string): string {
-  return siteId;
 }
 
 function readMenuSpacesCache(): Record<string, MenuSpace[]> {
@@ -784,30 +773,6 @@ function readReportFilters() {
   } catch {
     return null;
   }
-}
-
-function normalizeHaccpOcrQueueRows(body: unknown): HaccpOcrQueueItem[] {
-  const results = Array.isArray(body) ? asArray(body) : asArray(asRecord(body).results);
-  return results.map((row) => {
-    const extraction = asRecord(row.extraction);
-    return {
-      document_id: String(row.document_id ?? row.id ?? row.ocr_result_id ?? ""),
-      filename: String(row.filename ?? row.label ?? row.document_name ?? "N/A"),
-      document_type: String(row.document_type ?? "goods_receipt") as "goods_receipt" | "invoice",
-      document_status: String(row.document_status ?? row.status ?? "-"),
-      validation_status: String(row.validation_status ?? row.validation_state ?? "pending"),
-      validation_notes: String(row.validation_notes ?? ""),
-      created_at: String(row.created_at ?? ""),
-      updated_at: String(row.updated_at ?? ""),
-      extraction: {
-        id: String(extraction.id ?? row.extraction_id ?? ""),
-        status: String(extraction.status ?? row.extraction_status ?? row.status ?? ""),
-        confidence: String(extraction.confidence ?? row.confidence ?? ""),
-        normalized_payload: asRecord(extraction.normalized_payload ?? row.normalized_payload),
-        created_at: String(extraction.created_at ?? ""),
-      },
-    };
-  }).filter((row) => row.document_id.trim().length > 0);
 }
 
 function normalizeHaccpOcrQueueRowsFromDocuments(documents: DocumentItem[]): HaccpOcrQueueItem[] {
@@ -1142,8 +1107,6 @@ function App() {
   const [savingSupplierProductId, setSavingSupplierProductId] = useState("");
   const [fichesSyncStatus, setFichesSyncStatus] = useState("");
   const [isFichesSyncing, setIsFichesSyncing] = useState(false);
-  const [isFichesJsonImporting, setIsFichesJsonImporting] = useState(false);
-  const [fichesJsonFile, setFichesJsonFile] = useState<File | null>(null);
   const [refreshFichesSnapshots, setRefreshFichesSnapshots] = useState(true);
 
   const [salesDate, setSalesDate] = useState(getTodayIsoDate());
@@ -1151,16 +1114,11 @@ function App() {
   const [salesLines, setSalesLines] = useState('[{"pos_name":"Pizza Margherita","qty":12}]');
   const [stockSummaryRows, setStockSummaryRows] = useState<StockSummaryItem[]>([]);
   const [isInventoryLoading, setIsInventoryLoading] = useState(false);
-  const [isApplyingInventory, setIsApplyingInventory] = useState(false);
   const [isRebuildingStock, setIsRebuildingStock] = useState(false);
-  const [inventoryScope, setInventoryScope] = useState("total");
-  const [inventoryLinesJson, setInventoryLinesJson] = useState('[{"supplier_code":"82233","raw_product_name":"LIEU NOIR VDK 2/4 A.N.E","qty_unit":"kg","qty_value":"40.000"}]');
   const [stockSearch, setStockSearch] = useState("");
-  const [lastInventoryApplied, setLastInventoryApplied] = useState<Array<Record<string, unknown>>>([]);
   const [isBulkIngesting, setIsBulkIngesting] = useState<"goods_receipt" | "invoice" | null>(null);
   const [bulkIngestErrors, setBulkIngestErrors] = useState<Record<string, string[]>>({});
   const [lastIngestError, setLastIngestError] = useState("");
-  const [haccpOcrQueue, setHaccpOcrQueue] = useState<HaccpOcrQueueItem[]>([]);
   const [haccpLifecycleEvents, setHaccpLifecycleEvents] = useState<HaccpLifecycleEvent[]>([]);
   const [haccpSchedules, setHaccpSchedules] = useState<HaccpScheduleItem[]>([]);
   const [cleaningCategories, setCleaningCategories] = useState<CleaningCategory[]>([]);
@@ -2564,47 +2522,6 @@ function App() {
     }
   }
 
-  async function onImportFichesJsonEnvelope() {
-    if (isFichesJsonImporting) return;
-    if (!fichesJsonFile) {
-      notifyWarn(t("validation.selectJsonFileFirst"));
-      return;
-    }
-    setIsFichesJsonImporting(true);
-    try {
-      const text = await fichesJsonFile.text();
-      let envelope: unknown;
-      try {
-        envelope = JSON.parse(text);
-      } catch {
-        notifyWarn(t("validation.invalidJsonFile"));
-        return;
-      }
-
-      const idempotencyKey = `fiches-envelope-${new Date().toISOString()}`;
-      const res = await apiFetch("/integration/fiches/snapshots/import-envelope/", {
-        method: "POST",
-        body: JSON.stringify({
-          envelope,
-          idempotency_key: idempotencyKey,
-          refresh_existing: refreshFichesSnapshots,
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.importFichesJson", body);
-        return;
-      }
-      notifyOk(t("notice.fichesJsonImported", { read: body.total_read ?? 0, created: body.created ?? 0, refreshed: body.refreshed ?? 0, unchanged: body.skipped_existing ?? 0, }));
-      setFichesJsonFile(null);
-      await loadRecipeTitleSuggestions("");
-    } catch (err) {
-      notifyCaught("op.importFichesJson", err);
-    } finally {
-      setIsFichesJsonImporting(false);
-    }
-  }
-
   async function loadDocuments(options?: { silent?: boolean }) {
     const siteParam = siteId ? `?site=${encodeURIComponent(siteId)}` : "";
     const res = await apiFetch(`/integration/documents/${siteParam}`);
@@ -3092,8 +3009,7 @@ function App() {
     try {
       const synced = await ensureHaccpSiteSynced(siteId);
       if (!synced) return;
-      const [ocrResult, lifecycleResult, schedulesResult, profilesResult, sessionsResult, overviewResult, sectorsResult, coldPointsResult, temperatureReadingsResult] = await Promise.allSettled([
-        apiFetch(`/haccp/traccia/ocr-queue/?site=${encodeURIComponent(siteId)}&limit=80`),
+      const [lifecycleResult, schedulesResult, profilesResult, sessionsResult, overviewResult, sectorsResult, coldPointsResult, temperatureReadingsResult] = await Promise.allSettled([
         apiFetch(`/haccp/traccia/lifecycle/?site=${encodeURIComponent(siteId)}&limit=120`),
         apiFetch(`/haccp/schedules/?site=${encodeURIComponent(siteId)}`),
         apiFetch(`/haccp/label-profiles/?site=${encodeURIComponent(siteId)}`),
@@ -3115,8 +3031,7 @@ function App() {
         }
       }
 
-      const [ocr, lifecycle, schedules, profiles, sessions, overview, sectors, coldPoints, temperatureReadings] = await Promise.all([
-        readSettledJson(ocrResult),
+      const [lifecycle, schedules, profiles, sessions, overview, sectors, coldPoints, temperatureReadings] = await Promise.all([
         readSettledJson(lifecycleResult),
         readSettledJson(schedulesResult),
         readSettledJson(profilesResult),
@@ -3127,9 +3042,8 @@ function App() {
         readSettledJson(temperatureReadingsResult),
       ]);
 
-      if (ocr.ok && lifecycle.ok && schedules.ok && profiles.ok && sessions.ok && sectors.ok && coldPoints.ok && temperatureReadings.ok) {
+      if (lifecycle.ok && schedules.ok && profiles.ok && sessions.ok && sectors.ok && coldPoints.ok && temperatureReadings.ok) {
         const normalizedProfiles = normalizeHaccpLabelProfileRows(profiles.body);
-        setHaccpOcrQueue(normalizeHaccpOcrQueueRows(ocr.body));
         setHaccpLifecycleEvents(normalizeHaccpLifecycleRows(lifecycle.body));
         setHaccpSchedules(normalizeHaccpScheduleRows(schedules.body));
         setHaccpLabelProfiles(normalizedProfiles);
@@ -3142,10 +3056,6 @@ function App() {
         return;
       }
 
-      if (!ocr.ok) {
-        notifyFailure("op.loadHaccp", ocr.body);
-        return;
-      }
       if (!lifecycle.ok) {
         notifyFailure("op.loadHaccp", lifecycle.body);
         return;
@@ -4098,46 +4008,6 @@ function App() {
       await loadHaccpData();
     } catch (err) {
       notifyCaught("op.deleteHaccpTask", err);
-    }
-  }
-
-  async function onApplyInventorySnapshot(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) return;
-    let parsedLines: unknown;
-    try {
-      parsedLines = JSON.parse(inventoryLinesJson);
-    } catch {
-      notifyWarn(t("validation.invalidExtractionJson"));
-      return;
-    }
-    if (!Array.isArray(parsedLines) || parsedLines.length === 0) {
-      notifyWarn(t("msg.inventoryEmpty"));
-      return;
-    }
-    setIsApplyingInventory(true);
-    try {
-      const res = await apiFetch("/inventory/inventories/apply/", {
-        method: "POST",
-        body: JSON.stringify({
-          site: siteId,
-          scope: inventoryScope,
-          happened_at: new Date().toISOString(),
-          lines: parsedLines,
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.applyInventory", body);
-        return;
-      }
-      notifyOk(t("msg.inventoryApplied", { count: Number(body.applied_count ?? 0) }));
-      setLastInventoryApplied(Array.isArray(body.applied) ? (body.applied as Array<Record<string, unknown>>) : []);
-      await loadStockSummary();
-    } catch (err) {
-      notifyCaught("op.applyInventory", err);
-    } finally {
-      setIsApplyingInventory(false);
     }
   }
 
@@ -5519,7 +5389,6 @@ function App() {
   }
 
   function getInvoiceDocumentCandidates(row: HaccpReconciliationRow) {
-    const productKey = normalizeDocumentToken(row.product_label);
     const lotKey = normalizeDocumentToken(row.lot?.supplier_lot_code || row.lot?.internal_lot_code);
     const sourcePayload = asRecord(getReconciliationSourceDocument(row)?.latest_extraction?.normalized_payload ?? {});
     const supplierKey = normalizeDocumentToken(sourcePayload.supplier_name ?? sourcePayload.supplier ?? "");
@@ -7582,17 +7451,9 @@ function App() {
               haccpView={haccpView}
               setHaccpView={setHaccpView}
               haccpOcrQueue={haccpLabelCaptureQueue}
-              haccpLifecycleEvents={haccpLifecycleEvents}
               haccpSchedules={haccpSchedules}
               haccpLabelProfiles={haccpLabelProfiles}
               haccpLabelSessions={haccpLabelSessions}
-              haccpTemperatureReadings={haccpTemperatureReadings}
-              haccpReconciliationOverview={haccpReconciliationOverview}
-              selectedHaccpQueueItem={selectedHaccpQueueItem}
-              selectedHaccpDocumentUrl={selectedHaccpDocumentUrl}
-              selectedHaccpDocumentId={selectedHaccpDocumentId}
-              setSelectedHaccpDocumentId={setSelectedHaccpDocumentId}
-              haccpAnomalyRows={haccpAnomalyRows}
               haccpSectors={haccpSectors}
               haccpColdPoints={filteredHaccpColdPoints}
               cleaningCategories={cleaningCategories}
@@ -7635,8 +7496,6 @@ function App() {
               editingCleaningPlanId={editingCleaningPlanId}
               newHaccpTitle={newHaccpTitle}
               setNewHaccpTitle={setNewHaccpTitle}
-              newHaccpArea={newHaccpArea}
-              setNewHaccpArea={setNewHaccpArea}
               selectedHaccpSectorId={selectedHaccpSectorId}
               setSelectedHaccpSectorId={setSelectedHaccpSectorId}
               selectedHaccpColdPointId={selectedHaccpColdPointId}
@@ -7679,8 +7538,6 @@ function App() {
               newLabelSessionSourceLotCode={newLabelSessionSourceLotCode}
               setNewLabelSessionSourceLotCode={setNewLabelSessionSourceLotCode}
               loadHaccpData={loadHaccpData}
-              onExtractHaccpDocument={onExtractHaccpDocument}
-              onValidateHaccpOcr={onValidateHaccpOcr}
               onSetHaccpScheduleStatus={onSetHaccpScheduleStatus}
               onDeleteHaccpSchedule={onDeleteHaccpSchedule}
               onCreateHaccpSector={onCreateHaccpSector}
@@ -7961,239 +7818,6 @@ function App() {
                 )}
 
               </Panel>
-            </div>
-          )}
-
-          {false && nav === "haccp" && (
-            <div className="grid">
-              <section className="panel">
-                <h2>{t("haccp.tracciaDataTitle")}</h2>
-                <p className="muted">{t("haccp.tracciaDataDesc")}</p>
-                <div className="entry-actions no-print">
-                  <button type="button" onClick={loadHaccpData} disabled={!siteId || isHaccpLoading}>
-                    {isHaccpLoading ? t("action.loading") : t("suppliers.refreshList")}
-                  </button>
-                </div>
-                {!siteId ? (
-                  <p className="muted">{t("validation.selectSite")}</p>
-                ) : haccpOcrQueue.length === 0 ? (
-                  <p className="muted">Nessuna estrazione OCR trovata per il sito.</p>
-                ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Documento</th>
-                        <th>Tipo</th>
-                        <th>Stato estrazione</th>
-                        <th>Validazione</th>
-                        <th>Confidenza</th>
-                        <th>Azione</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {haccpOcrQueue.slice(0, 20).map((row) => (
-                        <tr key={row.document_id}>
-                          <td>{row.filename}</td>
-                          <td>{row.document_type}</td>
-                          <td>{String(row.extraction?.status || row.document_status || "-")}</td>
-                          <td>{row.validation_status}</td>
-                          <td>{row.extraction?.confidence || "-"}</td>
-                          <td>
-                            <div className="entry-actions">
-                              <button type="button" onClick={() => onValidateHaccpOcr(row.document_id, "validated")}>
-                                Conferma
-                              </button>
-                              <button type="button" className="warning-btn" onClick={() => onValidateHaccpOcr(row.document_id, "rejected")}>
-                                Rifiuta
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </section>
-              <section className="panel">
-                <h2>{t("haccp.lifecycleTitle")}</h2>
-                <p className="muted">{t("haccp.lifecycleDesc")}</p>
-                {haccpLifecycleEvents.length === 0 ? (
-                  <p className="muted">Nessun evento lifecycle disponibile.</p>
-                ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Data</th>
-                        <th>Evento</th>
-                        <th>Prodotto</th>
-                        <th>Qta</th>
-                        <th>Lotto</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {haccpLifecycleEvents.slice(0, 30).map((event) => (
-                        <tr key={event.event_id}>
-                          <td>{String(event.happened_at).replace("T", " ").slice(0, 19)}</td>
-                          <td>{event.event_type}</td>
-                          <td>{event.product_label}</td>
-                          <td>{event.qty_value} {event.qty_unit}</td>
-                          <td>{event.lot?.internal_lot_code || event.lot?.supplier_lot_code || "-"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </section>
-              <section className="panel">
-                <h2>Traccia vs CookOps</h2>
-                <p className="muted">Confronto tra lifecycle Traccia, programmazione etichette e documenti locali di acquisto.</p>
-                {!siteId ? (
-                  <p className="muted">{t("validation.selectSite")}</p>
-                ) : !haccpReconciliationOverview ? (
-                  <p className="muted">Overview di riconciliazione non disponibile.</p>
-                ) : (
-                  <>
-                    <div className="grid-3">
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.summary.reconciled_events}</strong>
-                        <span>Eventi riconciliati</span>
-                      </article>
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.summary.documents_found_events}</strong>
-                        <span>Documenti trovati da verificare</span>
-                      </article>
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.summary.missing_events}</strong>
-                        <span>Eventi senza documenti</span>
-                      </article>
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.summary.goods_receipt_only_events}</strong>
-                        <span>Solo bolle</span>
-                      </article>
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.summary.invoice_only_events}</strong>
-                        <span>Solo fatture</span>
-                      </article>
-                      <article className="panel metric-card">
-                        <strong>{haccpReconciliationOverview!.label_schedule_summary.planned}</strong>
-                        <span>Stampe etichette pianificate</span>
-                      </article>
-                    </div>
-                    {haccpReconciliationOverview!.results.length === 0 ? (
-                      <p className="muted">Nessun evento lifecycle da confrontare.</p>
-                    ) : (
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Data</th>
-                            <th>Prodotto</th>
-                            <th>Lotto</th>
-                            <th>BL</th>
-                            <th>Fatture</th>
-                            <th>Match</th>
-                            <th>Stato</th>
-                            <th>Alert</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {haccpReconciliationOverview!.results.slice(0, 20).map((row) => (
-                            <tr key={row.event_id}>
-                              <td>{String(row.happened_at).replace("T", " ").slice(0, 19)}</td>
-                              <td>
-                                <strong>{row.product_label}</strong>
-                                <br />
-                                <span className="muted">{row.qty_value} {row.qty_unit}{row.supplier_code ? ` · ${row.supplier_code}` : ""}</span>
-                              </td>
-                              <td>{row.lot?.internal_lot_code || row.lot?.supplier_lot_code || "-"}</td>
-                              <td>{row.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</td>
-                              <td>{row.invoices.map((item) => item.invoice_number).join(", ") || "-"}</td>
-                              <td>{row.matches.length}</td>
-                              <td>
-                                <span className={`status-chip status-chip--${row.reconcile_status}`}>{row.reconcile_status}</span>
-                              </td>
-                              <td>{row.alerts.join(" ") || "-"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </>
-                )}
-              </section>
-              <section className="panel">
-                <h2>{t("haccp.labelPrintTitle")}</h2>
-                <p className="muted">{t("haccp.labelPrintDesc")}</p>
-                <ul className="clean-list">
-                  {haccpSchedules
-                    .filter((item) => item.task_type === "label_print")
-                    .slice(0, 8)
-                    .map((item) => (
-                      <li key={item.id}>
-                        {item.title} - {String(item.starts_at).replace("T", " ").slice(0, 16)} [{item.status}]
-                        <span className="entry-actions">
-                          <button type="button" onClick={() => onSetHaccpScheduleStatus(item.id, "done")}>Completa</button>
-                          <button type="button" className="danger-btn" onClick={() => onDeleteHaccpSchedule(item.id)}>Elimina</button>
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-              <section className="panel">
-                <h2>{t("haccp.temperatureTitle")}</h2>
-                <p className="muted">{t("haccp.temperatureDesc")}</p>
-                <ul className="clean-list">
-                  {haccpSchedules
-                    .filter((item) => item.task_type === "temperature_register")
-                    .slice(0, 8)
-                    .map((item) => (
-                      <li key={item.id}>
-                        {item.title} - {String(item.starts_at).replace("T", " ").slice(0, 16)} [{item.status}]
-                        <span className="entry-actions">
-                          <button type="button" onClick={() => onSetHaccpScheduleStatus(item.id, "done")}>Completa</button>
-                          <button type="button" className="danger-btn" onClick={() => onDeleteHaccpSchedule(item.id)}>Elimina</button>
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-              <section className="panel">
-                <h2>{t("haccp.cleaningTitle")}</h2>
-                <p className="muted">{t("haccp.cleaningDesc")}</p>
-                <ul className="clean-list">
-                  {haccpSchedules
-                    .filter((item) => item.task_type === "cleaning")
-                    .slice(0, 8)
-                    .map((item) => (
-                      <li key={item.id}>
-                        {item.title} - {String(item.starts_at).replace("T", " ").slice(0, 16)} [{item.status}]
-                        <span className="entry-actions">
-                          <button type="button" onClick={() => onSetHaccpScheduleStatus(item.id, "done")}>Completa</button>
-                          <button type="button" className="danger-btn" onClick={() => onDeleteHaccpSchedule(item.id)}>Elimina</button>
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-              <section className="panel">
-                <h2>{t("haccp.nextStepsTitle")}</h2>
-                <form onSubmit={onCreateHaccpSchedule}>
-                  <label>Tipo task</label>
-                  <select value={newHaccpTaskType} onChange={(e) => setNewHaccpTaskType(e.target.value as "label_print" | "temperature_register" | "cleaning")}>
-                    <option value="label_print">Stampa etichette</option>
-                    <option value="temperature_register">Registro temperature</option>
-                    <option value="cleaning">Pulizie</option>
-                  </select>
-                  <label>Titolo</label>
-                  <input value={newHaccpTitle} onChange={(e) => setNewHaccpTitle(e.target.value)} placeholder="Es. Giro frigo mattino" />
-                  <label>Area</label>
-                  <input value={newHaccpArea} onChange={(e) => setNewHaccpArea(e.target.value)} placeholder="Es. Cucina fredda" />
-                  <label>Inizio</label>
-                  <input type="datetime-local" value={newHaccpStartsAt} onChange={(e) => setNewHaccpStartsAt(e.target.value)} />
-                  <label>Fine</label>
-                  <input type="datetime-local" value={newHaccpEndsAt} onChange={(e) => setNewHaccpEndsAt(e.target.value)} />
-                  <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : "Crea task HACCP"}</button>
-                </form>
-              </section>
             </div>
           )}
 

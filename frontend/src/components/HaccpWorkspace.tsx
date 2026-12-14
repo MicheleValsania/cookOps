@@ -15,20 +15,6 @@ type HaccpOcrQueueItem = {
   } | null;
 };
 
-type HaccpLifecycleEvent = {
-  event_id: string;
-  event_type: string;
-  happened_at: string;
-  qty_value: string;
-  qty_unit: string;
-  product_label: string;
-  supplier_code?: string | null;
-  lot?: {
-    internal_lot_code?: string | null;
-    supplier_lot_code?: string | null;
-  } | null;
-};
-
 type HaccpScheduleItem = {
   id: string;
   task_type: "label_print" | "temperature_register" | "cleaning";
@@ -137,68 +123,7 @@ type HaccpColdPointItem = {
   equipment_type?: "FRIDGE" | "FREEZER" | "COLD_ROOM" | "OTHER" | "" | null;
 };
 
-type HaccpReconciliationOverview = {
-  summary: {
-    reconciled_events: number;
-    goods_receipt_only_events: number;
-    invoice_only_events: number;
-    missing_events: number;
-    documents_found_events: number;
-  };
-  label_schedule_summary: {
-    planned: number;
-  };
-  results: Array<{
-    event_id: string;
-    happened_at: string;
-    product_label: string;
-    supplier_code?: string | null;
-    qty_value: string;
-    qty_unit: string;
-    reconcile_status: "reconciled" | "documents_found" | "goods_receipt_only" | "invoice_only" | "missing";
-    lot?: {
-      internal_lot_code?: string | null;
-      supplier_lot_code?: string | null;
-    } | null;
-    goods_receipts: Array<{ delivery_note_number: string }>;
-    invoices: Array<{ invoice_number: string }>;
-    matches: Array<{ id: string }>;
-    alerts: string[];
-  }>;
-};
-
-type HaccpTemperatureReadingItem = {
-  id: string;
-  register_name?: string | null;
-  cold_point_name?: string | null;
-  sector_name?: string | null;
-  device_type?: string | null;
-  device_label?: string | null;
-  reference_temperature_celsius?: string | null;
-  temperature_celsius?: string | null;
-  unit?: string | null;
-  observed_at?: string | null;
-  source?: string | null;
-  confidence?: string | null;
-};
-
-type HaccpViewKey =
-  | "reports"
-  | "validation"
-  | "temperature"
-  | "labels"
-  | "lifecycle"
-  | "anomalies"
-  | "cleaning";
-
-type HaccpAnomalyRow = {
-  id: string;
-  happened_at: string;
-  source: string;
-  category: string;
-  detail: string;
-  severity: string;
-};
+type HaccpViewKey = "temperature" | "labels" | "cleaning";
 
 export const HACCP_VIEWS: Array<{ key: HaccpViewKey; labelKey: string; descKey: string }> = [
   { key: "temperature", labelKey: "haccp.view.temperature", descKey: "haccp.view.temperatureDesc" },
@@ -250,17 +175,9 @@ type Props = {
   haccpView: HaccpViewKey;
   setHaccpView: (value: HaccpViewKey) => void;
   haccpOcrQueue: HaccpOcrQueueItem[];
-  haccpLifecycleEvents: HaccpLifecycleEvent[];
   haccpSchedules: HaccpScheduleItem[];
   haccpLabelProfiles: HaccpLabelProfile[];
   haccpLabelSessions: HaccpLabelSession[];
-  haccpTemperatureReadings: HaccpTemperatureReadingItem[];
-  haccpReconciliationOverview: HaccpReconciliationOverview | null;
-  selectedHaccpQueueItem: HaccpOcrQueueItem | null;
-  selectedHaccpDocumentUrl: string;
-  selectedHaccpDocumentId: string;
-  setSelectedHaccpDocumentId: (value: string) => void;
-  haccpAnomalyRows: HaccpAnomalyRow[];
   haccpSectors: HaccpSectorItem[];
   haccpColdPoints: HaccpColdPointItem[];
   cleaningCategories: CleaningCategory[];
@@ -310,8 +227,6 @@ type Props = {
   onToggleCleaningPlanActive: (planId: string, nextActive: boolean) => void | Promise<void>;
   newHaccpTitle: string;
   setNewHaccpTitle: (value: string) => void;
-  newHaccpArea: string;
-  setNewHaccpArea: (value: string) => void;
   selectedHaccpSectorId: string;
   setSelectedHaccpSectorId: (value: string) => void;
   selectedHaccpColdPointId: string;
@@ -354,8 +269,6 @@ type Props = {
   newLabelSessionSourceLotCode: string;
   setNewLabelSessionSourceLotCode: (value: string) => void;
   loadHaccpData: () => void;
-  onExtractHaccpDocument: (documentId: string) => void | Promise<void>;
-  onValidateHaccpOcr: (documentId: string, statusValue: "validated" | "rejected") => void;
   onSetHaccpScheduleStatus: (scheduleId: string, statusValue: "planned" | "done" | "skipped" | "cancelled") => void;
   onDeleteHaccpSchedule: (scheduleId: string) => void;
   onCreateHaccpSector: (e: FormEvent) => void | Promise<void>;
@@ -383,17 +296,9 @@ export function HaccpWorkspace(props: Props) {
     haccpView,
     setHaccpView,
     haccpOcrQueue,
-    haccpLifecycleEvents,
     haccpSchedules,
     haccpLabelProfiles,
     haccpLabelSessions,
-    haccpTemperatureReadings,
-    haccpReconciliationOverview,
-    selectedHaccpQueueItem,
-    selectedHaccpDocumentUrl,
-    selectedHaccpDocumentId,
-    setSelectedHaccpDocumentId,
-    haccpAnomalyRows,
     haccpSectors,
     haccpColdPoints,
     cleaningCategories,
@@ -443,8 +348,6 @@ export function HaccpWorkspace(props: Props) {
     onToggleCleaningPlanActive,
     newHaccpTitle,
     setNewHaccpTitle,
-    newHaccpArea,
-    setNewHaccpArea,
     selectedHaccpSectorId,
     setSelectedHaccpSectorId,
     selectedHaccpColdPointId,
@@ -487,8 +390,6 @@ export function HaccpWorkspace(props: Props) {
     newLabelSessionSourceLotCode,
     setNewLabelSessionSourceLotCode,
     loadHaccpData,
-    onExtractHaccpDocument,
-    onValidateHaccpOcr,
     onSetHaccpScheduleStatus,
     onDeleteHaccpSchedule,
     onCreateHaccpSector,
@@ -540,16 +441,6 @@ export function HaccpWorkspace(props: Props) {
   const templateText = (value: string) => (TEMPLATE_KEYS[value] ? t(TEMPLATE_KEYS[value]) : value);
   const shelfLifeUnitText = (value: string) => (SHELF_LIFE_UNIT_KEYS[value] ? t(SHELF_LIFE_UNIT_KEYS[value]) : value);
   const statusText = (value: string) => (HACCP_STATUS_KEYS[value] ? t(HACCP_STATUS_KEYS[value]) : value);
-  const ocrReportRows = haccpOcrQueue.map((row) => {
-    const payload = (row.extraction?.normalized_payload ?? {}) as Record<string, unknown>;
-    return {
-      row,
-      supplier: String(payload.supplier_name ?? payload.supplier ?? payload.vendor_name ?? "").trim() || "-",
-      documentNumber: String(payload.document_number ?? payload.invoice_number ?? payload.receipt_number ?? payload.reference ?? "").trim() || "-",
-      lotCode: String(payload.supplier_lot_code ?? payload.lot_code ?? payload.lot ?? "").trim() || "-",
-      totalAmount: String(payload.total_amount ?? payload.total_ttc ?? payload.total ?? payload.amount_total ?? "").trim() || "-",
-    };
-  });
 
   return (
     <div className="grid grid-single">
@@ -589,173 +480,6 @@ export function HaccpWorkspace(props: Props) {
         <section className="panel">
           <p className="muted">{t("validation.selectSite")}</p>
         </section>
-      ) : haccpView === "reports" ? (
-        <div className="grid">
-          <Panel
-            id="haccp.report-estrazione-dati"
-            t={t}
-            title={<>Report estrazione dati</>}
-            actions={
-              <>
-              <button type="button" className="no-print" onClick={() => window.print()}>Stampa</button>
-              </>
-            }
-          >
-            <p className="muted">Vue operative live delle foto importate da Traccia, delle estrazioni centrali e del loro stato.</p>
-            {haccpOcrQueue.length === 0 ? (
-              <p className="muted">Nessun documento label_capture importato per il sito.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Documento</th>
-                    <th>Fornitore</th>
-                    <th>Numero</th>
-                    <th>Lotto</th>
-                    <th>Totale</th>
-                    <th>Validazione</th>
-                    <th>Confidenza</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ocrReportRows.slice(0, 40).map(({ row, supplier, documentNumber, lotCode, totalAmount }) => (
-                    <tr key={row.document_id}>
-                      <td>
-                        <strong>{row.filename}</strong>
-                        <div className="muted">{row.document_type}</div>
-                      </td>
-                      <td>{supplier}</td>
-                      <td>{documentNumber}</td>
-                      <td>{lotCode}</td>
-                      <td>{totalAmount}</td>
-                        <td>{row.validation_status}</td>
-                        <td>{row.extraction?.confidence || "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
-          <Panel
-            id="haccp.report-temperature"
-            t={t}
-            title={<>Report temperature</>}
-            actions={
-              <>
-              <button type="button" className="no-print" onClick={() => window.print()}>Stampa</button>
-              </>
-            }
-          >
-            <p className="muted">Vue operative live delle letture temperatura registrate in Traccia.</p>
-            {haccpTemperatureReadings.length === 0 ? (
-              <p className="muted">Nessuna lettura temperatura trovata per il sito.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Settore</th>
-                    <th>Punto freddo</th>
-                    <th>Temperatura</th>
-                    <th>Riferimento</th>
-                    <th>Rilevata il</th>
-                    <th>Sorgente</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {haccpTemperatureReadings.slice(0, 40).map((item) => (
-                      <tr key={item.id}>
-                        <td>{item.sector_name || "-"}</td>
-                        <td>{item.cold_point_name || item.register_name || "-"}</td>
-                        <td>{item.temperature_celsius ?? "-"} {item.unit || "C"}</td>
-                        <td>{item.reference_temperature_celsius ?? "-"}</td>
-                        <td>{String(item.observed_at || "").replace("T", " ").slice(0, 16)}</td>
-                        <td>{item.source || item.device_type || "-"}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
-        </div>
-      ) : haccpView === "validation" ? (
-        <div className="grid">
-          <Panel id="haccp.visualizzazione-foto-e-dati-estratti" t={t} title={<>Visualizzazione foto e dati estratti</>}>
-            <p className="muted">Seleziona il documento importato da Traccia, lancia OCR centrale e confronta file originale con dati estratti.</p>
-            {haccpOcrQueue.length === 0 ? (
-              <p className="muted">Nessun documento disponibile per la convalida.</p>
-            ) : (
-              <>
-                <label>Documento HACCP</label>
-                <select value={selectedHaccpQueueItem?.document_id ?? selectedHaccpDocumentId} onChange={(e) => setSelectedHaccpDocumentId(e.target.value)}>
-                  {haccpOcrQueue.map((row) => (
-                    <option key={row.document_id} value={row.document_id}>
-                      {row.filename} [{row.validation_status}]
-                    </option>
-                  ))}
-                </select>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Documento</th>
-                      <th>Tipo</th>
-                      <th>Estrazione</th>
-                       <th>Stato review</th>
-                       <th>Azione</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {haccpOcrQueue.slice(0, 12).map((row) => (
-                      <tr key={row.document_id}>
-                        <td>{row.filename}</td>
-                        <td>{row.document_type}</td>
-                        <td>{String(row.extraction?.status || row.document_status || "-")}</td>
-                         <td>{row.validation_status}</td>
-                         <td>
-                           <div className="entry-actions">
-                             <button type="button" onClick={() => setSelectedHaccpDocumentId(row.document_id)}>Apri</button>
-                             <button type="button" onClick={() => void onExtractHaccpDocument(row.document_id)}>Lancer OCR</button>
-                           </div>
-                         </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </Panel>
-          <Panel id="haccp.documento-e-dati-estratti" t={t} title={<>Documento e dati estratti</>}>
-            {!selectedHaccpQueueItem ? (
-              <p className="muted">Seleziona un documento.</p>
-            ) : (
-              <>
-                <div className="doc-preview__grid">
-                  <div><span>Documento</span><b>{selectedHaccpQueueItem.filename}</b></div>
-                  <div><span>Confidenza</span><b>{selectedHaccpQueueItem.extraction?.confidence || "-"}</b></div>
-                  <div><span>Stato</span><b>{selectedHaccpQueueItem.validation_status}</b></div>
-                  <div><span>Tipo</span><b>{selectedHaccpQueueItem.document_type}</b></div>
-                </div>
-                {selectedHaccpDocumentUrl ? (
-                  <div className="doc-frame-wrap">
-                    <object className="doc-frame" data={selectedHaccpDocumentUrl} type="application/pdf">
-                      <p className="muted">
-                        Anteprima non disponibile.
-                        {" "}
-                        <a href={selectedHaccpDocumentUrl} target="_blank" rel="noreferrer">Apri in nuova scheda</a>
-                      </p>
-                    </object>
-                    <a className="doc-open-link" href={selectedHaccpDocumentUrl} target="_blank" rel="noreferrer">
-                      Apri documento
-                    </a>
-                  </div>
-                ) : (
-                  <p className="muted">File originale non disponibile nel repository documenti locali.</p>
-                )}
-                <h4>Dati estratti</h4>
-                <pre>{JSON.stringify(selectedHaccpQueueItem.extraction?.normalized_payload ?? {}, null, 2)}</pre>
-              </>
-            )}
-          </Panel>
-        </div>
       ) : haccpView === "temperature" ? (
         <div className="grid">
           <Panel id="haccp.programmazione-rilevamento-temperature" t={t} title={t("haccp.temp.planTitle")}>
@@ -969,137 +693,6 @@ export function HaccpWorkspace(props: Props) {
               <input value={newLabelSessionSourceLotCode} onChange={(e) => setNewLabelSessionSourceLotCode(e.target.value)} placeholder={t("haccp.labels.sourceLotPlaceholder")} />
               <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : t("haccp.labels.scheduleSession")}</button>
             </form>
-          </Panel>
-        </div>
-      ) : haccpView === "lifecycle" ? (
-        <div className="grid">
-          <Panel id="haccp.gestione-lifecycle" t={t} title={<>Gestione lifecycle</>}>
-            <p className="muted">{t("haccp.lifecycleDesc")}</p>
-            {haccpLifecycleEvents.length === 0 ? (
-              <p className="muted">Nessun evento lifecycle disponibile.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Evento</th>
-                    <th>Prodotto</th>
-                    <th>Qta</th>
-                    <th>Lotto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {haccpLifecycleEvents.slice(0, 30).map((event) => (
-                    <tr key={event.event_id}>
-                      <td>{String(event.happened_at).replace("T", " ").slice(0, 19)}</td>
-                      <td>{event.event_type}</td>
-                      <td>{event.product_label}</td>
-                      <td>{event.qty_value} {event.qty_unit}</td>
-                      <td>{event.lot?.internal_lot_code || event.lot?.supplier_lot_code || "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
-          <Panel id="haccp.traccia-vs-cookops" t={t} title={<>Traccia vs CookOps</>}>
-            <p className="muted">Confronto tra lifecycle Traccia, programmazione etichette e documenti locali di acquisto.</p>
-            {!haccpReconciliationOverview ? (
-              <p className="muted">Overview di riconciliazione non disponibile.</p>
-            ) : (
-              <>
-                <div className="grid-3">
-                  <article className="panel metric-card">
-                    <strong>{haccpReconciliationOverview.summary.reconciled_events}</strong>
-                    <span>Eventi riconciliati</span>
-                  </article>
-                  <article className="panel metric-card">
-                    <strong>{haccpReconciliationOverview.summary.documents_found_events}</strong>
-                    <span>Documenti trovati da verificare</span>
-                  </article>
-                  <article className="panel metric-card">
-                    <strong>{haccpReconciliationOverview.summary.missing_events}</strong>
-                    <span>Eventi senza documenti</span>
-                  </article>
-                </div>
-                {haccpReconciliationOverview.results.length === 0 ? (
-                  <p className="muted">Nessun evento lifecycle da confrontare.</p>
-                ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Data</th>
-                        <th>Prodotto</th>
-                        <th>Lotto</th>
-                        <th>BL</th>
-                        <th>Fatture</th>
-                        <th>Match</th>
-                        <th>Stato</th>
-                        <th>Alert</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {haccpReconciliationOverview.results.slice(0, 20).map((row) => (
-                        <tr key={row.event_id}>
-                          <td>{String(row.happened_at).replace("T", " ").slice(0, 19)}</td>
-                          <td>
-                            <strong>{row.product_label}</strong>
-                            <br />
-                            <span className="muted">{row.qty_value} {row.qty_unit}{row.supplier_code ? ` | ${row.supplier_code}` : ""}</span>
-                          </td>
-                          <td>{row.lot?.internal_lot_code || row.lot?.supplier_lot_code || "-"}</td>
-                          <td>{row.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</td>
-                          <td>{row.invoices.map((item) => item.invoice_number).join(", ") || "-"}</td>
-                          <td>{row.matches.length}</td>
-                          <td><span className={`status-chip status-chip--${row.reconcile_status}`}>{row.reconcile_status}</span></td>
-                          <td>{row.alerts.join(" ") || "-"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </>
-            )}
-          </Panel>
-        </div>
-      ) : haccpView === "anomalies" ? (
-        <div className="grid">
-          <Panel id="haccp.registro-anomalie" t={t} title={<>Registro anomalie</>}>
-            <p className="muted">Prodotti non conformi, scostamenti lifecycle, temperature e attivita non validate.</p>
-            {haccpAnomalyRows.length === 0 ? (
-              <p className="muted">Nessuna anomalia aperta.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Fonte</th>
-                    <th>Categoria</th>
-                    <th>Dettaglio</th>
-                    <th>Priorita</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {haccpAnomalyRows.slice(0, 30).map((item) => (
-                    <tr key={item.id}>
-                      <td>{String(item.happened_at).replace("T", " ").slice(0, 19) || "-"}</td>
-                      <td>{item.source}</td>
-                      <td>{item.category}</td>
-                      <td>{item.detail}</td>
-                      <td>{item.severity}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
-          <Panel id="haccp.fonti-monitorate" t={t} title={<>Fonti monitorate</>}>
-            <ul className="clean-list">
-              <li>Documenti OCR rifiutati o da rivedere.</li>
-              <li>Eventi lifecycle senza collegamento a bolla o fattura.</li>
-              <li>Rilevamenti temperature pianificati ma non chiusi.</li>
-              <li>Pulizie e sessioni etichette in ritardo.</li>
-            </ul>
           </Panel>
         </div>
       ) : (
