@@ -8,6 +8,7 @@ import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
 import { NoticeBanner } from "./components/NoticeBanner";
+import { Panel } from "./components/Panel";
 import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
@@ -6896,8 +6897,7 @@ function App() {
               </section>
 
               <div className="grid grid-2">
-                <section className="panel">
-                  <h2>{t("purchases.originalDoc")}</h2>
+                <Panel id="purchases.original" t={t} title={t("purchases.originalDoc")} canFold={false} className="purchase-doc-panel">
                   {originalDocumentUrl ? (
                     <div className="doc-frame-wrap">
                       {isOriginalDocumentLoading ? <p className="muted doc-loading">{t("purchases.processing")}</p> : null}
@@ -6919,15 +6919,19 @@ function App() {
                   ) : (
                     <p className="muted">{t("purchases.selectDocToPreview")}</p>
                   )}
-                </section>
+                </Panel>
 
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h2>{t("purchases.previewTitle")}</h2>
+                <Panel
+                  id="purchases.review"
+                  t={t}
+                  title={t("purchases.previewTitle")}
+                  canFold={false}
+                  actions={
                     <button type="button" onClick={() => onExtractWithClaude()} disabled={!selectedDocId || isClaudeExtracting}>
                       {isClaudeExtracting ? t("purchases.extractClaudeLoading") : t("purchases.extractClaude")}
                     </button>
-                  </div>
+                  }
+                >
                   {selectedDocumentDuplicateCount > 1 ? (
                     <p className="duplicate-note">
                       Doublon detecte: {selectedDocumentDuplicateCount} documents semblent decrire la meme piece.
@@ -7044,23 +7048,27 @@ function App() {
                   {lastIngestError ? (
                     <p className="muted">Erreur enregistrement: {lastIngestError}</p>
                   ) : null}
-                </section>
+                </Panel>
               </div>
 
               <div className="grid grid-2">
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h3>Bons de livraison archives</h3>
-                    <div className="entry-actions">
+                <Panel
+                  id="purchases.archivedNotes"
+                  t={t}
+                  level={3}
+                  title={t("purchases.archivedNotesTitle")}
+                  actions={
+                    <>
                       <button
                         type="button"
                         onClick={() => void onBulkIngestDocuments("goods_receipt")}
                         disabled={!siteId || isBulkIngesting === "goods_receipt"}
                       >
-                        {isBulkIngesting === "goods_receipt" ? t("purchases.processing") : "Enregistrer tous"}
+                        {isBulkIngesting === "goods_receipt" ? t("purchases.processing") : t("purchases.registerAll")}
                       </button>
-                    </div>
-                  </div>
+                    </>
+                  }
+                >
                   {bulkIngestErrors.goods_receipt && bulkIngestErrors.goods_receipt.length > 0 ? (
                     <div className="reconciliation-warning">
                       {bulkIngestErrors.goods_receipt.slice(0, 5).join(" | ")}
@@ -7068,7 +7076,7 @@ function App() {
                     </div>
                   ) : null}
                   {archivedDeliveryNotes.length === 0 ? (
-                    <p className="muted">Aucun bon archive.</p>
+                    <p className="muted">{t("purchases.noArchivedNotes")}</p>
                   ) : (
                     <table>
                       <thead>
@@ -7118,7 +7126,7 @@ function App() {
                                     onClick={() => void onDeleteIntakeDocument(doc)}
                                     disabled={isDeletingDocumentId === doc.id}
                                   >
-                                    {isDeletingDocumentId === doc.id ? "Suppression..." : "Supprimer"}
+                                    {isDeletingDocumentId === doc.id ? t("purchases.deleting") : t("purchases.delete")}
                                   </button>
                                 </div>
                               </td>
@@ -7128,21 +7136,25 @@ function App() {
                       </tbody>
                     </table>
                   )}
-                </section>
+                </Panel>
 
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h3>Factures archives</h3>
-                    <div className="entry-actions">
+                <Panel
+                  id="purchases.archivedInvoices"
+                  t={t}
+                  level={3}
+                  title={t("purchases.archivedInvoicesTitle")}
+                  actions={
+                    <>
                       <button
                         type="button"
                         onClick={() => void onBulkIngestDocuments("invoice")}
                         disabled={!siteId || isBulkIngesting === "invoice"}
                       >
-                        {isBulkIngesting === "invoice" ? t("purchases.processing") : "Enregistrer tous"}
+                        {isBulkIngesting === "invoice" ? t("purchases.processing") : t("purchases.registerAll")}
                       </button>
-                    </div>
-                  </div>
+                    </>
+                  }
+                >
                   {bulkIngestErrors.invoice && bulkIngestErrors.invoice.length > 0 ? (
                     <div className="reconciliation-warning">
                       {bulkIngestErrors.invoice.slice(0, 5).join(" | ")}
@@ -7150,7 +7162,7 @@ function App() {
                     </div>
                   ) : null}
                   {archivedInvoices.length === 0 ? (
-                    <p className="muted">Aucune facture archivee.</p>
+                    <p className="muted">{t("purchases.noArchivedInvoices")}</p>
                   ) : (
                     <table>
                       <thead>
@@ -7200,7 +7212,7 @@ function App() {
                                     onClick={() => void onDeleteIntakeDocument(doc)}
                                     disabled={isDeletingDocumentId === doc.id}
                                   >
-                                    {isDeletingDocumentId === doc.id ? "Suppression..." : "Supprimer"}
+                                    {isDeletingDocumentId === doc.id ? t("purchases.deleting") : t("purchases.delete")}
                                   </button>
                                 </div>
                               </td>
@@ -7210,15 +7222,12 @@ function App() {
                       </tbody>
                     </table>
                   )}
-                </section>
+                </Panel>
               </div>
               <div className="grid grid-2">
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h3>Duplicati BL (archivio)</h3>
-                  </div>
+                <Panel id="purchases.duplicateNotes" t={t} level={3} title={t("purchases.duplicateNotesTitle")} defaultFolded>
                   {duplicateDeliveryNotes.length === 0 ? (
-                    <p className="muted">Aucun doublon BL.</p>
+                    <p className="muted">{t("purchases.noDuplicateNotes")}</p>
                   ) : (
                     <table>
                       <thead>
@@ -7269,7 +7278,7 @@ function App() {
                                     onClick={() => void onDeleteIntakeDocument(doc)}
                                     disabled={isDeletingDocumentId === doc.id}
                                   >
-                                    {isDeletingDocumentId === doc.id ? "Suppression..." : "Supprimer"}
+                                    {isDeletingDocumentId === doc.id ? t("purchases.deleting") : t("purchases.delete")}
                                   </button>
                                 </div>
                               </td>
@@ -7279,13 +7288,10 @@ function App() {
                       </tbody>
                     </table>
                   )}
-                </section>
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h3>Duplicati factures (archivio)</h3>
-                  </div>
+                </Panel>
+                <Panel id="purchases.duplicateInvoices" t={t} level={3} title={t("purchases.duplicateInvoicesTitle")} defaultFolded>
                   {duplicateInvoices.length === 0 ? (
-                    <p className="muted">Aucun doublon facture.</p>
+                    <p className="muted">{t("purchases.noDuplicateInvoices")}</p>
                   ) : (
                     <table>
                       <thead>
@@ -7336,7 +7342,7 @@ function App() {
                                     onClick={() => void onDeleteIntakeDocument(doc)}
                                     disabled={isDeletingDocumentId === doc.id}
                                   >
-                                    {isDeletingDocumentId === doc.id ? "Suppression..." : "Supprimer"}
+                                    {isDeletingDocumentId === doc.id ? t("purchases.deleting") : t("purchases.delete")}
                                   </button>
                                 </div>
                               </td>
@@ -7346,7 +7352,7 @@ function App() {
                       </tbody>
                     </table>
                   )}
-                </section>
+                </Panel>
               </div>
               <InvoiceConnectorsPanel
                 t={t}
@@ -7625,19 +7631,77 @@ function App() {
 
           {nav === "report" && (
             <div className="grid grid-single">
-              <section className="panel">
-                <div className="menu-space-header-row">
-                  <div>
-                    <h2>Area Report</h2>
-                    <p className="muted">Report aggregati per tracciabilita e HACCP, orientati a controllo, stampa ed export.</p>
-                  </div>
-                  <div className="entry-actions no-print">
-                    <button type="button" onClick={() => window.print()}>Stampa</button>
+              <Panel
+                id="report.filters"
+                t={t}
+                title={t("report.filtersTitle")}
+                subtitle={t("report.filtersIntro")}
+                canExpand={false}
+                actions={
+                  <>
+                    <button type="button" onClick={setReportToday}>{t("report.today")}</button>
+                    <button type="button" onClick={setReportCurrentMonth}>{t("report.currentMonth")}</button>
+                    <button type="button" onClick={resetReportFilters}>{t("report.resetFilters")}</button>
+                    <button type="button" onClick={() => window.print()}>{t("report.printPage")}</button>
+                  </>
+                }
+              >
+              <div className="filters-grid">
+                <div>
+                  <label>{t("report.dateFrom")}</label>
+                  <input type="date" value={reportDateFrom} onChange={(e) => changeRangeStart(e.target.value, reportDateTo, setReportDateFrom, setReportDateTo)} />
+                </div>
+                <div>
+                  <label>{t("report.dateTo")}</label>
+                  <input type="date" value={reportDateTo} min={reportDateFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, reportDateFrom, setReportDateFrom, setReportDateTo)} />
+                </div>
+                <div>
+                  <label>{t("report.statusFilter")}</label>
+                  <select value={reportReviewStatus} onChange={(e) => setReportReviewStatus(e.target.value)}>
+                    <option value="all">{t("report.status.all")}</option>
+                    <option value="pending_review">{t("report.status.pending")}</option>
+                    <option value="validated">{t("report.status.validated")}</option>
+                    <option value="rejected">{t("report.status.rejected")}</option>
+                    <option value="failed">{t("report.status.ocrFailed")}</option>
+                    <option value="alert_only">{t("report.status.alertOnly")}</option>
+                  </select>
+                </div>
+                <div>
+                  <label>{t("report.search")}</label>
+                  <input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder={t("report.searchPlaceholder")} />
+                </div>
+                <div>
+                  <label>{t("report.supplierFilter")}</label>
+                  <input value={reportSupplierSearch} onChange={(e) => setReportSupplierSearch(e.target.value)} placeholder="Marée Provençale..." />
+                </div>
+                <div>
+                  <label>{t("report.productFilter")}</label>
+                  <input value={reportProductSearch} onChange={(e) => setReportProductSearch(e.target.value)} placeholder="Dorade, filet..." />
+                </div>
+                <div>
+                  <label>{t("report.lotFilter")}</label>
+                  <input value={reportLotSearch} onChange={(e) => setReportLotSearch(e.target.value)} placeholder="TOURN-2026-003..." />
+                </div>
+                <div className="checkline report-checkline">
+                  <input type="checkbox" checked={reportOnlyAnomalies} onChange={(e) => setReportOnlyAnomalies(e.target.checked)} />
+                  <span>{t("report.onlyAnomalies")}</span>
+                </div>
+              </div>
+
+              </Panel>
+
+              <Panel
+                id="report.traceability"
+                t={t}
+                title={`1. ${t("report.traceTitle")}`}
+                subtitle={t("report.traceIntro")}
+                actions={
+                  <>
                     <button
                       type="button"
                       onClick={() =>
                         exportPdfReport(
-                          "Report tracciabilita",
+                          t("report.traceTitle"),
                           ["Foto", "Prodotto", "Fornitore", "Lotto origine", "Lotto fornitore", "Produzione", "DLC", "Qta allocata", "Documento collegato", "OCR", "Convalida", "Note review", "Revisionato il"],
                           filteredTraceabilityReportRows.map((row) => [
                             row.filename,
@@ -7657,7 +7721,7 @@ function App() {
                         )
                       }
                     >
-                      PDF tracciabilita
+                      {t("report.pdf")}
                     </button>
                     <button
                       type="button"
@@ -7683,8 +7747,72 @@ function App() {
                         )
                       }
                     >
-                      Export tracciabilita
+                      {t("report.csv")}
                     </button>
+                  </>
+                }
+              >
+                {filteredTraceabilityReportRows.length === 0 ? (
+                  traceabilityReportRows.length === 0 ? (
+                    <p className="muted">Nessun documento tracciabilita disponibile.</p>
+                  ) : (
+                    <div className="muted">
+                      <p>Nessun documento corrisponde ai filtri selezionati.</p>
+                      <p>Sono presenti {traceabilityReportRows.length} documenti nel report totale.</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="sheet-wrap">
+                    <table className="sheet-table">
+                      <thead>
+                        <tr>
+                          <th>Foto</th>
+                          <th>Prodotto</th>
+                          <th>Fornitore</th>
+                          <th>Lotto origine</th>
+                          <th>Lotto fornitore</th>
+                          <th>Produzione</th>
+                          <th>DLC</th>
+                          <th>Qta allocata</th>
+                          <th>Documento collegato</th>
+                          <th>OCR</th>
+                          <th>Convalida</th>
+                          <th>Note review</th>
+                          <th>Revisionato il</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTraceabilityReportRows.slice(0, 80).map((row) => (
+                          <tr key={row.document_id}>
+                            <td>{row.filename}</td>
+                            <td>{row.productGuess}</td>
+                            <td>{row.supplierName}</td>
+                            <td>{row.originLotCode}</td>
+                            <td>{row.supplierLotCode}</td>
+                            <td>{row.productionDate}</td>
+                            <td>{row.dlcDate}</td>
+                            <td>{row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-"}</td>
+                            <td>{row.linkedDocumentName}</td>
+                            <td>{String(row.extraction?.status || row.document_status || "-")}</td>
+                            <td>{renderReportStatusChip(row.validation_status)}</td>
+                            <td className="report-note-cell">{row.reviewNotes}</td>
+                            <td>{String(row.reviewedAt || "-").replace("T", " ").slice(0, 19)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+              </Panel>
+
+              <Panel
+                id="report.temperature"
+                t={t}
+                title={`2. ${t("report.temp.title")}`}
+                subtitle={t("report.temp.intro")}
+                actions={
+                  <>
                     <button
                       type="button"
                       onClick={() =>
@@ -7695,7 +7823,7 @@ function App() {
                         )
                       }
                     >
-                      PDF temperature
+                      {t("report.pdf")}
                     </button>
                     <button
                       type="button"
@@ -7707,151 +7835,41 @@ function App() {
                         )
                       }
                     >
-                      Export temperature
+                      {t("report.csv")}
                     </button>
-                    <button type="button" onClick={setReportToday}>Oggi</button>
-                    <button type="button" onClick={setReportCurrentMonth}>Mese corrente</button>
-                    <button type="button" onClick={resetReportFilters}>Reset filtri</button>
-                    <button type="button" onClick={() => setNav("dashboard")}>Dashboard</button>
-                  </div>
-                </div>
-                <div className="grid grid-2">
-                  <div>
-                    <label>Data da</label>
-                    <input type="date" value={reportDateFrom} onChange={(e) => changeRangeStart(e.target.value, reportDateTo, setReportDateFrom, setReportDateTo)} />
-                  </div>
-                  <div>
-                    <label>Data a</label>
-                    <input type="date" value={reportDateTo} min={reportDateFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, reportDateFrom, setReportDateFrom, setReportDateTo)} />
-                  </div>
-                  <div>
-                    <label>Stato</label>
-                    <select value={reportReviewStatus} onChange={(e) => setReportReviewStatus(e.target.value)}>
-                      <option value="all">Tutti</option>
-                      <option value="pending_review">Da validare</option>
-                      <option value="validated">Confermati</option>
-                      <option value="rejected">Rifiutati</option>
-                      <option value="failed">OCR falliti</option>
-                      <option value="alert_only">Solo alert temperature</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Ricerca</label>
-                    <input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder="Fornitore, lotto, prodotto..." />
-                  </div>
-                  <div>
-                    <label>Filtro fornitore</label>
-                    <input value={reportSupplierSearch} onChange={(e) => setReportSupplierSearch(e.target.value)} placeholder="Marée Provençale..." />
-                  </div>
-                  <div>
-                    <label>Filtro prodotto</label>
-                    <input value={reportProductSearch} onChange={(e) => setReportProductSearch(e.target.value)} placeholder="Dorade, filet..." />
-                  </div>
-                  <div>
-                    <label>Filtro lotto</label>
-                    <input value={reportLotSearch} onChange={(e) => setReportLotSearch(e.target.value)} placeholder="TOURN-2026-003..." />
-                  </div>
-                  <div className="checkline report-checkline">
-                    <input type="checkbox" checked={reportOnlyAnomalies} onChange={(e) => setReportOnlyAnomalies(e.target.checked)} />
-                    <span>Solo anomalie</span>
-                  </div>
-                </div>
-              </section>
-
-              <div className="grid">
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h2>1. Report tracciabilita</h2>
-                  </div>
-                  <p className="muted">Storico operativo delle foto importate, dei dati estratti e del loro stato di convalida.</p>
-                  {filteredTraceabilityReportRows.length === 0 ? (
-                    traceabilityReportRows.length === 0 ? (
-                      <p className="muted">Nessun documento tracciabilita disponibile.</p>
-                    ) : (
-                      <div className="muted">
-                        <p>Nessun documento corrisponde ai filtri selezionati.</p>
-                        <p>Sono presenti {traceabilityReportRows.length} documenti nel report totale.</p>
-                      </div>
-                    )
-                  ) : (
-                    <div className="sheet-wrap">
-                      <table className="sheet-table">
-                        <thead>
-                          <tr>
-                            <th>Foto</th>
-                            <th>Prodotto</th>
-                            <th>Fornitore</th>
-                            <th>Lotto origine</th>
-                            <th>Lotto fornitore</th>
-                            <th>Produzione</th>
-                            <th>DLC</th>
-                            <th>Qta allocata</th>
-                            <th>Documento collegato</th>
-                            <th>OCR</th>
-                            <th>Convalida</th>
-                            <th>Note review</th>
-                            <th>Revisionato il</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredTraceabilityReportRows.slice(0, 80).map((row) => (
-                            <tr key={row.document_id}>
-                              <td>{row.filename}</td>
-                              <td>{row.productGuess}</td>
-                              <td>{row.supplierName}</td>
-                              <td>{row.originLotCode}</td>
-                              <td>{row.supplierLotCode}</td>
-                              <td>{row.productionDate}</td>
-                              <td>{row.dlcDate}</td>
-                              <td>{row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-"}</td>
-                              <td>{row.linkedDocumentName}</td>
-                              <td>{String(row.extraction?.status || row.document_status || "-")}</td>
-                              <td>{renderReportStatusChip(row.validation_status)}</td>
-                              <td className="report-note-cell">{row.reviewNotes}</td>
-                              <td>{String(row.reviewedAt || "-").replace("T", " ").slice(0, 19)}</td>
-                            </tr>
+                  </>
+                }
+              >
+                {filteredTemperatureReportRows.length === 0 ? (
+                  <p className="muted">{t("report.temp.empty")}</p>
+                ) : (
+                  <div className="sheet-wrap">
+                    <table className="sheet-table">
+                      <thead>
+                        <tr>
+                          {temperatureReportHeaders().map((header) => (
+                            <th key={header}>{header}</th>
                           ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-
-                <section className="panel">
-                  <div className="doc-preview__head">
-                    <h2>2. {t("report.temp.title")}</h2>
-                  </div>
-                  <p className="muted">{t("report.temp.intro")}</p>
-                  {filteredTemperatureReportRows.length === 0 ? (
-                    <p className="muted">{t("report.temp.empty")}</p>
-                  ) : (
-                    <div className="sheet-wrap">
-                      <table className="sheet-table">
-                        <thead>
-                          <tr>
-                            {temperatureReportHeaders().map((header) => (
-                              <th key={header}>{header}</th>
-                            ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTemperatureReportRows.slice(0, 120).map((row) => (
+                          <tr key={row.id} className={row.isAlert ? "report-row--alert" : undefined}>
+                            <td>{row.sector_name || "-"}</td>
+                            <td>{row.cold_point_name || row.register_name || "-"}</td>
+                            <td>{row.temperature_celsius || "-"} {row.unit || "C"}</td>
+                            <td>{renderTemperatureStatusChip(row.isAlert)}</td>
+                            <td>{row.reference_temperature_celsius || "-"}</td>
+                            <td>{String(row.observed_at ?? "-").replace("T", " ").slice(0, 19)}</td>
+                            <td>{temperatureSourceLabel(row.source)}</td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {filteredTemperatureReportRows.slice(0, 120).map((row) => (
-                            <tr key={row.id} className={row.isAlert ? "report-row--alert" : undefined}>
-                              <td>{row.sector_name || "-"}</td>
-                              <td>{row.cold_point_name || row.register_name || "-"}</td>
-                              <td>{row.temperature_celsius || "-"} {row.unit || "C"}</td>
-                              <td>{renderTemperatureStatusChip(row.isAlert)}</td>
-                              <td>{row.reference_temperature_celsius || "-"}</td>
-                              <td>{String(row.observed_at ?? "-").replace("T", " ").slice(0, 19)}</td>
-                              <td>{temperatureSourceLabel(row.source)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-              </div>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+              </Panel>
             </div>
           )}
 
@@ -8089,9 +8107,8 @@ function App() {
           )}
 
           {nav === "report" && (
-            <div className="grid">
-              <section className="panel">
-                <h2>{t("report.dailyPosImport")}</h2>
+            <div className="grid grid-single">
+              <Panel id="report.posImport" t={t} title={t("report.dailyPosImport")} defaultFolded canExpand={false}>
                 <form onSubmit={onImportPos}>
                   <label>{t("report.salesDate")}</label>
                   <input type="date" value={salesDate} onChange={(e) => setSalesDate(e.target.value)} />
@@ -8101,11 +8118,10 @@ function App() {
                   <textarea value={salesLines} onChange={(e) => setSalesLines(e.target.value)} rows={8} />
                   <button type="submit">{t("report.importSales")}</button>
                 </form>
-              </section>
-              <section className="panel">
-                <h2>{t("report.analysis")}</h2>
+              </Panel>
+              <Panel id="report.analysis" t={t} title={t("report.analysis")} defaultFolded canExpand={false}>
                 <p className="muted">{t("report.analysisDesc")}</p>
-              </section>
+              </Panel>
             </div>
           )}
           </>
