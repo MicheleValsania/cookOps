@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -16,6 +17,7 @@ from apps.integration.api.v1.serializers import (
     CleaningPlanGenerateSerializer,
     CleaningPlanSerializer,
     CleaningProcedureSerializer,
+    CleaningRoutineSerializer,
 )
 from apps.integration.models import (
     CleaningCadence,
@@ -23,6 +25,13 @@ from apps.integration.models import (
     CleaningElement,
     CleaningPlan,
     CleaningProcedure,
+    CleaningRoutine,
+)
+from apps.integration.services.cleaning_protocol import (
+    ProtocolChanges,
+    apply_protocol,
+    element_with_relations,
+    elements_of_category,
 )
 from apps.integration.services.cleaning_schedules import sync_plan_schedules
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
@@ -36,9 +45,35 @@ def _sync_after_change(plan: CleaningPlan) -> dict:
         return {"created": 0, "cancelled": 0, "errors": [{"detail": exc.payload}]}
 
 
+def _wants_preview(request) -> bool:
+    return str(request.query_params.get("dry_run", "")).lower() in {"1", "true", "yes"}
+
+
+def _sync_protocol_changes(changes: ProtocolChanges) -> dict:
+    """After the transaction: bring Traccia in step with every plan the protocol touched."""
+    summary = changes.as_dict()
+    errors = 0
+    for plan in changes.plans:
+        fresh = CleaningPlan.objects.select_related(
+            "element", "element__category", "element__procedure", "procedure", "site"
+        ).filter(pk=plan.pk).first()
+        if fresh:
+            errors += len(_sync_after_change(fresh).get("errors") or [])
+    summary["schedule_errors"] = errors
+    return summary
+
+
+def _retire_plans(plans) -> None:
+    """Switch plans off, cancel their future tasks in Traccia, then delete them."""
+    for plan in plans:
+        plan.is_active = False
+        _sync_after_change(plan)
+        plan.delete()
+
+
 class CleaningCategoryListCreateView(APIView):
     def get(self, request):
-        categories = CleaningCategory.objects.filter(
+        categories = CleaningCategory.objects.prefetch_related("routines").filter(
             organization_id=organization_id_for(request)
         ).order_by("name")
         serializer = CleaningCategorySerializer(categories, many=True)
@@ -60,8 +95,13 @@ class CleaningCategoryDetailView(APIView):
         )
         serializer = CleaningCategorySerializer(category, data=request.data or {}, partial=True)
         serializer.is_valid(raise_exception=True)
-        category = serializer.save()
-        return Response(CleaningCategorySerializer(category).data, status=status.HTTP_200_OK)
+        with transaction.atomic():
+            category = serializer.save()
+            changes = apply_protocol(elements_of_category(category))
+        return Response(
+            {**CleaningCategorySerializer(category).data, "protocol": _sync_protocol_changes(changes)},
+            status=status.HTTP_200_OK,
+        )
 
     def delete(self, request, category_id):
         category = get_object_or_404(
@@ -69,6 +109,15 @@ class CleaningCategoryDetailView(APIView):
             pk=category_id,
             organization_id=organization_id_for(request),
         )
+        plans = list(
+            CleaningPlan.objects.select_related("element", "site").filter(routine__category=category)
+        )
+        if _wants_preview(request):
+            return Response(
+                {"preview": {"disabled": len(plans), "elements": len({plan.element_id for plan in plans})}},
+                status=status.HTTP_200_OK,
+            )
+        _retire_plans(plans)
         category.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -118,6 +167,62 @@ class CleaningProcedureDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class CleaningRoutineListCreateView(APIView):
+    """Lines of a category's protocol. ?dry_run=1 answers what would change, without saving."""
+
+    def get(self, request):
+        qs = CleaningRoutine.objects.filter(category__organization_id=organization_id_for(request))
+        category_id = (request.query_params.get("category") or "").strip()
+        if category_id:
+            qs = qs.filter(category_id=category_id)
+        return Response(CleaningRoutineSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        serializer = CleaningRoutineSerializer(data=request.data or {}, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        return _save_routine(request, serializer, status.HTTP_201_CREATED)
+
+
+class CleaningRoutineDetailView(APIView):
+    def _get(self, request, routine_id):
+        return get_object_or_404(
+            CleaningRoutine.objects.select_related("category"),
+            pk=routine_id,
+            category__organization_id=organization_id_for(request),
+        )
+
+    def patch(self, request, routine_id):
+        routine = self._get(request, routine_id)
+        serializer = CleaningRoutineSerializer(routine, data=request.data or {}, partial=True, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        return _save_routine(request, serializer, status.HTTP_200_OK)
+
+    def delete(self, request, routine_id):
+        routine = self._get(request, routine_id)
+        plans = list(routine.plans.select_related("element", "site"))
+        if _wants_preview(request):
+            return Response(
+                {"preview": {"disabled": len(plans), "elements": len({plan.element_id for plan in plans})}},
+                status=status.HTTP_200_OK,
+            )
+        _retire_plans(plans)
+        routine.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _save_routine(request, serializer, success_status):
+    preview = _wants_preview(request)
+    with transaction.atomic():
+        routine = serializer.save()
+        changes = apply_protocol(elements_of_category(routine.category))
+        if preview:
+            summary = changes.as_dict()
+            transaction.set_rollback(True)
+            return Response({"preview": summary}, status=status.HTTP_200_OK)
+        data = CleaningRoutineSerializer(routine).data
+    return Response({**data, "protocol": _sync_protocol_changes(changes)}, status=success_status)
+
+
 class CleaningElementListCreateView(APIView):
     def get(self, request):
         site_id = (request.query_params.get("site") or "").strip()
@@ -132,8 +237,13 @@ class CleaningElementListCreateView(APIView):
     def post(self, request):
         serializer = CleaningElementSerializer(data=request.data or {}, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        element = serializer.save()
-        return Response(CleaningElementSerializer(element).data, status=status.HTTP_201_CREATED)
+        with transaction.atomic():
+            element = serializer.save()
+            changes = apply_protocol([element_with_relations(element)])
+        return Response(
+            {**CleaningElementSerializer(element).data, "protocol": _sync_protocol_changes(changes)},
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CleaningElementDetailView(APIView):
@@ -147,8 +257,13 @@ class CleaningElementDetailView(APIView):
             element, data=request.data or {}, partial=True, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        element = serializer.save()
-        return Response(CleaningElementSerializer(element).data, status=status.HTTP_200_OK)
+        with transaction.atomic():
+            element = serializer.save()
+            changes = apply_protocol([element_with_relations(element)])
+        return Response(
+            {**CleaningElementSerializer(element).data, "protocol": _sync_protocol_changes(changes)},
+            status=status.HTTP_200_OK,
+        )
 
     def delete(self, request, element_id):
         element = get_object_or_404(
@@ -196,7 +311,20 @@ class CleaningPlanDetailView(APIView):
             plan, data=request.data or {}, partial=True, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        plan = serializer.save()
+        extra = {}
+        if plan.routine_id:
+            data = serializer.validated_data
+            metadata = dict(plan.metadata or {})
+            if "is_active" in data:
+                # Switched off by the person: an exception the protocol keeps; switched on: back to the protocol.
+                if data["is_active"]:
+                    metadata.pop("inactive_reason", None)
+                else:
+                    metadata["inactive_reason"] = "exception"
+            extra["metadata"] = metadata
+            if "due_time" in data:
+                extra["time_overridden"] = data["due_time"] != plan.routine.due_time
+        plan = serializer.save(**extra)
         return Response({**CleaningPlanSerializer(plan).data, "schedules": _sync_after_change(plan)}, status=status.HTTP_200_OK)
 
     def delete(self, request, plan_id):
@@ -205,6 +333,11 @@ class CleaningPlanDetailView(APIView):
             pk=plan_id,
             site__organization_id=organization_id_for(request),
         )
+        if plan.routine_id:
+            return Response(
+                {"detail": "This plan comes from its category protocol: switch it off instead of deleting it."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         plan.is_active = False  # cancel its future tasks in Traccia before it disappears
         _sync_after_change(plan)
         plan.delete()

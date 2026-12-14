@@ -39,6 +39,8 @@ from apps.integration.api.v1.cleaning_views import (
     CleaningPlanListCreateView,
     CleaningProcedureDetailView,
     CleaningProcedureListCreateView,
+    CleaningRoutineDetailView,
+    CleaningRoutineListCreateView,
 )
 from apps.integration.api.v1.views import (
     DriveAssetImportView,
@@ -232,6 +234,16 @@ urlpatterns = [
         "haccp/cleaning/procedures/<uuid:procedure_id>/",
         CleaningProcedureDetailView.as_view(),
         name="haccp-cleaning-procedure-detail",
+    ),
+    path(
+        "haccp/cleaning/routines/",
+        CleaningRoutineListCreateView.as_view(),
+        name="haccp-cleaning-routine-list-create",
+    ),
+    path(
+        "haccp/cleaning/routines/<uuid:routine_id>/",
+        CleaningRoutineDetailView.as_view(),
+        name="haccp-cleaning-routine-detail",
     ),
     path(
         "haccp/cleaning/elements/",
