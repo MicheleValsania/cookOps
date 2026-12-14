@@ -139,6 +139,8 @@ def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
             "cleaning_procedure": procedure.name if procedure else None,
             "cleaning_steps": procedure.steps if procedure else [],
             "cleaning_routine_id": str(plan.routine_id) if plan.routine_id else None,
+            "cleaning_executed_by": plan.routine.executed_by if plan.routine_id else "",
+            "cleaning_checked_by": plan.routine.checked_by if plan.routine_id else "",
             "cleaning_cadence": plan.cadence,
             "cleaning_sector_id": str(plan.sector_id) if plan.sector_id else None,
             "cleaning_sector_name": sector_name or None,

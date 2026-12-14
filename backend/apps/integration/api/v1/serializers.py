@@ -284,7 +284,20 @@ class HaccpLabelSessionSerializer(serializers.Serializer):
 class CleaningRoutineSerializer(serializers.ModelSerializer):
     class Meta:
         model = CleaningRoutine
-        fields = ("id", "category", "procedure", "cadence", "due_time", "sort_order", "is_active", "created_at", "updated_at")
+        fields = (
+            "id",
+            "category",
+            "procedure",
+            "cadence",
+            "due_time",
+            "executed_by",
+            "checked_by",
+            "source_note",
+            "sort_order",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
         read_only_fields = ("id", "created_at", "updated_at")
 
     def validate(self, attrs):

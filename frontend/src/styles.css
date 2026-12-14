@@ -3308,3 +3308,98 @@ body.has-full-page-panel::after {
 .cleaning-search__item--existing:hover {
   background: transparent;
 }
+
+.cleaning-setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.cleaning-setup-banner button,
+.cleaning-wizard__nav button,
+.cleaning-wizard__steps button {
+  width: auto;
+  margin-top: 0;
+}
+
+.cleaning-guide-btn {
+  margin-left: auto;
+}
+
+.cleaning-wizard__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 16px;
+  list-style: none;
+}
+
+.cleaning-wizard__step button {
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 6px 12px;
+  font-weight: 600;
+}
+
+.cleaning-wizard__step--active button {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+.cleaning-wizard__step--done button {
+  color: var(--muted);
+}
+
+.cleaning-wizard__nav {
+  margin-top: 16px;
+}
+
+.cleaning-wizard__zone + .cleaning-wizard__zone {
+  margin-top: 14px;
+}
+
+.cleaning-wizard__list {
+  margin: 0 0 8px;
+}
+
+.cleaning-chip--present {
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.cleaning-chip--qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cleaning-chip--qty button {
+  width: auto;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 999px;
+  min-height: 0;
+}
+
+.cleaning-link-btn {
+  width: auto;
+  margin-top: 2px;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: var(--accent-strong);
+  text-align: left;
+  text-decoration: underline;
+}
+
+.cleaning-new-method {
+  display: grid;
+  gap: 6px;
+}

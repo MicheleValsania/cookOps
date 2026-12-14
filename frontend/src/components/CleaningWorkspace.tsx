@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
+import { CleaningSetupWizard } from "./CleaningSetupWizard";
+import { SUGGESTED_ELEMENTS, nameKey } from "../data/cleaningGuide";
 
 // Cleaning (PND) for one site, in four tabs:
 // - Today: what is due, by frequency, what was done and how (Traccia or office), office validation by zone;
@@ -16,6 +18,9 @@ type CleaningRoutine = {
   procedure?: string | null;
   cadence: string;
   due_time: string;
+  executed_by?: string;
+  checked_by?: string;
+  source_note?: string;
   sort_order?: number;
   is_active?: boolean;
 };
@@ -56,6 +61,7 @@ export type CleaningScheduleItem = {
 
 type Props = {
   siteId: string;
+  lang: string;
   t: Translate;
   sectors: CleaningSector[];
   schedules: CleaningScheduleItem[];
@@ -81,19 +87,7 @@ const CADENCES = [
   "annual",
 ];
 
-// Equipment found in most professional kitchens: names only, the chef decides what applies and how.
-const SUGGESTED_ELEMENTS = [
-  "workSurface", "refrigeratedCounter", "uprightFridge", "uprightFreezer", "coldRoom", "blastChiller",
-  "stove", "pizzaOven", "combiOven", "salamander", "fryer", "griddle", "cookingPlate", "grill", "bainMarie",
-  "microwave", "planetaryMixer", "doughMixer", "foodProcessor", "handBlender", "slicer", "vacuumSealer",
-  "scales", "cuttingBoards", "knivesUtensils", "hood", "hoodFilters", "dishwasher", "sink", "handBasin",
-  "iceMachine", "shelving", "bins", "floor", "walls", "floorDrains", "handlesSwitches",
-];
 
-// Comparison key for names: case and accents ignored ("evier", "Évier" and "EVIER" are the same).
-function nameKey(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-}
 
 const VALIDATOR_STORAGE_KEY = "cookops_cleaning_validator_v1";
 
@@ -157,6 +151,7 @@ async function readBody(res: Response) {
 
 export function CleaningWorkspace({
   siteId,
+  lang,
   t,
   sectors,
   schedules,
@@ -207,6 +202,14 @@ export function CleaningWorkspace({
   const [routineProcedure, setRoutineProcedure] = useState("");
   const [routineCadence, setRoutineCadence] = useState("daily");
   const [routineTime, setRoutineTime] = useState("22:00");
+  const [routineExecutedBy, setRoutineExecutedBy] = useState("");
+  const [routineCheckedBy, setRoutineCheckedBy] = useState("");
+  const [routineSource, setRoutineSource] = useState("");
+  // A method created from the protocol form, without leaving it.
+  const [isNewMethodOpen, setIsNewMethodOpen] = useState(false);
+  const [newMethodName, setNewMethodName] = useState("");
+  const [newMethodSteps, setNewMethodSteps] = useState("");
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
 
   // Library forms
   const [editingCategoryId, setEditingCategoryId] = useState("");
@@ -754,6 +757,12 @@ export function CleaningWorkspace({
     setRoutineProcedure(routine?.procedure || "");
     setRoutineCadence(routine?.cadence || "daily");
     setRoutineTime((routine?.due_time || "22:00").slice(0, 5));
+    // A new line starts from the roles already used in this category.
+    const sibling = categories.find((item) => item.id === categoryId)?.routines?.find((item) => item.executed_by || item.checked_by);
+    setRoutineExecutedBy(routine ? routine.executed_by || "" : sibling?.executed_by || "");
+    setRoutineCheckedBy(routine ? routine.checked_by || "" : sibling?.checked_by || "");
+    setRoutineSource(routine?.source_note || "");
+    setIsNewMethodOpen(false);
   }
 
   function closeRoutineForm() {
@@ -781,6 +790,10 @@ export function CleaningWorkspace({
       procedure: routineProcedure,
       cadence: routineCadence,
       due_time: routineTime,
+      executed_by: routineExecutedBy.trim(),
+      checked_by: routineCheckedBy.trim(),
+      // Values changed by the chef are no longer the guide's: drop the reference unless untouched.
+      source_note: routineSource,
       is_active: true,
     });
     setIsSaving(true);
@@ -805,6 +818,32 @@ export function CleaningWorkspace({
       if (body?.protocol?.plans) await onSchedulesChanged();
     } catch (err) {
       notifyCaught("op.saveCleaningRoutine", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onCreateMethodInline() {
+    const name = newMethodName.trim();
+    if (!name) return;
+    setIsSaving(true);
+    try {
+      const res = await apiFetch("/haccp/cleaning/procedures/", {
+        method: "POST",
+        body: JSON.stringify({ name, steps: newMethodSteps.split("\n").map((row) => row.trim()).filter(Boolean), is_active: true }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        notifyFailure("op.saveCleaningProcedure", body);
+        return;
+      }
+      setProcedures((current) => [...current, body]);
+      setRoutineProcedure(body.id);
+      setNewMethodName("");
+      setNewMethodSteps("");
+      setIsNewMethodOpen(false);
+    } catch (err) {
+      notifyCaught("op.saveCleaningProcedure", err);
     } finally {
       setIsSaving(false);
     }
@@ -942,8 +981,44 @@ export function CleaningWorkspace({
     { key: "procedures", label: t("cleaning.tab.procedures") },
   ];
 
+  const hasProtocol = categories.some((cat) => (cat.routines || []).length > 0);
+
+  if (isWizardOpen) {
+    return (
+      <div className="cleaning-workspace">
+        <CleaningSetupWizard
+          t={t}
+          lang={lang}
+          siteId={siteId}
+          sectors={sectors}
+          categories={categories}
+          procedures={procedures}
+          elements={elements}
+          onChanged={async () => {
+            await loadAll();
+            await onSchedulesChanged();
+          }}
+          onClose={(goTo) => {
+            setIsWizardOpen(false);
+            if (goTo) setTab(goTo);
+          }}
+          notifyOk={notifyOk}
+          notifyWarn={notifyWarn}
+          notifyFailure={notifyFailure}
+          notifyCaught={notifyCaught}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="cleaning-workspace">
+      {!hasProtocol || elements.length === 0 ? (
+        <div className="cleaning-selection cleaning-setup-banner">
+          <span>{t("cleaning.wizard.banner")}</span>
+          <button type="button" onClick={() => setIsWizardOpen(true)}>{t("cleaning.wizard.open")}</button>
+        </div>
+      ) : null}
       <div className="space-tabs no-print">
         {tabs.map((item) => (
           <button
@@ -955,6 +1030,11 @@ export function CleaningWorkspace({
             {item.label}
           </button>
         ))}
+        {hasProtocol && elements.length > 0 ? (
+          <button type="button" className="space-tab-btn space-tab-btn--compact cleaning-guide-btn" onClick={() => setIsWizardOpen(true)}>
+            {t("cleaning.wizard.open")}
+          </button>
+        ) : null}
       </div>
 
       {tab === "today" ? (
@@ -1164,7 +1244,7 @@ export function CleaningWorkspace({
             title={t("cleaning.plan.title")}
             actions={
               !isPlanFormOpen ? (
-                <button type="button" onClick={openNewPlan} disabled={disabled}>{t("cleaning.newPlan")}</button>
+                <button type="button" onClick={openNewPlan} disabled={disabled} title={t("cleaning.singlePlanHint")}>{t("cleaning.singlePlan")}</button>
               ) : null
             }
           >
@@ -1514,6 +1594,8 @@ export function CleaningWorkspace({
                           <th>{t("cleaning.elementProcedure")}</th>
                           <th>{t("cleaning.cadence")}</th>
                           <th>{t("cleaning.planDueTime")}</th>
+                          <th>{t("cleaning.col.roles")}</th>
+                          <th>{t("cleaning.col.reference")}</th>
                           <th>{t("common.action")}</th>
                         </tr>
                       </thead>
@@ -1523,6 +1605,8 @@ export function CleaningWorkspace({
                             <td>{procedureOf(routine.procedure)?.name || "-"}</td>
                             <td>{t(`cleaning.cadence.${routine.cadence}`)}</td>
                             <td>{routine.cadence === "after_use" ? "-" : routine.due_time.slice(0, 5)}</td>
+                            <td>{[routine.executed_by, routine.checked_by].filter(Boolean).join(" / ") || "-"}</td>
+                            <td className="muted">{routine.source_note || t("cleaning.source.chef")}</td>
                             <td>
                               <div className="entry-actions">
                                 <button type="button" disabled={disabled} onClick={() => openRoutineForm(cat.id, routine)}>{t("action.edit")}</button>
@@ -1545,9 +1629,26 @@ export function CleaningWorkspace({
                           <option key={proc.id} value={proc.id}>{proc.name}</option>
                         ))}
                       </select>
-                      {procedures.length === 0 ? <p className="muted cleaning-hint">{t("cleaning.needProcedures")}</p> : null}
+                      {isNewMethodOpen ? (
+                        <div className="cleaning-selection cleaning-new-method">
+                          <label>{t("cleaning.procedureName")}</label>
+                          <input value={newMethodName} onChange={(e) => setNewMethodName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
+                          <label>{t("cleaning.procedureSteps")}</label>
+                          <textarea value={newMethodSteps} onChange={(e) => setNewMethodSteps(e.target.value)} rows={3} placeholder={t("cleaning.procedureStepsPlaceholder")} />
+                          <div className="entry-actions">
+                            <button type="button" disabled={disabled || !newMethodName.trim()} onClick={() => void onCreateMethodInline()}>
+                              {t("cleaning.createProcedure")}
+                            </button>
+                            <button type="button" onClick={() => setIsNewMethodOpen(false)}>{t("connectors.cancel")}</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" className="cleaning-link-btn" onClick={() => setIsNewMethodOpen(true)}>
+                          {t("cleaning.newMethodInline")}
+                        </button>
+                      )}
                       <label>{t("cleaning.cadence")}</label>
-                      <select value={routineCadence} onChange={(e) => setRoutineCadence(e.target.value)}>
+                      <select value={routineCadence} onChange={(e) => { setRoutineCadence(e.target.value); setRoutineSource(""); }}>
                         {CADENCES.map((cadence) => (
                           <option key={cadence} value={cadence}>{t(`cleaning.cadence.${cadence}`)}</option>
                         ))}
@@ -1555,9 +1656,14 @@ export function CleaningWorkspace({
                       {routineCadence !== "after_use" ? (
                         <>
                           <label>{t("cleaning.planDueTime")}</label>
-                          <input type="time" value={routineTime} onChange={(e) => setRoutineTime(e.target.value)} />
+                          <input type="time" value={routineTime} onChange={(e) => { setRoutineTime(e.target.value); setRoutineSource(""); }} />
                         </>
                       ) : null}
+                      <label>{t("cleaning.executedBy")}</label>
+                      <input value={routineExecutedBy} onChange={(e) => setRoutineExecutedBy(e.target.value)} maxLength={120} placeholder={t("cleaning.wizard.defaultExecutedBy")} />
+                      <label>{t("cleaning.checkedBy")}</label>
+                      <input value={routineCheckedBy} onChange={(e) => setRoutineCheckedBy(e.target.value)} maxLength={120} placeholder={t("cleaning.wizard.defaultCheckedBy")} />
+                      {routineSource ? <p className="muted cleaning-hint">{t("cleaning.sourceNote", { source: routineSource })}</p> : null}
                       <div className="entry-actions">
                         <button type="submit" disabled={disabled || !routineProcedure}>
                           {editingRoutineId ? t("connectors.save") : t("cleaning.addRoutine")}
