@@ -2912,8 +2912,8 @@ function App() {
     if (!doc.id) return;
     const duplicateCount = getDocumentDuplicateCount(doc);
     const prompt = duplicateCount > 1
-      ? `Supprimer ce doublon et les donnees derivees de ${doc.filename} ?`
-      : `Supprimer ${doc.filename} et ses donnees derivees ?`;
+      ? t("purchases.confirmDeleteDuplicate", { name: doc.filename })
+      : t("purchases.confirmDelete", { name: doc.filename });
     if (!window.confirm(prompt)) {
       return;
     }
@@ -3476,7 +3476,7 @@ function App() {
       return;
     }
     setIsHaccpSaving(true);
-    setTraceabilityImportStatus("Import da Drive in corso...");
+    setTraceabilityImportStatus(t("trace.import.running"));
     notifyOk(t("msg.driveImportStarted"));
     try {
       const res = await apiFetch("/integration/drive-assets/import/", {
@@ -3508,16 +3508,16 @@ function App() {
         extracted_count: extractedCount,
       });
       if (createdCount === 0 && skippedExisting === 0 && skippedInvalid === 0 && errorCount === 0) {
-        setTraceabilityImportStatus("Drive non ha restituito nessuna foto per questo sito.");
+        setTraceabilityImportStatus(t("trace.import.empty"));
         notifyWarn(t("msg.driveImportEmpty"));
         return;
       }
       setTraceabilityImportStatus(
-        `Import completato: ${createdCount} nuove, ${skippedExisting} gia presenti, ${extractedCount} estrazioni avviate.`
+        t("trace.import.done", { created: createdCount, existing: skippedExisting, extracted: extractedCount })
       );
       notifyOk(t("msg.driveImportDone", { created: createdCount, existing: skippedExisting, extracted: extractedCount }));
     } catch (err) {
-      setTraceabilityImportStatus("Errore durante l'import da Drive.");
+      setTraceabilityImportStatus(t("trace.import.failed"));
       notifyCaught("op.importDrive", err);
     } finally {
       setIsHaccpSaving(false);
@@ -3552,7 +3552,7 @@ function App() {
   async function onDeleteHaccpSector(sectorId: string) {
     const sector = haccpSectors.find((item) => item.id === sectorId);
     const targetId = sector?.internal_id || sectorId;
-    if (!window.confirm("Eliminare questo settore e i relativi punti freddo?")) {
+    if (!window.confirm(t("haccp.confirmDeleteSector"))) {
       return;
     }
     setIsHaccpSaving(true);
@@ -3659,7 +3659,7 @@ function App() {
   async function onDeleteHaccpColdPoint(pointId: string) {
     const point = haccpColdPoints.find((item) => item.id === pointId);
     const targetId = point?.internal_id || pointId;
-    if (!window.confirm("Eliminare questo punto freddo?")) {
+    if (!window.confirm(t("haccp.confirmDeleteColdPoint"))) {
       return;
     }
     setIsHaccpSaving(true);
@@ -3786,7 +3786,7 @@ function App() {
   }
 
   async function onDeleteTraceabilityDocument(documentId: string) {
-    if (!window.confirm("Eliminare definitivamente questa foto da CookOps?")) {
+    if (!window.confirm(t("trace.confirmDeletePhoto"))) {
       return;
     }
     try {
@@ -3984,7 +3984,7 @@ function App() {
   }
 
   async function onDeleteHaccpLabelProfile(profileId: string) {
-    if (!window.confirm("Eliminare questo profilo etichetta?")) {
+    if (!window.confirm(t("haccp.confirmDeleteLabelProfile"))) {
       return;
     }
     setIsHaccpSaving(true);
@@ -4948,7 +4948,7 @@ function App() {
     if (sourceType !== "derived_recipe") return null;
     return (
       <span className="origin-badge" title={t("orders.derivedFromInternalPrep")}>
-        PR: {sourceRecipeTitle || t("orders.internalPrep")}
+        {t("orders.prepShort")}: {sourceRecipeTitle || t("orders.internalPrep")}
       </span>
     );
   }
@@ -4963,11 +4963,11 @@ function App() {
     const ingest = asRecord(metadata.ingest);
     const flowType = String(ingest.flow_type ?? "");
     if (!flowType) {
-      return doc.status === "extracted" ? "Extrait, en attente de validation" : "Upload/OCR en cours";
+      return doc.status === "extracted" ? t("purchases.flow.extracted") : t("purchases.flow.processing");
     }
-    if (flowType === "delivery_note_to_stock") return "BL -> Extrait -> Valide -> Stock ajoute";
-    if (flowType === "invoice_direct_to_stock") return "Facture immediate -> Extrait -> Valide -> Stock ajoute";
-    if (flowType === "invoice_after_delivery_note") return "Facture differee -> Extrait -> Valide -> Rapprochee BL";
+    if (flowType === "delivery_note_to_stock") return t("purchases.flow.noteToStock");
+    if (flowType === "invoice_direct_to_stock") return t("purchases.flow.invoiceToStock");
+    if (flowType === "invoice_after_delivery_note") return t("purchases.flow.invoiceAfterNote");
     return flowType;
   }
 
@@ -5047,25 +5047,29 @@ function App() {
     printChecklistTable(`${t("orders.supplierOrderCard")}: ${group.supplier}`, headers, rows);
   }
 
-  function printStockSummaryPdf() {
-    const headers = [
-      "Code fournisseur / Produit",
-      "Code fournisseur",
-      "Nom article",
-      "Fournisseur",
-      "Categorie produit",
+  function stockSummaryHeaders() {
+    return [
+      t("stock.col.label"),
+      t("table.supplierCode"),
+      t("stock.col.itemName"),
+      t("table.supplier"),
+      t("suppliers.productFormCategory"),
       t("table.unit"),
-      "Entrees BL/Facture",
-      "Entrees fallback facture",
-      "Sorties inventaire",
-      "Sorties autres",
-      "Total entrees",
-      "Total sorties",
-      "Stock actuel",
-      "Co?t moyen",
-      "Valeur stock",
-      "Dernier mouvement",
+      t("stock.col.inDocs"),
+      t("stock.col.inInvoiceFallback"),
+      t("stock.col.outInventory"),
+      t("stock.col.outOther"),
+      t("stock.col.totalIn"),
+      t("stock.col.totalOut"),
+      t("stock.col.current"),
+      t("stock.col.avgCost"),
+      t("stock.col.value"),
+      t("stock.col.lastMovement"),
     ];
+  }
+
+  function printStockSummaryPdf() {
+    const headers = stockSummaryHeaders();
     const rows = filteredStockRows.map((row) => [
       String(row.product_label ?? "-"),
       String(row.supplier_code ?? "-"),
@@ -5084,22 +5088,22 @@ function App() {
       String(row.stock_value ?? "-"),
       String(row.last_movement_at ?? "-").replace("T", " ").slice(0, 19),
     ]);
-    const suffix = stockSearch.trim() ? ` | filtre: ${stockSearch.trim()}` : "";
-    printChecklistTable(`Stock PDF${suffix}`, headers, rows);
+    const suffix = stockSearch.trim() ? t("stock.filterSuffix", { filter: stockSearch.trim() }) : "";
+    printChecklistTable(`${t("stock.pdfTitle")}${suffix}`, headers, rows);
   }
 
   function printInventorySheetPdf() {
-    const title = `Inventaire precompile${stockSearch.trim() ? ` | filtre: ${stockSearch.trim()}` : ""}`;
+    const title = `${t("stock.inventorySheetTitle")}${stockSearch.trim() ? t("stock.filterSuffix", { filter: stockSearch.trim() }) : ""}`;
     const siteLabel = activeSite?.name ?? t("app.selectSite");
     const dateLabel = new Date().toISOString().slice(0, 10);
     const headers = [
-      "Code produit",
-      "Nom produit",
-      "UM",
-      "Cout unitaire",
-      "Stock theorique",
-      "Quantite relevee",
-      "Ecart",
+      t("stock.sheet.productCode"),
+      t("suppliers.productFormName"),
+      t("table.unit"),
+      t("stock.sheet.unitCost"),
+      t("stock.sheet.theoretical"),
+      t("stock.sheet.counted"),
+      t("stock.sheet.variance"),
     ];
     const headerHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
     const rowsHtml = filteredStockRows
@@ -5300,19 +5304,22 @@ function App() {
     setReportDateTo(today);
   }
 
+  function reportStatusLabel(value: string) {
+    const normalized = String(value || "").trim().toLowerCase();
+    return normalized === "validated"
+        ? t("trace.status.validated")
+        : normalized === "rejected"
+          ? t("trace.status.rejected")
+          : normalized === "pending_review"
+            ? t("report.status.pending")
+            : normalized === "failed"
+              ? t("trace.status.failed")
+              : normalized || "-";
+  }
+
   function renderReportStatusChip(value: string) {
     const normalized = String(value || "").trim().toLowerCase();
-    const label =
-      normalized === "validated"
-        ? "Confermato"
-        : normalized === "rejected"
-          ? "Rifiutato"
-          : normalized === "pending_review"
-            ? "Da validare"
-            : normalized === "failed"
-              ? "Fallito"
-              : normalized || "-";
-    return <span className={`status-chip status-chip--report-${normalized || "neutral"}`}>{label}</span>;
+    return <span className={`status-chip status-chip--report-${normalized || "neutral"}`}>{reportStatusLabel(value)}</span>;
   }
 
   function renderTemperatureStatusChip(isAlert: boolean) {
@@ -5333,6 +5340,24 @@ function App() {
   }
 
   // Same columns, in the same order, on screen, in print/PDF and in the CSV export.
+  function traceabilityReportHeaders() {
+    return [
+      t("common.photo"),
+      t("table.product"),
+      t("table.supplier"),
+      t("trace.field.originLot"),
+      t("trace.field.supplierLot"),
+      t("trace.field.productionDate"),
+      t("trace.field.dlc"),
+      t("report.trace.allocatedQty"),
+      t("report.trace.linkedDocument"),
+      t("common.ocr"),
+      t("report.trace.validation"),
+      t("trace.field.reviewNotes"),
+      t("report.trace.reviewedAt"),
+    ];
+  }
+
   function temperatureReportHeaders() {
     return [
       t("report.temp.sector"),
@@ -5361,15 +5386,15 @@ function App() {
     const normalized = String(value || "").trim().toLowerCase();
     const label =
       normalized === "reconciled"
-        ? "Riconciliato"
+        ? t("reco.state.reconciled")
         : normalized === "documents_found"
-          ? "Da confermare"
+          ? t("reco.state.toConfirm")
           : normalized === "goods_receipt_only"
-            ? "Solo bolla"
+            ? t("reco.state.noteOnly")
             : normalized === "invoice_only"
-              ? "Solo fattura"
+              ? t("reco.state.invoiceOnly")
               : normalized === "missing"
-                ? "Mancante"
+                ? t("reco.state.missing")
                 : normalized || "-";
     return <span className={`status-chip status-chip--${normalized || "neutral"}`}>{label}</span>;
   }
@@ -5378,11 +5403,11 @@ function App() {
     const normalized = String(value || "").trim().toLowerCase();
     const label =
       normalized === "matched"
-        ? "Match confermato"
+        ? t("reco.decision.matched")
         : normalized === "review_required"
-          ? "Da rivedere"
+          ? t("reco.decision.review")
           : normalized === "ignored"
-            ? "Ignorato"
+            ? t("reco.decision.ignored")
             : "-";
     return <span className={`status-chip status-chip--decision-${normalized || "neutral"}`}>{label}</span>;
   }
@@ -5542,28 +5567,28 @@ function App() {
         );
         if (invoiceReferenceHit) {
           score += 8;
-          reasons.push("numero fattura");
+          reasons.push(t("reco.reason.invoiceNumber"));
         }
         if (supplierHit) {
           score += 4;
-          reasons.push("fornitore");
+          reasons.push(t("reco.reason.supplier"));
         }
         const productHit = bestLine.score >= 4;
         if (productHit) {
           score += 3;
-          reasons.push("prodotto");
+          reasons.push(t("reco.reason.product"));
         }
         const lotHit = Boolean(lotKey && bestLine.lineLot && normalizeDocumentToken(bestLine.lineLot) === lotKey);
         if (lotHit) {
           score += 5;
-          reasons.push("lotto");
+          reasons.push(t("reco.reason.lot"));
         }
         const dateDelta = Math.abs(
           new Date(String(invoice.invoice_date || 0)).getTime() - new Date(String(row.happened_at || 0)).getTime()
         );
         if (Number.isFinite(dateDelta) && dateDelta <= 1000 * 60 * 60 * 24 * 3) {
           score += 1;
-          reasons.push("data vicina");
+          reasons.push(t("reco.reason.closeDate"));
         }
         const linkedDocument = archivedInvoices.find((doc) => {
           if (row.site_id && doc.site !== row.site_id) return false;
@@ -5851,8 +5876,8 @@ function App() {
           <button type="button" className="nav-gear-btn" onClick={() => setIsSettingsOpen(true)} aria-label={t("app.settings")}>
             {t("app.configShort")}
           </button>
-          <button type="button" className="nav-gear-btn" onClick={logout} aria-label="Disconnetti">
-            Esci
+          <button type="button" className="nav-gear-btn nav-gear-btn--text" onClick={logout} aria-label={t("app.logoutLabel")}>
+            {t("app.logout")}
           </button>
         </div>
       </header>
@@ -5896,64 +5921,64 @@ function App() {
               <section className="panel">
                 <div className="menu-space-header-row">
                   <div>
-                    <h2>Riconciliazione tracciabilita</h2>
+                    <h2>{t("reco.pageTitle")}</h2>
                     <p className="muted">
-                      Vista centrale.
-                      {reconciliationInitialSiteId ? ` Filtro iniziale: ${sites.find((item) => item.id === reconciliationInitialSiteId)?.name || reconciliationInitialSiteId}.` : ""}
+                      {t("reco.pageIntro")}
+                      {reconciliationInitialSiteId ? ` ${t("reco.initialFilter", { site: sites.find((item) => item.id === reconciliationInitialSiteId)?.name || reconciliationInitialSiteId })}` : ""}
                     </p>
                   </div>
                   <div className="entry-actions no-print">
                     <button type="button" onClick={loadCentralTraceabilityReconciliation} disabled={isCentralReconciliationLoading}>
                       {isCentralReconciliationLoading ? t("action.loading") : t("suppliers.refreshList")}
                     </button>
-                    <button type="button" onClick={closeTraceabilityReconciliationPage}>Chiudi</button>
+                    <button type="button" onClick={closeTraceabilityReconciliationPage}>{t("action.close")}</button>
                   </div>
                 </div>
               </section>
 
               {!centralReconciliationOverview || centralReconciliationOverview.results.length === 0 ? (
                 <section className="panel">
-                  <p className="muted">Nessun dato di riconciliazione disponibile.</p>
+                  <p className="muted">{t("reco.noData")}</p>
                 </section>
               ) : (
                 <>
                   <section className="panel">
                     <div className="traceability-compact-summary">
-                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "reconciled").length}</strong> riconciliati</span>
-                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "documents_found").length}</strong> da confermare</span>
-                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "goods_receipt_only").length}</strong> solo bolla</span>
-                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "invoice_only").length}</strong> solo fattura</span>
-                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "missing").length}</strong> mancanti</span>
+                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "reconciled").length}</strong> {t("trace.count.reconciled")}</span>
+                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "documents_found").length}</strong> {t("trace.count.toConfirm")}</span>
+                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "goods_receipt_only").length}</strong> {t("reco.count.noteOnly")}</span>
+                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "invoice_only").length}</strong> {t("reco.count.invoiceOnly")}</span>
+                      <span><strong>{filteredReconciliationRows.filter((row) => row.reconcile_status === "missing").length}</strong> {t("trace.count.missing")}</span>
                     </div>
                   </section>
                   <section className="panel">
                     <div className="grid grid-2">
                       <div>
-                        <label>Sito</label>
+                        <label>{t("common.site")}</label>
                         <select value={reconciliationSiteFilter} onChange={(e) => setReconciliationSiteFilter(e.target.value)}>
-                          <option value="">Tutti i siti</option>
+                          <option value="">{t("common.allSites")}</option>
                           {sites.filter((item) => item.is_active).map((site) => (
                             <option key={site.id} value={site.id}>{site.name}</option>
                           ))}
                         </select>
                       </div>
                       <div>
-                        <label>Ricerca</label>
+                        <label>{t("report.search")}</label>
                         <input
                           value={reconciliationSearch}
                           onChange={(e) => setReconciliationSearch(e.target.value)}
-                          placeholder="Prodotto, lotto, bolla, fattura..."
+                          placeholder={t("reco.searchPlaceholder")}
                         />
                       </div>
                       <div>
-                        <label>Stato</label>
+                        <label>{t("report.statusFilter")}</label>
                         <select value={reconciliationStatusFilter} onChange={(e) => setReconciliationStatusFilter(e.target.value)}>
-                          <option value="all">Tutti</option>
-                          <option value="reconciled">Riconciliati</option>
-                          <option value="documents_found">Da confermare</option>
-                          <option value="goods_receipt_only">Solo bolla</option>
-                          <option value="invoice_only">Solo fattura</option>
-                          <option value="missing">Mancanti</option>
+                          <option value="all">{t("report.status.all")}</option>
+                          <option value="reconciled">{t("reco.filter.reconciled")}</option>
+                          <option value="documents_found">{t("reco.state.toConfirm")}</option>
+                          <option value="goods_receipt_only">{t("reco.state.noteOnly")}</option>
+                          <option value="invoice_only">{t("reco.state.invoiceOnly")}</option>
+                          <option value="missing">{t("reco.filter.missing")}</option>
                         </select>
                       </div>
                       <div className="checkline report-checkline">
@@ -5962,26 +5987,26 @@ function App() {
                           checked={reconciliationOnlyAlerts}
                           onChange={(e) => setReconciliationOnlyAlerts(e.target.checked)}
                         />
-                        <span>Solo alert</span>
+                        <span>{t("reco.onlyAlerts")}</span>
                       </div>
                     </div>
                   </section>
                   <section className="panel">
                     {filteredReconciliationRows.length === 0 ? (
-                      <p className="muted">Nessuna riga per i filtri selezionati.</p>
+                      <p className="muted">{t("common.noRowsForFilters")}</p>
                     ) : null}
                     <div className="sheet-wrap">
                       <table className="sheet-table">
                         <thead>
                           <tr>
-                            <th>Sito</th>
-                            <th>Data</th>
-                            <th>Prodotto</th>
-                            <th>Lotto</th>
-                            <th>Documenti</th>
-                            <th>Stato</th>
-                            <th>Decisione</th>
-                            <th>Azione</th>
+                            <th>{t("common.site")}</th>
+                            <th>{t("table.date")}</th>
+                            <th>{t("table.product")}</th>
+                            <th>{t("report.lotFilter")}</th>
+                            <th>{t("common.documents")}</th>
+                            <th>{t("report.statusFilter")}</th>
+                            <th>{t("reco.decision")}</th>
+                            <th>{t("common.action")}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -6005,19 +6030,19 @@ function App() {
                               <td>
                                 <div className="entry-actions">
                                   <button type="button" onClick={() => setSelectedReconciliationEventId(row.event_id)}>
-                                    Lavora
+                                    {t("reco.work")}
                                   </button>
                                 </div>
                                 <details>
-                                  <summary>Apri</summary>
+                                  <summary>{t("common.open")}</summary>
                                   <div className="reconciliation-detail">
-                                    <div><strong>Bolle</strong> {row.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</div>
-                                    <div><strong>Fatture</strong> {row.invoices.map((item) => item.invoice_number).join(", ") || "-"}</div>
-                                    <div><strong>Match</strong> {row.matches.length}</div>
-                                    <div><strong>Alert</strong> {row.alerts.join(" ") || "-"}</div>
-                                    <div><strong>Decisione</strong> {renderReconciliationDecisionChip(getReconciliationDecision(row)?.decision_status)}</div>
+                                    <div><strong>{t("purchases.deliveryNotesPlural")}</strong> {row.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</div>
+                                    <div><strong>{t("purchases.invoicesPlural")}</strong> {row.invoices.map((item) => item.invoice_number).join(", ") || "-"}</div>
+                                    <div><strong>{t("reco.matches")}</strong> {row.matches.length}</div>
+                                    <div><strong>{t("reco.alerts")}</strong> {row.alerts.join(" ") || "-"}</div>
+                                    <div><strong>{t("reco.decision")}</strong> {renderReconciliationDecisionChip(getReconciliationDecision(row)?.decision_status)}</div>
                                     <div>
-                                      <label>Note</label>
+                                      <label>{t("cleaning.procedureNotes")}</label>
                                       <textarea
                                         value={reconciliationDecisionNotes[row.event_id] ?? getReconciliationDecision(row)?.notes ?? ""}
                                         onChange={(e) =>
@@ -6032,7 +6057,7 @@ function App() {
                                     {row.matches.length === 0 && (row.goods_receipts.length > 0 || row.invoices.length > 0) ? (
                                       <div className="reconciliation-actions">
                                         <div>
-                                          <label>Bolla</label>
+                                          <label>{t("common.deliveryNote")}</label>
                                           <select
                                             value={getReconciliationSelection(row).goodsReceiptLineId}
                                             onChange={(e) =>
@@ -6045,14 +6070,14 @@ function App() {
                                               }))
                                             }
                                           >
-                                            <option value="">Seleziona</option>
+                                            <option value="">{t("action.select")}</option>
                                             {row.goods_receipts.map((item) => (
                                               <option key={item.id} value={item.id}>{item.delivery_note_number}</option>
                                             ))}
                                           </select>
                                         </div>
                                         <div>
-                                          <label>Fattura</label>
+                                          <label>{t("purchases.invoice")}</label>
                                           <select
                                             value={getReconciliationSelection(row).invoiceLineId}
                                             onChange={(e) =>
@@ -6065,7 +6090,7 @@ function App() {
                                               }))
                                             }
                                           >
-                                            <option value="">Seleziona</option>
+                                            <option value="">{t("action.select")}</option>
                                             {row.invoices.map((item) => (
                                               <option key={item.id} value={item.id}>{item.invoice_number}</option>
                                             ))}
@@ -6077,7 +6102,7 @@ function App() {
                                             onClick={() => void onCreateCentralReconciliationMatch(row)}
                                             disabled={!getReconciliationSelection(row).goodsReceiptLineId || !getReconciliationSelection(row).invoiceLineId}
                                           >
-                                            {row.goods_receipts.length === 1 && row.invoices.length === 1 ? "Conferma match" : "Collega manualmente"}
+                                            {row.goods_receipts.length === 1 && row.invoices.length === 1 ? t("reco.confirmMatch") : t("reco.linkManually")}
                                           </button>
                                         </div>
                                       </div>
@@ -6085,12 +6110,12 @@ function App() {
                                     <div className="reconciliation-actions reconciliation-actions--secondary">
                                       <div className="entry-actions">
                                         <button type="button" onClick={() => void saveReconciliationDecision(row, "review_required")}>
-                                          Segna da rivedere
+                                          {t("reco.markReview")}
                                         </button>
                                       </div>
                                       <div className="entry-actions">
                                         <button type="button" className="warning-btn" onClick={() => void saveReconciliationDecision(row, "ignored")}>
-                                          Ignora
+                                          {t("reco.ignore")}
                                         </button>
                                       </div>
                                     </div>
@@ -6110,7 +6135,7 @@ function App() {
                               <h3>{selectedReconciliationRow.product_label}</h3>
                               <p className="muted">
                                 {selectedReconciliationRow.qty_value} {selectedReconciliationRow.qty_unit}
-                                {selectedReconciliationRow.lot?.supplier_lot_code ? ` · Lotto ${selectedReconciliationRow.lot.supplier_lot_code}` : ""}
+                                {selectedReconciliationRow.lot?.supplier_lot_code ? ` · ${t("reco.lotInline", { lot: selectedReconciliationRow.lot.supplier_lot_code })}` : ""}
                                 {selectedReconciliationRow.source_document_filename ? ` · ${selectedReconciliationRow.source_document_filename}` : ""}
                               </p>
                             </div>
@@ -6120,14 +6145,14 @@ function App() {
                             </div>
                           </div>
                           <div className="reconciliation-detail">
-                            <div><strong>Alert</strong> {selectedReconciliationRow.alerts.join(" ") || "-"}</div>
-                            <div><strong>Bolle candidate</strong> {selectedReconciliationRow.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</div>
-                            <div><strong>Fatture linee locali</strong> {selectedReconciliationRow.invoices.map((item) => item.invoice_number).join(", ") || "-"}</div>
-                            <div><strong>Fattura collegata</strong> {getReconciliationLinkedDocument(selectedReconciliationRow)?.filename || "-"}</div>
-                            <div><strong>Fattura letta da etichetta</strong> {selectedReconciliationInvoiceReference || "-"}</div>
+                            <div><strong>{t("reco.alerts")}</strong> {selectedReconciliationRow.alerts.join(" ") || "-"}</div>
+                            <div><strong>{t("reco.candidateNotes")}</strong> {selectedReconciliationRow.goods_receipts.map((item) => item.delivery_note_number).join(", ") || "-"}</div>
+                            <div><strong>{t("reco.localInvoiceLines")}</strong> {selectedReconciliationRow.invoices.map((item) => item.invoice_number).join(", ") || "-"}</div>
+                            <div><strong>{t("reco.linkedInvoice")}</strong> {getReconciliationLinkedDocument(selectedReconciliationRow)?.filename || "-"}</div>
+                            <div><strong>{t("reco.invoiceFromLabel")}</strong> {selectedReconciliationInvoiceReference || "-"}</div>
                           </div>
                           <div>
-                            <label>Note</label>
+                            <label>{t("cleaning.procedureNotes")}</label>
                             <textarea
                               value={reconciliationDecisionNotes[selectedReconciliationRow.event_id] ?? getReconciliationDecision(selectedReconciliationRow)?.notes ?? ""}
                               onChange={(e) =>
@@ -6142,28 +6167,28 @@ function App() {
                           <div className="reconciliation-actions reconciliation-actions--secondary">
                             <div className="entry-actions">
                               <button type="button" onClick={() => void saveReconciliationDecision(selectedReconciliationRow, "review_required")}>
-                                Segna da rivedere
+                                {t("reco.markReview")}
                               </button>
                             </div>
                             <div className="entry-actions">
                               <button type="button" className="warning-btn" onClick={() => void saveReconciliationDecision(selectedReconciliationRow, "ignored")}>
-                                Ignora
+                                {t("reco.ignore")}
                               </button>
                             </div>
                             {getReconciliationDecision(selectedReconciliationRow) ? (
                               <div className="entry-actions">
                                 <button type="button" onClick={() => void clearReconciliationDecision(selectedReconciliationRow)}>
-                                  Annulla decisione
+                                  {t("reco.clearDecision")}
                                 </button>
                               </div>
                             ) : null}
                           </div>
                           {selectedReconciliationRow.matches.length === 0 && (selectedReconciliationRow.goods_receipts.length > 0 || selectedReconciliationRow.invoices.length > 0) ? (
                             <div className="reconciliation-candidate-list">
-                              <h4>Match BL / fattura</h4>
+                              <h4>{t("reco.matchTitle")}</h4>
                               <div className="reconciliation-actions">
                                 <div>
-                                  <label>Bolla</label>
+                                  <label>{t("common.deliveryNote")}</label>
                                   <select
                                     value={getReconciliationSelection(selectedReconciliationRow).goodsReceiptLineId}
                                     onChange={(e) =>
@@ -6176,14 +6201,14 @@ function App() {
                                       }))
                                     }
                                   >
-                                    <option value="">Seleziona</option>
+                                    <option value="">{t("action.select")}</option>
                                     {selectedReconciliationRow.goods_receipts.map((item) => (
                                       <option key={item.id} value={item.id}>{item.delivery_note_number}</option>
                                     ))}
                                   </select>
                                 </div>
                                 <div>
-                                  <label>Fattura</label>
+                                  <label>{t("purchases.invoice")}</label>
                                   <select
                                     value={getReconciliationSelection(selectedReconciliationRow).invoiceLineId}
                                     onChange={(e) =>
@@ -6196,7 +6221,7 @@ function App() {
                                       }))
                                     }
                                   >
-                                    <option value="">Seleziona</option>
+                                    <option value="">{t("action.select")}</option>
                                     {selectedReconciliationRow.invoices.map((item) => (
                                       <option key={item.id} value={item.id}>{item.invoice_number}</option>
                                     ))}
@@ -6208,7 +6233,7 @@ function App() {
                                     onClick={() => void onCreateCentralReconciliationMatch(selectedReconciliationRow)}
                                     disabled={!getReconciliationSelection(selectedReconciliationRow).goodsReceiptLineId || !getReconciliationSelection(selectedReconciliationRow).invoiceLineId}
                                   >
-                                    {selectedReconciliationRow.goods_receipts.length === 1 && selectedReconciliationRow.invoices.length === 1 ? "Conferma match" : "Collega manualmente"}
+                                    {selectedReconciliationRow.goods_receipts.length === 1 && selectedReconciliationRow.invoices.length === 1 ? t("reco.confirmMatch") : t("reco.linkManually")}
                                   </button>
                                 </div>
                               </div>
@@ -6219,8 +6244,8 @@ function App() {
                           {selectedReconciliationSourceDocumentUrl ? (
                             <div className="reconciliation-preview">
                               <div className="doc-preview__head">
-                                <h4>Etichetta sorgente</h4>
-                                <a className="doc-open-link" href={selectedReconciliationSourceDocumentUrl} target="_blank" rel="noreferrer">Apri foto</a>
+                                <h4>{t("reco.sourceLabel")}</h4>
+                                <a className="doc-open-link" href={selectedReconciliationSourceDocumentUrl} target="_blank" rel="noreferrer">{t("reco.openPhoto")}</a>
                               </div>
                               <img
                                 className="traceability-image traceability-image--compact"
@@ -6231,21 +6256,21 @@ function App() {
                           ) : null}
                           <div className="reconciliation-candidate-list">
                             <div className="doc-preview__head">
-                              <h4>Fatture candidate</h4>
-                              <span className="muted">Collega l'etichetta direttamente alla fattura.</span>
+                              <h4>{t("reco.candidateInvoices")}</h4>
+                              <span className="muted">{t("reco.candidateInvoicesHint")}</span>
                             </div>
                             {selectedReconciliationInvoiceReference && getInvoiceDocumentCandidates(selectedReconciliationRow).length > 0 ? (
                               <div className="muted">
-                                Riferimento letto dall'etichetta: {selectedReconciliationInvoiceReference}.
+                                {t("reco.referenceRead", { reference: selectedReconciliationInvoiceReference })}
                                 {" "}
-                                I candidati sotto sono proposti per lotto/prodotto/fornitore se non esiste un match esatto sul numero fattura.
+                                {t("reco.candidatesExplain")}
                               </div>
                             ) : null}
                             {getInvoiceDocumentCandidates(selectedReconciliationRow).length === 0 ? (
                               <div className="reconciliation-warning">
                                 {selectedReconciliationInvoiceReference
-                                  ? `Nessuna fattura registrata compatibile con il riferimento letto sull'etichetta: ${selectedReconciliationInvoiceReference}.`
-                                  : "Nessuna fattura candidata trovata."}
+                                  ? t("reco.noInvoiceForReference", { reference: selectedReconciliationInvoiceReference })
+                                  : t("reco.noCandidateInvoice")}
                               </div>
                             ) : (
                               getInvoiceDocumentCandidates(selectedReconciliationRow).map((candidate) => {
@@ -6257,26 +6282,26 @@ function App() {
                                       <strong>{candidate.invoice.invoice_number || "-"}</strong>
                                       <div className="muted">{String(candidate.invoice.invoice_date || "").slice(0, 10) || "-"}</div>
                                       <div className="muted">
-                                        {candidate.linkedDocument?.filename || "fattura registrata"}
+                                        {candidate.linkedDocument?.filename || t("reco.recordedInvoice")}
                                         {candidate.supplierName ? ` · ${candidate.supplierName}` : ""}
-                                        {candidate.duplicateCount > 1 ? ` · doublon x${candidate.duplicateCount}` : ""}
+                                        {candidate.duplicateCount > 1 ? ` · ${t("reco.duplicateCount", { count: candidate.duplicateCount })}` : ""}
                                       </div>
                                     </div>
-                                    <span className="status-chip status-chip--documents_found">score {score}</span>
+                                    <span className="status-chip status-chip--documents_found">{t("reco.score", { score })}</span>
                                   </div>
-                                  <div className="muted">Match: {reasons.join(", ") || "sito"}</div>
+                                  <div className="muted">{t("reco.matchReasons", { reasons: reasons.join(", ") || t("reco.reason.site") })}</div>
                                   <div className="muted">
-                                    Riga: {candidate.lineLabel || "-"}
-                                    {candidate.lineLot ? ` · Lotto ${candidate.lineLot}` : ""}
+                                    {t("reco.lineLabel", { line: candidate.lineLabel || "-" })}
+                                    {candidate.lineLot ? ` · ${t("reco.lotInline", { lot: candidate.lineLot })}` : ""}
                                   </div>
                                   <div className="muted">
-                                    Qta riga {candidate.lineQtyValue || 0} {candidate.lineQtyUnit || ""}
-                                    {" · "}gia allocato {candidate.alreadyAllocatedQty || 0} {candidate.lineQtyUnit || ""}
-                                    {" · "}residuo {candidate.remainingQty || 0} {candidate.lineQtyUnit || ""}
+                                    {t("reco.lineQty", { qty: candidate.lineQtyValue || 0, unit: candidate.lineQtyUnit || "" })}
+                                    {" · "}{t("reco.allocatedQty", { qty: candidate.alreadyAllocatedQty || 0, unit: candidate.lineQtyUnit || "" })}
+                                    {" · "}{t("reco.remainingQty", { qty: candidate.remainingQty || 0, unit: candidate.lineQtyUnit || "" })}
                                   </div>
                                   {!candidate.canAllocate ? (
                                     <div className="reconciliation-warning">
-                                      Quantita etichetta superiore al residuo disponibile sulla riga fattura.
+                                      {t("reco.qtyTooHigh")}
                                     </div>
                                   ) : null}
                                   <div className="entry-actions">
@@ -6285,10 +6310,10 @@ function App() {
                                       onClick={() => void onLinkReconciliationRowToInvoiceDocument(selectedReconciliationRow, candidate)}
                                       disabled={!candidate.canAllocate}
                                     >
-                                      Collega etichetta
+                                      {t("reco.linkLabel")}
                                     </button>
                                     <button type="button" onClick={() => void onBulkLinkReconciliationRowsToInvoiceDocument(candidate.invoice)}>
-                                      Collega etichette simili
+                                      {t("reco.linkSimilarLabels")}
                                     </button>
                                   </div>
                                 </article>
@@ -6381,7 +6406,7 @@ function App() {
                   <span>{t("suppliers.fichesSyncRefresh")}</span>
                 </label>
                 {fichesSyncStatus ? <p className="muted">{fichesSyncStatus}</p> : null}
-                <p className="muted">La sincronizzazione fornitori/prodotti verrà attivata dopo il modello di coordinazione.</p>
+                <p className="muted">{t("suppliers.fichesSyncLater")}</p>
                 <div className="grid grid-2">
                   <div>
                     <label>{t("recipes.serviceDate")}</label>
@@ -7020,7 +7045,7 @@ function App() {
                 >
                   {selectedDocumentDuplicateCount > 1 ? (
                     <p className="duplicate-note">
-                      Doublon detecte: {selectedDocumentDuplicateCount} documents semblent decrire la meme piece.
+                      {t("purchases.duplicateDetected", { count: selectedDocumentDuplicateCount })}
                     </p>
                   ) : null}
                   <div className="doc-preview__grid">
@@ -7038,13 +7063,13 @@ function App() {
                   {selectedDocType === "invoice" && previewLines.length > 0 ? (
                     <div className="purchase-correction-panel">
                       <p className="muted">
-                        Correggi qui il codice fornitore o il libelle prodotto prima dell&apos;ingestion. Utile per gli avoir quando Claude non lit pas le code.
+                        {t("purchases.correctionHint")}
                       </p>
                       <div className="entry-actions">
                         <button type="button" onClick={() => void onCreateExtraction()} disabled={!selectedDocId || isSavingManualExtraction || !hasManualExtractionChanges}>
-                          {isSavingManualExtraction ? "Salvataggio..." : "Salva correzioni OCR"}
+                          {isSavingManualExtraction ? t("common.saving") : t("purchases.saveOcrCorrections")}
                         </button>
-                        {hasManualExtractionChanges ? <span className="purchase-correction-panel__status">Modifiche non salvate</span> : null}
+                        {hasManualExtractionChanges ? <span className="purchase-correction-panel__status">{t("orders.unsaved")}</span> : null}
                       </div>
                     </div>
                   ) : null}
@@ -7056,14 +7081,14 @@ function App() {
                         <tr>
                           <th>{t("table.supplierCode")}</th>
                           <th>{t("table.ingredient")}</th>
-                          <th>Categorie</th>
+                          <th>{t("suppliers.tableCategory")}</th>
                           <th>{t("table.unit")}</th>
                           <th>{t("table.qty")}</th>
                           <th>{t("purchases.unitPrice")}</th>
                           <th>{t("purchases.lineTotal")}</th>
                           <th>{t("purchases.vat")}</th>
-                          <th>Lot</th>
-                          <th>DLC/DLM</th>
+                          <th>{t("report.lotFilter")}</th>
+                          <th>{t("purchases.dlcDlm")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7075,7 +7100,7 @@ function App() {
                                   className="table-input"
                                   type="text"
                                   value={String(line.supplier_code ?? line.supplier_sku ?? line.code ?? "")}
-                                  placeholder="Code fournisseur"
+                                  placeholder={t("table.supplierCode")}
                                   onChange={(e) => updateNormalizedLineField(idx, "supplier_code", e.target.value)}
                                 />
                               ) : (
@@ -7088,7 +7113,7 @@ function App() {
                                   className="table-input"
                                   type="text"
                                   value={String(line.raw_product_name ?? line.description ?? line.name ?? line.product_name ?? "")}
-                                  placeholder="Ingredient"
+                                  placeholder={t("table.ingredient")}
                                   onChange={(e) => updateNormalizedLineField(idx, "raw_product_name", e.target.value)}
                                 />
                               ) : (
@@ -7132,7 +7157,7 @@ function App() {
                     </button>
                   </div>
                   {lastIngestError ? (
-                    <p className="muted">Erreur enregistrement: {lastIngestError}</p>
+                    <p className="muted">{t("purchases.ingestError", { error: lastIngestError })}</p>
                   ) : null}
                 </Panel>
               </div>
@@ -7158,7 +7183,7 @@ function App() {
                   {bulkIngestErrors.goods_receipt && bulkIngestErrors.goods_receipt.length > 0 ? (
                     <div className="reconciliation-warning">
                       {bulkIngestErrors.goods_receipt.slice(0, 5).join(" | ")}
-                      {bulkIngestErrors.goods_receipt.length > 5 ? " (+ autres)" : ""}
+                      {bulkIngestErrors.goods_receipt.length > 5 ? ` ${t("common.andMore")}` : ""}
                     </div>
                   ) : null}
                   {archivedDeliveryNotes.length === 0 ? (
@@ -7167,10 +7192,10 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Date import</th>
-                          <th>Document</th>
-                          <th>Flux</th>
-                          <th>Action</th>
+                          <th>{t("purchases.col.importDate")}</th>
+                          <th>{t("purchases.document")}</th>
+                          <th>{t("purchases.col.flow")}</th>
+                          <th>{t("common.action")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7183,7 +7208,7 @@ function App() {
                               <td>
                                 <div className="doc-listing-cell">
                                   <span>{doc.filename}</span>
-                                  {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">Doublon x{duplicateCount}</span> : null}
+                                  {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">{t("reco.duplicateCount", { count: duplicateCount })}</span> : null}
                                 </div>
                               </td>
                               <td>{flowLabelForDocument(doc)}</td>
@@ -7196,7 +7221,7 @@ function App() {
                                       setSelectedDocType(doc.document_type);
                                     }}
                                   >
-                                    Ouvrir
+                                    {t("common.open")}
                                   </button>
                                   {url ? (
                                     <a className="doc-open-link" href={url} onClick={(event) => {
@@ -7244,7 +7269,7 @@ function App() {
                   {bulkIngestErrors.invoice && bulkIngestErrors.invoice.length > 0 ? (
                     <div className="reconciliation-warning">
                       {bulkIngestErrors.invoice.slice(0, 5).join(" | ")}
-                      {bulkIngestErrors.invoice.length > 5 ? " (+ autres)" : ""}
+                      {bulkIngestErrors.invoice.length > 5 ? ` ${t("common.andMore")}` : ""}
                     </div>
                   ) : null}
                   {archivedInvoices.length === 0 ? (
@@ -7253,10 +7278,10 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Date import</th>
-                          <th>Document</th>
-                          <th>Flux</th>
-                          <th>Action</th>
+                          <th>{t("purchases.col.importDate")}</th>
+                          <th>{t("purchases.document")}</th>
+                          <th>{t("purchases.col.flow")}</th>
+                          <th>{t("common.action")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7269,7 +7294,7 @@ function App() {
                               <td>
                                 <div className="doc-listing-cell">
                                   <span>{doc.filename}</span>
-                                  {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">Doublon x{duplicateCount}</span> : null}
+                                  {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">{t("reco.duplicateCount", { count: duplicateCount })}</span> : null}
                                 </div>
                               </td>
                               <td>{flowLabelForDocument(doc)}</td>
@@ -7282,7 +7307,7 @@ function App() {
                                       setSelectedDocType(doc.document_type);
                                     }}
                                   >
-                                    Ouvrir
+                                    {t("common.open")}
                                   </button>
                                   {url ? (
                                     <a className="doc-open-link" href={url} onClick={(event) => {
@@ -7318,11 +7343,11 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Date import</th>
-                          <th>Document</th>
-                          <th>Duplicato di</th>
-                          <th>Motivo</th>
-                          <th>Action</th>
+                          <th>{t("purchases.col.importDate")}</th>
+                          <th>{t("purchases.document")}</th>
+                          <th>{t("purchases.col.duplicateOf")}</th>
+                          <th>{t("purchases.col.reason")}</th>
+                          <th>{t("common.action")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7348,7 +7373,7 @@ function App() {
                                       setSelectedDocType(doc.document_type);
                                     }}
                                   >
-                                    Ouvrir
+                                    {t("common.open")}
                                   </button>
                                   {url ? (
                                     <a className="doc-open-link" href={url} onClick={(event) => {
@@ -7382,11 +7407,11 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Date import</th>
-                          <th>Document</th>
-                          <th>Duplicato di</th>
-                          <th>Motivo</th>
-                          <th>Action</th>
+                          <th>{t("purchases.col.importDate")}</th>
+                          <th>{t("purchases.document")}</th>
+                          <th>{t("purchases.col.duplicateOf")}</th>
+                          <th>{t("purchases.col.reason")}</th>
+                          <th>{t("common.action")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7412,7 +7437,7 @@ function App() {
                                       setSelectedDocType(doc.document_type);
                                     }}
                                   >
-                                    Ouvrir
+                                    {t("common.open")}
                                   </button>
                                   {url ? (
                                     <a className="doc-open-link" href={url} onClick={(event) => {
@@ -7480,17 +7505,17 @@ function App() {
             <Panel
               id="stock.stock-resultats-entrees-sorties"
               t={t}
-              title={<>Stock - resultats entrees/sorties</>}
+              title={t("stock.title")}
               actions={
                 <>
                   <button type="button" onClick={printStockSummaryPdf} disabled={!filteredStockRows.length}>
                     {t("action.pdf")}
                   </button>
                   <button type="button" onClick={printInventorySheetPdf} disabled={!filteredStockRows.length}>
-                    PDF inventaire
+                    {t("stock.inventoryPdf")}
                   </button>
                   <button type="button" onClick={rebuildStockFromPurchasing} disabled={!siteId || isRebuildingStock}>
-                    {isRebuildingStock ? t("purchases.processing") : "Ricostruisci stock da acquisti"}
+                    {isRebuildingStock ? t("purchases.processing") : t("stock.rebuild")}
                   </button>
                   <button type="button" onClick={loadStockSummary} disabled={!siteId || isInventoryLoading}>
                     {isInventoryLoading ? t("purchases.processing") : t("suppliers.refreshList")}
@@ -7502,32 +7527,19 @@ function App() {
                 <input
                   value={stockSearch}
                   onChange={(e) => setStockSearch(e.target.value)}
-                  placeholder="Rechercher par code fournisseur, produit, UM..."
+                  placeholder={t("stock.searchPlaceholder")}
                 />
               </div>
               {filteredStockRows.length === 0 ? (
-                <p className="muted">Aucun resultat de stock pour ce site.</p>
+                <p className="muted">{t("stock.empty")}</p>
               ) : (
                 <div className="sheet-wrap">
                 <table className="sheet-table">
                   <thead>
                     <tr>
-                      <th>Code fournisseur / Produit</th>
-                      <th>Code fournisseur</th>
-                      <th>Nom article</th>
-                      <th>Fournisseur</th>
-                      <th>Categorie produit</th>
-                      <th>{t("table.unit")}</th>
-                      <th>Entrees BL/Facture</th>
-                      <th>Entrees fallback facture</th>
-                      <th>Sorties inventaire</th>
-                      <th>Sorties autres</th>
-                      <th>Total entrees</th>
-                      <th>Total sorties</th>
-                      <th>Stock actuel</th>
-                      <th>Co?t moyen</th>
-                      <th>Valeur stock</th>
-                      <th>Dernier mouvement</th>
+                      {stockSummaryHeaders().map((label) => (
+                        <th key={label}>{label}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
@@ -7791,7 +7803,7 @@ function App() {
                       onClick={() =>
                         exportPdfReport(
                           t("report.traceTitle"),
-                          ["Foto", "Prodotto", "Fornitore", "Lotto origine", "Lotto fornitore", "Produzione", "DLC", "Qta allocata", "Documento collegato", "OCR", "Convalida", "Note review", "Revisionato il"],
+                          traceabilityReportHeaders(),
                           filteredTraceabilityReportRows.map((row) => [
                             row.filename,
                             row.productGuess,
@@ -7803,7 +7815,7 @@ function App() {
                             row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-",
                             row.linkedDocumentName,
                             String(row.extraction?.status || row.document_status || "-"),
-                            row.validation_status,
+                            reportStatusLabel(row.validation_status),
                             row.reviewNotes,
                             String(row.reviewedAt || "-").replace("T", " ").slice(0, 19),
                           ])
@@ -7817,7 +7829,7 @@ function App() {
                       onClick={() =>
                         exportCsv(
                           `report-tracciabilita-${reportDateFrom || "all"}-${reportDateTo || "all"}.csv`,
-                          ["Foto", "Prodotto", "Fornitore", "Lotto origine", "Lotto fornitore", "Produzione", "DLC", "Qta allocata", "Documento collegato", "OCR", "Convalida", "Note review", "Revisionato il"],
+                          traceabilityReportHeaders(),
                           filteredTraceabilityReportRows.map((row) => [
                             row.filename,
                             row.productGuess,
@@ -7829,7 +7841,7 @@ function App() {
                             row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-",
                             row.linkedDocumentName,
                             String(row.extraction?.status || row.document_status || "-"),
-                            row.validation_status,
+                            reportStatusLabel(row.validation_status),
                             row.reviewNotes,
                             String(row.reviewedAt || "-").replace("T", " ").slice(0, 19),
                           ])
@@ -7843,11 +7855,11 @@ function App() {
               >
                 {filteredTraceabilityReportRows.length === 0 ? (
                   traceabilityReportRows.length === 0 ? (
-                    <p className="muted">Nessun documento tracciabilita disponibile.</p>
+                    <p className="muted">{t("report.trace.empty")}</p>
                   ) : (
                     <div className="muted">
-                      <p>Nessun documento corrisponde ai filtri selezionati.</p>
-                      <p>Sono presenti {traceabilityReportRows.length} documenti nel report totale.</p>
+                      <p>{t("report.trace.noMatch")}</p>
+                      <p>{t("report.trace.totalCount", { count: traceabilityReportRows.length })}</p>
                     </div>
                   )
                 ) : (
@@ -7855,19 +7867,9 @@ function App() {
                     <table className="sheet-table">
                       <thead>
                         <tr>
-                          <th>Foto</th>
-                          <th>Prodotto</th>
-                          <th>Fornitore</th>
-                          <th>Lotto origine</th>
-                          <th>Lotto fornitore</th>
-                          <th>Produzione</th>
-                          <th>DLC</th>
-                          <th>Qta allocata</th>
-                          <th>Documento collegato</th>
-                          <th>OCR</th>
-                          <th>Convalida</th>
-                          <th>Note review</th>
-                          <th>Revisionato il</th>
+                          {traceabilityReportHeaders().map((label) => (
+                            <th key={label}>{label}</th>
+                          ))}
                         </tr>
                       </thead>
                       <tbody>
@@ -8378,7 +8380,7 @@ function App() {
                     onChange={(e) => setRecipePickerSearch(e.target.value)}
                     placeholder={t("menuEditor.titlePlaceholder")}
                   />
-                  <p className="muted">Snapshot selezionati: {selectedRecipeKeys.length}</p>
+                  <p className="muted">{t("menuEditor.selectedSnapshots", { count: selectedRecipeKeys.length })}</p>
                   <div className="sheet-wrap recipe-picker-table-wrap">
                     <table className="sheet-table recipe-picker-table">
                       <thead>

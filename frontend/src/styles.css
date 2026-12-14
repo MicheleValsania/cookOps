@@ -589,6 +589,14 @@ li {
   cursor: pointer;
 }
 
+/* The sign-out button carries a word: its width follows the language. */
+.nav-gear-btn--text {
+  width: auto;
+  padding: 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .nav-site-select {
   width: 320px;
   border-radius: 999px;
