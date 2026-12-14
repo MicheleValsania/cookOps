@@ -2935,3 +2935,137 @@ hr {
 .report-row--alert td:first-child {
   box-shadow: inset 4px 0 0 #c62828;
 }
+
+/* Panel component (components/Panel.tsx): foldable sections and full-page view. */
+.ui-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ui-panel__title {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.ui-panel__title h2,
+.ui-panel__title h3 {
+  margin: 0;
+}
+
+.ui-panel__subtitle {
+  margin: 6px 0 0;
+}
+
+.ui-panel__fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-panel__fold > span {
+  font-size: 0.9rem;
+  color: var(--muted);
+  width: 1em;
+}
+
+.ui-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ui-panel__actions button {
+  width: auto;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.ui-panel__body {
+  margin-top: 12px;
+}
+
+.ui-panel--folded {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  box-shadow: none;
+}
+
+.ui-panel--full {
+  position: fixed;
+  inset: 12px;
+  z-index: 60;
+  overflow: auto;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.35);
+}
+
+body.has-full-page-panel {
+  overflow: hidden;
+}
+
+body.has-full-page-panel::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+/* Inside the full-page view, tables are no longer limited in height. */
+.ui-panel--full .sheet-wrap {
+  max-height: none;
+}
+
+@media print {
+  body.has-full-page-panel::after {
+    display: none;
+  }
+
+  .ui-panel--full {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* Compact filter rows: as many fields per row as fit. */
+.filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+
+/* Full-page document: the original takes the screen height. */
+.ui-panel--full .doc-frame {
+  height: calc(100vh - 150px);
+}
+
+/* Wide tables scroll inside their section instead of pushing the page wider. */
+.grid > * {
+  min-width: 0;
+}
+
+.ui-panel__body {
+  overflow-x: auto;
+}
+
+/* A folded section takes one discreet line. */
+.ui-panel--folded .ui-panel__title h2,
+.ui-panel--folded .ui-panel__title h3 {
+  font-size: 1.1rem;
+}

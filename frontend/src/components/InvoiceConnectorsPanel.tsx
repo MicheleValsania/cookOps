@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { errorMessage, isNetworkError, readApiError } from "../api/errors";
 import type { NoticeTone } from "../notice";
+import { Panel } from "./Panel";
 
 // Automatic sources of purchase documents. Recommended: a dedicated address the customer forwards invoices to
 // (no password stored). Fallback: CookOps reads a mailbox over IMAP. Accounting platforms later.
@@ -344,13 +345,16 @@ export function InvoiceConnectorsPanel({
   const update = (patch: Partial<FormState>) => setForm((current) => (current ? { ...current, ...patch } : current));
 
   return (
-    <section className="panel connectors-panel">
-      <div className="library-header">
-        <div>
-          <h2 className="section-title">{t("connectors.title")}</h2>
-          <p className="muted">{t("connectors.desc")}</p>
-        </div>
-        {!form && (
+    <Panel
+      id="purchases.connectors"
+      t={t}
+      title={t("connectors.title")}
+      subtitle={t("connectors.desc")}
+      className="connectors-panel"
+      defaultFolded
+      canExpand={false}
+      actions={
+        !form ? (
           <div className="connector-add">
             <button type="button" onClick={() => startCreate("inbound_email")}>
               {t("connectors.addInbound")}
@@ -359,9 +363,9 @@ export function InvoiceConnectorsPanel({
               {t("connectors.addEmail")}
             </button>
           </div>
-        )}
-      </div>
-
+        ) : null
+      }
+    >
       {loaded && connectors.length === 0 && !form && <p className="muted">{t("connectors.empty")}</p>}
 
       <div className="connectors-list">
@@ -581,6 +585,6 @@ export function InvoiceConnectorsPanel({
           </div>
         </form>
       )}
-    </section>
+    </Panel>
   );
 }
