@@ -2926,3 +2926,12 @@ hr {
   background: var(--accent);
   border-color: var(--accent-strong);
 }
+
+/* Report: a reading above its reference is visible on the whole row, without scrolling to the status. */
+.report-row--alert td {
+  background: #fde2e1;
+}
+
+.report-row--alert td:first-child {
+  box-shadow: inset 4px 0 0 #c62828;
+}
