@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Panel } from "./Panel";
 
 type TraceabilityQueueItem = {
   document_id: string;
@@ -195,10 +196,7 @@ export function TraceabilityWorkspace(props: Props) {
           </section>
 
           <div className="grid">
-            <section className="panel">
-              <div className="doc-preview__head">
-                <h2>Foto</h2>
-              </div>
+            <Panel id="trace.foto" t={t} title={<>Foto</>}>
               {queue.length === 0 ? (
                 <p className="muted">Nessuna foto importata per il sito.</p>
               ) : (
@@ -235,11 +233,14 @@ export function TraceabilityWorkspace(props: Props) {
                   </table>
                 </div>
               )}
-            </section>
+            </Panel>
 
-            <section className="panel">
-              <div className="doc-preview__head">
-                <h2>Dettaglio</h2>
+            <Panel
+              id="trace.dettaglio"
+              t={t}
+              title={<>Dettaglio</>}
+              actions={
+                <>
                 {selectedQueueItem ? (
                   <div className="entry-actions no-print">
                     <button type="button" onClick={() => void onExtractDocument(selectedQueueItem.document_id)}>Rilancia OCR</button>
@@ -249,7 +250,9 @@ export function TraceabilityWorkspace(props: Props) {
                     <button type="button" className="danger-btn" onClick={() => void onDeleteDocument(selectedQueueItem.document_id)}>Elimina</button>
                   </div>
                 ) : null}
-              </div>
+                </>
+              }
+            >
               {!selectedQueueItem ? (
                 <p className="muted">Seleziona una foto.</p>
               ) : (
@@ -315,28 +318,30 @@ export function TraceabilityWorkspace(props: Props) {
                   </div>
                 </>
               )}
-            </section>
+            </Panel>
           </div>
 
           <div className="grid">
-            <section className="panel">
-              <div className="doc-preview__head">
-                <h2>Riconciliazione</h2>
+            <Panel
+              id="trace.riconciliazione"
+              t={t}
+              title={<>Riconciliazione</>}
+              actions={
+                <>
                 <div className="entry-actions no-print">
                   <button type="button" onClick={onOpenReconciliation}>Apri pagina</button>
                 </div>
-              </div>
+                </>
+              }
+            >
               <div className="traceability-compact-summary">
                 <span><strong>{reconciliationOverview?.summary.reconciled_events ?? 0}</strong> riconciliati</span>
                 <span><strong>{reconciliationOverview?.summary.documents_found_events ?? 0}</strong> da confermare</span>
                 <span><strong>{reconciliationOverview?.summary.missing_events ?? 0}</strong> mancanti</span>
               </div>
-            </section>
+            </Panel>
 
-            <section className="panel">
-              <div className="doc-preview__head">
-                <h2>Eventi</h2>
-              </div>
+            <Panel id="trace.eventi" t={t} title={<>Eventi</>}>
               {lifecycleEvents.length === 0 ? (
                 <p className="muted">Nessun evento disponibile.</p>
               ) : (
@@ -365,7 +370,7 @@ export function TraceabilityWorkspace(props: Props) {
                   </table>
                 </div>
               )}
-            </section>
+            </Panel>
           </div>
 
           <section className="panel traceability-status-panel">

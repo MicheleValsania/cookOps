@@ -3069,3 +3069,33 @@ body.has-full-page-panel::after {
 .ui-panel--folded .ui-panel__title h3 {
   font-size: 1.1rem;
 }
+
+/* Acquisti: full-screen check, original on the left and its reading on the right, each scrolling. */
+.purchase-review--full {
+  position: fixed;
+  inset: 12px;
+  z-index: 60;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 12px;
+}
+
+.purchase-review--full > .ui-panel {
+  overflow: auto;
+  max-height: calc(100vh - 24px);
+  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.35);
+}
+
+.purchase-review--full .doc-frame {
+  min-height: 0;
+  height: calc(100vh - 140px);
+}
+
+/* Section titles: readable without taking three lines. */
+.ui-panel__title h2 {
+  font-size: clamp(1.25rem, 1.6vw, 1.6rem);
+  line-height: 1.2;
+}
+
+.ui-panel__title h3 {
+  font-size: 1.15rem;
+}
