@@ -206,6 +206,43 @@ export const HACCP_VIEWS: Array<{ key: HaccpViewKey; labelKey: string; descKey: 
   { key: "cleaning", labelKey: "haccp.view.cleaning", descKey: "haccp.view.cleaningDesc" },
 ];
 
+const LABEL_CATEGORY_KEYS: Record<string, string> = {
+  Carni: "haccp.labelCategory.meat",
+  Pesci: "haccp.labelCategory.fish",
+  Formaggi: "haccp.labelCategory.cheese",
+  Salse: "haccp.labelCategory.sauces",
+  Pasticceria: "haccp.labelCategory.pastry",
+  Verdure: "haccp.labelCategory.vegetables",
+  Base: "haccp.labelCategory.base",
+  Altro: "haccp.labelCategory.other",
+};
+
+const EQUIPMENT_KEYS: Record<string, string> = {
+  FRIDGE: "haccp.equipment.fridge",
+  FREEZER: "haccp.equipment.freezer",
+  COLD_ROOM: "haccp.equipment.coldRoom",
+  OTHER: "haccp.equipment.other",
+};
+
+const TEMPLATE_KEYS: Record<string, string> = {
+  PREPARATION: "haccp.template.preparation",
+  RAW_MATERIAL: "haccp.template.rawMaterial",
+  TRANSFORMATION: "haccp.template.transformation",
+};
+
+const SHELF_LIFE_UNIT_KEYS: Record<string, string> = {
+  hours: "common.unit.hours",
+  days: "common.unit.days",
+  months: "common.unit.months",
+};
+
+const HACCP_STATUS_KEYS: Record<string, string> = {
+  planned: "haccp.status.planned",
+  done: "haccp.status.done",
+  skipped: "haccp.status.skipped",
+  cancelled: "haccp.status.cancelled",
+};
+
 type Props = {
   siteId: string;
   isHaccpLoading: boolean;
@@ -490,13 +527,19 @@ export function HaccpWorkspace(props: Props) {
     .map(([areaLabel, items]) => ({ areaLabel, items }))
     .sort((a, b) => a.areaLabel.localeCompare(b.areaLabel));
   const labelProfileGroups = haccpLabelProfiles.reduce<Record<string, HaccpLabelProfile[]>>((acc, item) => {
-    const key = (item.category || "").trim() || "Senza categoria";
+    const key = (item.category || "").trim() || t("label.noCategory");
     if (!acc[key]) acc[key] = [];
     acc[key].push(item);
     return acc;
   }, {});
   const labelProfileCategories = Object.keys(labelProfileGroups).sort((a, b) => a.localeCompare(b));
+  // Stored category values stay as they are (Traccia reads them); only their display is translated.
   const labelCategoryOptions = ["Carni", "Pesci", "Formaggi", "Salse", "Pasticceria", "Verdure", "Base", "Altro"];
+  const labelCategoryText = (value: string) => (LABEL_CATEGORY_KEYS[value] ? t(LABEL_CATEGORY_KEYS[value]) : value);
+  const equipmentText = (value: string) => (EQUIPMENT_KEYS[value] ? t(EQUIPMENT_KEYS[value]) : value);
+  const templateText = (value: string) => (TEMPLATE_KEYS[value] ? t(TEMPLATE_KEYS[value]) : value);
+  const shelfLifeUnitText = (value: string) => (SHELF_LIFE_UNIT_KEYS[value] ? t(SHELF_LIFE_UNIT_KEYS[value]) : value);
+  const statusText = (value: string) => (HACCP_STATUS_KEYS[value] ? t(HACCP_STATUS_KEYS[value]) : value);
   const ocrReportRows = haccpOcrQueue.map((row) => {
     const payload = (row.extraction?.normalized_payload ?? {}) as Record<string, unknown>;
     return {
@@ -513,8 +556,8 @@ export function HaccpWorkspace(props: Props) {
       <section className="panel">
         <div className="menu-space-header-row">
           <div>
-            <h2>Area HACCP</h2>
-            <p className="muted">Programmazione HACCP centralizzata in CookOps, con esecuzione locale in Traccia.</p>
+            <h2>{t("haccp.areaTitle")}</h2>
+            <p className="muted">{t("haccp.areaIntro")}</p>
           </div>
           <div className="entry-actions no-print">
             <button type="button" onClick={loadHaccpData} disabled={!siteId || isHaccpLoading}>
@@ -715,9 +758,9 @@ export function HaccpWorkspace(props: Props) {
         </div>
       ) : haccpView === "temperature" ? (
         <div className="grid">
-          <Panel id="haccp.programmazione-rilevamento-temperature" t={t} title={<>Programmazione rilevamento temperature</>}>
-            <p className="muted">Programmazione misure per settore e punto freddo, allineata alla logica operativa Traccia.</p>
-            <h4>Settori</h4>
+          <Panel id="haccp.programmazione-rilevamento-temperature" t={t} title={t("haccp.temp.planTitle")}>
+            <p className="muted">{t("haccp.temp.planIntro")}</p>
+            <h4>{t("haccp.sectors")}</h4>
             <ul className="clean-list">
               {haccpSectors.map((item) => (
                 <li key={item.id}>
@@ -725,44 +768,44 @@ export function HaccpWorkspace(props: Props) {
                     {item.name}
                   </button>
                   <span className="inline-icon-actions">
-                    <button type="button" className="icon-action-btn" title="Modifica settore" aria-label="Modifica settore" onClick={() => onEditHaccpSector(item.id)}>✎</button>
-                    <button type="button" className="icon-action-btn icon-action-btn--danger" title="Elimina settore" aria-label="Elimina settore" onClick={() => void onDeleteHaccpSector(item.id)}>✕</button>
+                    <button type="button" className="icon-action-btn" title={t("haccp.editSector")} aria-label={t("haccp.editSector")} onClick={() => onEditHaccpSector(item.id)}>✎</button>
+                    <button type="button" className="icon-action-btn icon-action-btn--danger" title={t("haccp.deleteSector")} aria-label={t("haccp.deleteSector")} onClick={() => void onDeleteHaccpSector(item.id)}>✕</button>
                   </span>
                 </li>
               ))}
             </ul>
             <form onSubmit={(e) => void onCreateHaccpSector(e)}>
-              <label>{editingHaccpSectorId ? "Modifica settore" : "Nuovo settore"}</label>
-              <input value={newHaccpSectorName} onChange={(e) => setNewHaccpSectorName(e.target.value)} placeholder="Es. Restaurant" />
-              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : editingHaccpSectorId ? "Salva settore" : "Aggiungi settore"}</button>
+              <label>{editingHaccpSectorId ? t("haccp.editSector") : t("haccp.newSector")}</label>
+              <input value={newHaccpSectorName} onChange={(e) => setNewHaccpSectorName(e.target.value)} placeholder={t("haccp.sectorPlaceholder")} />
+              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : editingHaccpSectorId ? t("haccp.saveSector") : t("haccp.addSector")}</button>
             </form>
-            <h4>Punti freddo</h4>
+            <h4>{t("haccp.coldPoints")}</h4>
             <ul className="clean-list">
               {haccpColdPoints.map((item) => (
                 <li key={item.id}>
-                  {item.name}{item.equipment_type ? ` (${item.equipment_type})` : ""}
+                  {item.name}{item.equipment_type ? ` (${equipmentText(item.equipment_type)})` : ""}
                   <span className="inline-icon-actions">
-                    <button type="button" className="icon-action-btn" title="Modifica punto freddo" aria-label="Modifica punto freddo" onClick={() => onEditHaccpColdPoint(item.id)}>✎</button>
-                    <button type="button" className="icon-action-btn icon-action-btn--danger" title="Elimina punto freddo" aria-label="Elimina punto freddo" onClick={() => void onDeleteHaccpColdPoint(item.id)}>✕</button>
+                    <button type="button" className="icon-action-btn" title={t("haccp.editColdPoint")} aria-label={t("haccp.editColdPoint")} onClick={() => onEditHaccpColdPoint(item.id)}>✎</button>
+                    <button type="button" className="icon-action-btn icon-action-btn--danger" title={t("haccp.deleteColdPoint")} aria-label={t("haccp.deleteColdPoint")} onClick={() => void onDeleteHaccpColdPoint(item.id)}>✕</button>
                   </span>
                 </li>
               ))}
             </ul>
             <form onSubmit={(e) => void onCreateHaccpColdPoint(e)}>
-              <label>{editingHaccpColdPointId ? "Modifica punto freddo" : "Nuovo punto freddo"}</label>
-              <input value={newHaccpColdPointName} onChange={(e) => setNewHaccpColdPointName(e.target.value)} placeholder="Es. Frigo 1" />
-              <label>Tipo attrezzatura</label>
+              <label>{editingHaccpColdPointId ? t("haccp.editColdPoint") : t("haccp.newColdPoint")}</label>
+              <input value={newHaccpColdPointName} onChange={(e) => setNewHaccpColdPointName(e.target.value)} placeholder={t("haccp.coldPointPlaceholder")} />
+              <label>{t("haccp.equipmentType")}</label>
               <select
                 value={newHaccpColdPointEquipmentType}
                 onChange={(e) => setNewHaccpColdPointEquipmentType(e.target.value as "FRIDGE" | "FREEZER" | "COLD_ROOM" | "OTHER")}
               >
-                <option value="FRIDGE">FRIDGE</option>
-                <option value="FREEZER">FREEZER</option>
-                <option value="COLD_ROOM">COLD_ROOM</option>
-                <option value="OTHER">OTHER</option>
+                <option value="FRIDGE">{t("haccp.equipment.fridge")}</option>
+                <option value="FREEZER">{t("haccp.equipment.freezer")}</option>
+                <option value="COLD_ROOM">{t("haccp.equipment.coldRoom")}</option>
+                <option value="OTHER">{t("haccp.equipment.other")}</option>
               </select>
               <button type="submit" disabled={isHaccpSaving || !selectedHaccpSectorId}>
-                {isHaccpSaving ? t("action.loading") : editingHaccpColdPointId ? "Salva punto freddo" : "Aggiungi punto freddo"}
+                {isHaccpSaving ? t("action.loading") : editingHaccpColdPointId ? t("haccp.saveColdPoint") : t("haccp.addColdPoint")}
               </button>
             </form>
             <ul className="clean-list">
@@ -771,62 +814,62 @@ export function HaccpWorkspace(props: Props) {
                 .slice(0, 12)
                 .map((item) => (
                   <li key={item.id}>
-                    {item.title} - {item.sector_label || "-"} / {item.cold_point_label || "-"} - {String(item.starts_at).replace("T", " ").slice(0, 16)} [{item.status}]
+                    {item.title} - {item.sector_label || "-"} / {item.cold_point_label || "-"} - {String(item.starts_at).replace("T", " ").slice(0, 16)} [{statusText(item.status)}]
                     <span className="entry-actions">
-                      <button type="button" onClick={() => onSetHaccpScheduleStatus(item.id, "done")}>Completa</button>
-                      <button type="button" className="danger-btn" onClick={() => onDeleteHaccpSchedule(item.id)}>Elimina</button>
+                      <button type="button" onClick={() => onSetHaccpScheduleStatus(item.id, "done")}>{t("haccp.markDone")}</button>
+                      <button type="button" className="danger-btn" onClick={() => onDeleteHaccpSchedule(item.id)}>{t("action.delete")}</button>
                     </span>
                   </li>
                 ))}
             </ul>
           </Panel>
-          <Panel id="haccp.nuovo-rilevamento-temperature" t={t} canExpand={false} title={<>Nuovo rilevamento temperature</>}>
+          <Panel id="haccp.nuovo-rilevamento-temperature" t={t} canExpand={false} title={t("haccp.temp.newTitle")}>
             <form onSubmit={(e) => void onCreateHaccpSchedule(e, "temperature_register")}>
-              <label>Titolo</label>
-              <input value={newHaccpTitle} onChange={(e) => setNewHaccpTitle(e.target.value)} placeholder="Es. Controllo celle mattino" />
-              <label>Settore</label>
+              <label>{t("menuEditor.title")}</label>
+              <input value={newHaccpTitle} onChange={(e) => setNewHaccpTitle(e.target.value)} placeholder={t("haccp.temp.titlePlaceholder")} />
+              <label>{t("report.temp.sector")}</label>
               <select value={selectedHaccpSectorId} onChange={(e) => setSelectedHaccpSectorId(e.target.value)}>
                 {haccpSectors.map((item) => (
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </select>
-              <label>Punto freddo</label>
+              <label>{t("report.temp.coldPoint")}</label>
               <select value={selectedHaccpColdPointId} onChange={(e) => setSelectedHaccpColdPointId(e.target.value)}>
                 {haccpColdPoints.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.name}{item.equipment_type ? ` (${item.equipment_type})` : ""}
+                    {item.name}{item.equipment_type ? ` (${equipmentText(item.equipment_type)})` : ""}
                   </option>
                 ))}
               </select>
-              <label>Inizio</label>
+              <label>{t("common.start")}</label>
               <input type="datetime-local" value={newHaccpStartsAt} onChange={(e) => setNewHaccpStartsAt(e.target.value)} />
-              <label>Fine</label>
+              <label>{t("common.end")}</label>
               <input type="datetime-local" value={newHaccpEndsAt} onChange={(e) => setNewHaccpEndsAt(e.target.value)} />
-              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : "Pianifica rilevamento"}</button>
+              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : t("haccp.temp.schedule")}</button>
             </form>
           </Panel>
         </div>
       ) : haccpView === "labels" ? (
         <div className="grid">
-          <Panel id="haccp.profili-etichette" t={t} title={<>Profili etichette</>}>
-            <p className="muted">Configurazione centralizzata dei template etichetta, indipendente dalla singola stampa.</p>
+          <Panel id="haccp.profili-etichette" t={t} title={t("haccp.labels.profilesTitle")}>
+            <p className="muted">{t("haccp.labels.profilesIntro")}</p>
             {labelProfileCategories.length === 0 ? (
-              <p className="muted">Nessun profilo etichetta disponibile.</p>
+              <p className="muted">{t("haccp.labels.noProfiles")}</p>
             ) : (
               labelProfileCategories.map((category) => (
                 <div key={category} style={{ marginBottom: 16 }}>
-                  <h4>{category}</h4>
+                  <h4>{labelCategoryText(category)}</h4>
                   <ul className="clean-list">
                     {labelProfileGroups[category].map((item) => (
                       <li key={item.id}>
-                        <strong>{item.name}</strong> - {item.template_type} - shelf life {item.shelf_life_value ?? "-"} {item.shelf_life_unit ?? ""}
-                        {item.storage_hint ? ` - ${item.storage_hint}` : ""} [{item.is_active === false ? "inactive" : "active"}]
+                        <strong>{item.name}</strong> - {templateText(item.template_type)} - {t("haccp.labels.shelfLife")} {item.shelf_life_value ?? "-"} {item.shelf_life_unit ? shelfLifeUnitText(item.shelf_life_unit) : ""}
+                        {item.storage_hint ? ` - ${item.storage_hint}` : ""} [{item.is_active === false ? t("common.inactive") : t("settings.active")}]
                         <span className="inline-icon-actions">
                           <button
                             type="button"
                             className="icon-action-btn"
-                            title="Modifica"
-                            aria-label="Modifica"
+                            title={t("action.edit")}
+                            aria-label={t("action.edit")}
                             onClick={() => onEditHaccpLabelProfile(item.id)}
                           >
                             ✎
@@ -834,8 +877,8 @@ export function HaccpWorkspace(props: Props) {
                           <button
                             type="button"
                             className="icon-action-btn icon-action-btn--danger"
-                            title="Elimina"
-                            aria-label="Elimina"
+                            title={t("action.delete")}
+                            aria-label={t("action.delete")}
                             onClick={() => void onDeleteHaccpLabelProfile(item.id)}
                           >
                             ✕
@@ -847,71 +890,71 @@ export function HaccpWorkspace(props: Props) {
                 </div>
               ))
             )}
-            <h4>Documenti validati</h4>
+            <h4>{t("haccp.labels.validatedDocs")}</h4>
             <ul className="clean-list">
               {haccpOcrQueue.filter((item) => item.validation_status === "validated").slice(0, 10).map((item) => (
                 <li key={item.document_id}>{item.filename}</li>
               ))}
             </ul>
           </Panel>
-          <Panel id="haccp.label-profile-form" t={t} canExpand={false} title={<>{editingLabelProfileId ? "Modifica profilo etichetta" : "Nuovo profilo etichetta"}</>}>
+          <Panel id="haccp.label-profile-form" t={t} canExpand={false} title={editingLabelProfileId ? t("haccp.labels.editProfile") : t("haccp.labels.newProfile")}>
             <form onSubmit={(e) => void onCreateHaccpLabelProfile(e)}>
-              <label>Nome profilo</label>
-              <input value={newLabelProfileName} onChange={(e) => setNewLabelProfileName(e.target.value)} placeholder="Es. Supreme poulet" />
-              <label>Categoria</label>
+              <label>{t("haccp.labels.profileName")}</label>
+              <input value={newLabelProfileName} onChange={(e) => setNewLabelProfileName(e.target.value)} placeholder={t("haccp.labels.profileNamePlaceholder")} />
+              <label>{t("suppliers.tableCategory")}</label>
               <select value={newLabelProfileCategory} onChange={(e) => setNewLabelProfileCategory(e.target.value)}>
                 {labelCategoryOptions.map((item) => (
-                  <option key={item} value={item}>{item}</option>
+                  <option key={item} value={item}>{labelCategoryText(item)}</option>
                 ))}
               </select>
-              <label>Template</label>
+              <label>{t("haccp.labels.template")}</label>
               <select value={newLabelTemplateType} onChange={(e) => setNewLabelTemplateType(e.target.value as HaccpLabelProfile["template_type"])}>
-                <option value="PREPARATION">Preparation</option>
-                <option value="RAW_MATERIAL">Raw material</option>
-                <option value="TRANSFORMATION">Transformation</option>
+                <option value="PREPARATION">{t("haccp.template.preparation")}</option>
+                <option value="RAW_MATERIAL">{t("haccp.template.rawMaterial")}</option>
+                <option value="TRANSFORMATION">{t("haccp.template.transformation")}</option>
               </select>
-              <label>Shelf life</label>
+              <label>{t("haccp.labels.shelfLife")}</label>
               <div className="row-inline">
                 <input value={newLabelShelfLifeValue} onChange={(e) => setNewLabelShelfLifeValue(e.target.value)} inputMode="numeric" placeholder="3" />
                 <select value={newLabelShelfLifeUnit} onChange={(e) => setNewLabelShelfLifeUnit(e.target.value as NonNullable<HaccpLabelProfile["shelf_life_unit"]>)}>
-                  <option value="hours">hours</option>
-                  <option value="days">days</option>
-                  <option value="months">months</option>
+                  <option value="hours">{t("common.unit.hours")}</option>
+                  <option value="days">{t("common.unit.days")}</option>
+                  <option value="months">{t("common.unit.months")}</option>
                 </select>
               </div>
-              <label>Packaging</label>
-              <input value={newLabelPackaging} onChange={(e) => setNewLabelPackaging(e.target.value)} placeholder="Es. sotto vuoto" />
-              <label>Storage hint</label>
-              <input value={newLabelStorageHint} onChange={(e) => setNewLabelStorageHint(e.target.value)} placeholder="Es. 0/+3 C" />
-              <label>Allergens text</label>
-              <input value={newLabelAllergensText} onChange={(e) => setNewLabelAllergensText(e.target.value)} placeholder="Es. Poisson, lait" />
-              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : editingLabelProfileId ? "Salva modifiche profilo" : "Crea profilo etichetta"}</button>
+              <label>{t("trace.field.packaging")}</label>
+              <input value={newLabelPackaging} onChange={(e) => setNewLabelPackaging(e.target.value)} placeholder={t("haccp.labels.packagingPlaceholder")} />
+              <label>{t("trace.field.storage")}</label>
+              <input value={newLabelStorageHint} onChange={(e) => setNewLabelStorageHint(e.target.value)} placeholder={t("haccp.labels.storagePlaceholder")} />
+              <label>{t("haccp.labels.allergens")}</label>
+              <input value={newLabelAllergensText} onChange={(e) => setNewLabelAllergensText(e.target.value)} placeholder={t("haccp.labels.allergensPlaceholder")} />
+              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : editingLabelProfileId ? t("haccp.labels.saveProfile") : t("haccp.labels.createProfile")}</button>
             </form>
           </Panel>
-          <Panel id="haccp.sessioni-di-stampa" t={t} title={<>Sessioni di stampa</>}>
-            <p className="muted">Pianificazione operativa delle stampe da eseguire in Traccia.</p>
+          <Panel id="haccp.sessioni-di-stampa" t={t} title={t("haccp.labels.sessionsTitle")}>
+            <p className="muted">{t("haccp.labels.sessionsIntro")}</p>
             <ul className="clean-list">
               {haccpLabelSessions.slice(0, 12).map((item) => (
                 <li key={item.id}>
-                  {item.profile_name || item.profile_id} - qty {item.quantity}
-                  {item.source_lot_code ? ` - lotto ${item.source_lot_code}` : ""}
+                  {item.profile_name || item.profile_id} - {t("haccp.labels.sessionQty", { qty: item.quantity })}
+                  {item.source_lot_code ? ` - ${t("reco.lotInline", { lot: item.source_lot_code })}` : ""}
                   {item.created_at ? ` - ${String(item.created_at).replace("T", " ").slice(0, 16)}` : ""}
-                  [{item.status}]
+                  [{statusText(item.status)}]
                 </li>
               ))}
             </ul>
           </Panel>
-          <Panel id="haccp.nuova-sessione-etichette" t={t} canExpand={false} title={<>Nuova sessione etichette</>}>
+          <Panel id="haccp.nuova-sessione-etichette" t={t} canExpand={false} title={t("haccp.labels.newSession")}>
             <form onSubmit={(e) => void onCreateHaccpLabelSession(e)}>
-              <label>Profilo</label>
+              <label>{t("haccp.labels.profile")}</label>
               <select value={selectedLabelProfileId} onChange={(e) => setSelectedLabelProfileId(e.target.value)}>
                 {haccpLabelProfiles.map((item) => (
-                  <option key={item.id} value={item.id}>{item.category ? `${item.category} - ` : ""}{item.name}</option>
+                  <option key={item.id} value={item.id}>{item.category ? `${labelCategoryText(item.category)} - ` : ""}{item.name}</option>
                 ))}
               </select>
-              <label>Schedule collegato (opzionale)</label>
+              <label>{t("haccp.labels.linkedSchedule")}</label>
               <select value={selectedLabelPlannedScheduleId} onChange={(e) => setSelectedLabelPlannedScheduleId(e.target.value)}>
-                <option value="">Nessuno</option>
+                <option value="">{t("common.none")}</option>
                 {haccpSchedules
                   .filter((item) => item.task_type === "label_print")
                   .map((item) => (
@@ -920,11 +963,11 @@ export function HaccpWorkspace(props: Props) {
                     </option>
                   ))}
               </select>
-              <label>Quantita</label>
+              <label>{t("common.quantity")}</label>
               <input value={newLabelSessionQuantity} onChange={(e) => setNewLabelSessionQuantity(e.target.value)} inputMode="numeric" placeholder="12" />
-              <label>Codice lotto sorgente</label>
-              <input value={newLabelSessionSourceLotCode} onChange={(e) => setNewLabelSessionSourceLotCode(e.target.value)} placeholder="Es. LOT-20260312-01" />
-              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : "Pianifica sessione etichette"}</button>
+              <label>{t("haccp.labels.sourceLot")}</label>
+              <input value={newLabelSessionSourceLotCode} onChange={(e) => setNewLabelSessionSourceLotCode(e.target.value)} placeholder={t("haccp.labels.sourceLotPlaceholder")} />
+              <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : t("haccp.labels.scheduleSession")}</button>
             </form>
           </Panel>
         </div>
