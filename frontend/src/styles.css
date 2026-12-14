@@ -3233,6 +3233,65 @@ body.has-full-page-panel::after {
   background: var(--accent-soft);
 }
 
+.cleaning-warning {
+  color: #9a3412;
+}
+
+p.cleaning-warning {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #ffedd5;
+}
+
+.cleaning-picker {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px;
+}
+
+.cleaning-picker__zone {
+  margin: 6px 0 2px;
+  font-weight: 600;
+}
+
+.cleaning-picker label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+  text-transform: none;
+  font-weight: normal;
+}
+
+.cleaning-equipment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.cleaning-equipment-list li {
+  flex: none;
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+
+.cleaning-equipment-list li button {
+  padding: 0 6px;
+  min-height: 0;
+  border: none;
+  background: transparent;
+}
+
 .cleaning-workspace .entry-actions > .danger-btn {
   background: #ef4444;
   border-color: #ef4444;

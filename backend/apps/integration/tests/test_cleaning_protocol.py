@@ -61,6 +61,31 @@ class CategoryProtocolTests(APITestCase):
         self.assertIn("Table réfrigérée · Nettoyage complet", titles)
         self.assertIn("Table réfrigérée · Poignées et joints", titles)
 
+    def test_linking_existing_equipment_to_a_category_moving_and_unlinking_it(self):
+        # Equipment created without category, then attached from the category card (PATCH with only "category").
+        self.add_routine(self.full, "weekly", "15:00")
+        element = self.client.post(
+            "/api/v1/haccp/cleaning/elements/",
+            {"site": str(self.site.id), "name": "Table réfrigérée 2", "areas": [{"sector_id": self.kitchen, "sector_name": "Chaud"}]},
+            format="json",
+        ).json()
+        self.assertEqual(element["protocol"]["created"], 0)
+        url = f"/api/v1/haccp/cleaning/elements/{element['id']}/"
+        linked = self.client.patch(url, {"category": str(self.category.id)}, format="json")
+        self.assertEqual(linked.status_code, 200, linked.content)
+        self.assertEqual(linked.json()["protocol"]["created"], 1)
+        self.assertEqual(self.plans(is_active=True, element_id=element["id"]).count(), 1)
+        # Moved to a category without protocol: the old plan is switched off, none is created.
+        other = CleaningCategory.objects.create(name="Réfrigérateur", organization_id=self.site.organization_id)
+        moved = self.client.patch(url, {"category": str(other.id)}, format="json")
+        self.assertEqual(moved.status_code, 200, moved.content)
+        self.assertEqual(self.plans(is_active=True, element_id=element["id"]).count(), 0)
+        self.client.patch(url, {"category": str(self.category.id)}, format="json")
+        unlinked = self.client.patch(url, {"category": None}, format="json")
+        self.assertEqual(unlinked.status_code, 200, unlinked.content)
+        self.assertIsNone(unlinked.json()["category"])
+        self.assertEqual(self.plans(is_active=True, element_id=element["id"]).count(), 0)
+
     def test_a_new_routine_reaches_existing_elements_and_preview_saves_nothing(self):
         self.add_element("Armoire 1", [(self.kitchen, "Cuisine")])
         self.add_element("Armoire 2", [(self.kitchen, "Cuisine")])
