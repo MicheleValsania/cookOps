@@ -184,6 +184,7 @@ export function CleaningWorkspace({
   // Names waiting to be added (create mode): from the suggestions or typed freely.
   const [pendingNames, setPendingNames] = useState<string[]>([]);
   const [searchIndex, setSearchIndex] = useState(-1);
+  const [elementQuantity, setElementQuantity] = useState(1);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // Library forms
@@ -465,9 +466,25 @@ export function CleaningWorkspace({
   }
 
   // ----- Elements -----
-  const existingNames = new Set(elements.map((item) => nameKey(item.name)));
-  const suggestionNames = SUGGESTED_ELEMENTS.map((key) => t(`cleaning.suggest.${key}`)).filter(
-    (name) => !existingNames.has(nameKey(name)),
+  // An element is one physical thing in one zone: the same name can exist in several zones, and
+  // several units in one zone are numbered ("Cella frigorifera 1", "Cella frigorifera 2").
+  const baseName = (name: string) => name.trim().replace(/\s+\d+$/, "");
+  const zonesWith = (name: string) =>
+    Array.from(
+      new Set(
+        elements
+          .filter((item) => nameKey(baseName(item.name)) === nameKey(name))
+          .flatMap((item) => (item.areas.length ? item.areas.map((area) => area.sector_name) : [t("cleaning.noZone")])),
+      ),
+    );
+  const suggestionNames = SUGGESTED_ELEMENTS.map((key) => t(`cleaning.suggest.${key}`));
+  const ownNames = Array.from(
+    new Map(
+      elements
+        .map((item) => baseName(item.name))
+        .filter((name) => !suggestionNames.some((suggestion) => nameKey(suggestion) === nameKey(name)))
+        .map((name) => [nameKey(name), name] as const),
+    ).values(),
   );
   const isPending = (name: string) => pendingNames.some((item) => nameKey(item) === nameKey(name));
   // What the search field proposes: common equipment not yet chosen, plus the site's own elements
@@ -475,9 +492,12 @@ export function CleaningWorkspace({
   const query = nameKey(elementName);
   const searchMatches = query
     ? [
-        ...suggestionNames.filter((name) => !isPending(name) && nameKey(name).includes(query)).map((name) => ({ name, existing: false })),
-        ...elements.filter((item) => nameKey(item.name).includes(query)).map((item) => ({ name: item.name, existing: true })),
-      ].slice(0, 8)
+        ...suggestionNames,
+        ...ownNames,
+      ]
+        .filter((name) => !isPending(name) && nameKey(name).includes(query))
+        .slice(0, 8)
+        .map((name) => ({ name, zones: zonesWith(name) }))
     : [];
   // The typed name counts too, so pressing "Add" without Enter still adds it.
   function withName(list: string[], name: string) {
@@ -535,6 +555,7 @@ export function CleaningWorkspace({
     setElementProcedure("");
     setElementZoneIds([]);
     setPendingNames([]);
+    setElementQuantity(1);
   }
 
   function openEditElement(element: CleaningElement) {
@@ -544,6 +565,7 @@ export function CleaningWorkspace({
     setElementProcedure(element.procedure || "");
     setElementZoneIds(element.areas.map((area) => area.sector_id));
     setPendingNames([]);
+    setElementQuantity(1);
   }
 
   async function onSaveElements(e: FormEvent) {
@@ -574,13 +596,40 @@ export function CleaningWorkspace({
           return;
         }
       } else {
-        // One element per name: to clean it in another zone too, edit its zones.
-        const already = names.filter((name) => existingNames.has(nameKey(name)));
-        const fresh = names.filter((name) => !existingNames.has(nameKey(name)));
-        for (const name of fresh) {
+        // One element per zone and per unit; a name already in that zone is not created twice.
+        const zoneIds = elementZoneIds.length ? elementZoneIds : [""];
+        const quantity = Math.max(1, Math.min(20, Math.floor(elementQuantity) || 1));
+        const toCreate: Array<{ name: string; zoneId: string }> = [];
+        const already: string[] = [];
+        for (const zoneId of zoneIds) {
+          const taken = new Set(
+            elements
+              .filter((item) => (zoneId ? item.areas.some((area) => area.sector_id === zoneId) : item.areas.length === 0))
+              .map((item) => nameKey(item.name)),
+          );
+          const zoneLabel = zoneId ? sectorName(zoneId) : t("cleaning.noZone");
+          for (const base of names) {
+            // One more unit where numbered ones exist: it gets the next number, not the plain name.
+            const numbered = Array.from(taken).some((key) => key.startsWith(`${nameKey(base)} `) && /\d+$/.test(key));
+            if (quantity === 1 && !numbered) {
+              if (taken.has(nameKey(base))) already.push(`${base} (${zoneLabel})`);
+              else toCreate.push({ name: base, zoneId });
+              continue;
+            }
+            // Numbered units: continue after the ones already there ("2" if the plain name exists).
+            let number = taken.has(nameKey(base)) ? 2 : 1;
+            for (let made = 0; made < quantity; number += 1) {
+              const candidate = `${base} ${number}`;
+              if (taken.has(nameKey(candidate))) continue;
+              toCreate.push({ name: candidate, zoneId });
+              made += 1;
+            }
+          }
+        }
+        for (const item of toCreate) {
           const res = await apiFetch("/haccp/cleaning/elements/", {
             method: "POST",
-            body: JSON.stringify({ site: siteId, name, ...shared }),
+            body: JSON.stringify({ site: siteId, name: item.name, ...shared, areas: zonesPayload(item.zoneId ? [item.zoneId] : []) }),
           });
           if (!res.ok) {
             notifyFailure("op.saveCleaningElement", await readBody(res));
@@ -588,8 +637,8 @@ export function CleaningWorkspace({
             return;
           }
         }
-        if (already.length) notifyWarn(t("cleaning.elementExists", { count: fresh.length, names: already.join(", ") }));
-        else notifyOk(t("cleaning.elementsAdded", { count: fresh.length }));
+        if (already.length) notifyWarn(t("cleaning.elementExists", { count: toCreate.length, names: already.join(", ") }));
+        else notifyOk(t("cleaning.elementsAdded", { count: toCreate.length }));
       }
       resetElementForm();
       await loadAll();
@@ -1022,7 +1071,7 @@ export function CleaningWorkspace({
                         onFocus={() => setIsSearchOpen(true)}
                         onBlur={() => window.setTimeout(() => setIsSearchOpen(false), 150)}
                         onKeyDown={(e) => {
-                          const choosable = searchMatches.filter((item) => !item.existing);
+                          const choosable = searchMatches;
                           if (e.key === "ArrowDown") {
                             e.preventDefault();
                             setSearchIndex((index) => Math.min(index + 1, choosable.length - 1));
@@ -1039,31 +1088,23 @@ export function CleaningWorkspace({
                       />
                       {isSearchOpen && searchMatches.length > 0 ? (
                         <ul className="cleaning-search__list" id="cleaning-search-list" role="listbox">
-                          {searchMatches.map((item) => {
-                            const choosableIndex = searchMatches.filter((match) => !match.existing).indexOf(item);
-                            return (
-                              <li
-                                key={`${item.existing ? "e" : "s"}-${item.name}`}
-                                role="option"
-                                aria-selected={!item.existing && choosableIndex === searchIndex}
-                                aria-disabled={item.existing}
-                                className={
-                                  item.existing
-                                    ? "cleaning-search__item cleaning-search__item--existing"
-                                    : choosableIndex === searchIndex
-                                      ? "cleaning-search__item cleaning-search__item--active"
-                                      : "cleaning-search__item"
-                                }
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  if (!item.existing) addPending(item.name);
-                                }}
-                              >
-                                {item.name}
-                                {item.existing ? <span className="muted"> · {t("cleaning.alreadyThere")}</span> : null}
-                              </li>
-                            );
-                          })}
+                          {searchMatches.map((item, index) => (
+                            <li
+                              key={item.name}
+                              role="option"
+                              aria-selected={index === searchIndex}
+                              className={index === searchIndex ? "cleaning-search__item cleaning-search__item--active" : "cleaning-search__item"}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                addPending(item.name);
+                              }}
+                            >
+                              {item.name}
+                              {item.zones.length ? (
+                                <span className="muted"> · {t("cleaning.alreadyIn", { zones: item.zones.join(", ") })}</span>
+                              ) : null}
+                            </li>
+                          ))}
                         </ul>
                       ) : null}
                     </div>
@@ -1115,6 +1156,20 @@ export function CleaningWorkspace({
               )}
               <label>{t("cleaning.elementZones")}</label>
               {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
+              {!editingElementId ? (
+                <>
+                  <label>{t("cleaning.quantity")}</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={elementQuantity}
+                    onChange={(e) => setElementQuantity(Number(e.target.value) || 1)}
+                    className="cleaning-quantity"
+                  />
+                  <p className="muted cleaning-hint">{t("cleaning.quantityHint")}</p>
+                </>
+              ) : null}
               <label>{t("cleaning.elementCategory")}</label>
               <select value={elementCategory} onChange={(e) => setElementCategory(e.target.value)}>
                 <option value="">{t("cleaning.noneOption")}</option>
@@ -1133,7 +1188,12 @@ export function CleaningWorkspace({
                 <button type="submit" disabled={disabled || (!elementName.trim() && pendingNames.length === 0)}>
                   {editingElementId
                     ? t("connectors.save")
-                    : t("cleaning.addCount", { count: withName(pendingNames, elementName).length })}
+                    : t("cleaning.addCount", {
+                        count:
+                          withName(pendingNames, elementName).length *
+                          Math.max(1, elementZoneIds.length) *
+                          Math.max(1, Math.min(20, Math.floor(elementQuantity) || 1)),
+                      })}
                 </button>
                 {editingElementId || pendingNames.length || elementName ? (
                   <button type="button" onClick={resetElementForm}>{t("connectors.cancel")}</button>
