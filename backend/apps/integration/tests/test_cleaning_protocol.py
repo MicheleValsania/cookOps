@@ -1,0 +1,131 @@
+"""Category protocols: elements get their plans from the category's routines."""
+
+import uuid
+from unittest.mock import patch
+
+from rest_framework.test import APITestCase
+
+from apps.core.models import Site
+from apps.integration.models import CleaningCategory, CleaningElement, CleaningPlan, CleaningProcedure, CleaningRoutine
+from apps.integration.tests.test_cleaning_schedules import FakeTraccia
+
+SYNC = "apps.integration.services.cleaning_schedules.TracciaClient"
+
+
+class CategoryProtocolTests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Compta centrale", code="CENTRALE")
+        self.traccia = FakeTraccia()
+        self.patcher = patch(SYNC, return_value=self.traccia)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        self.category = CleaningCategory.objects.create(name="Froid positif", organization_id=self.site.organization_id)
+        self.wipe = CleaningProcedure.objects.create(name="Poignées et joints", organization_id=self.site.organization_id)
+        self.full = CleaningProcedure.objects.create(name="Nettoyage complet", organization_id=self.site.organization_id)
+        self.kitchen = str(uuid.uuid4())
+        self.pizzeria = str(uuid.uuid4())
+
+    def add_routine(self, procedure, cadence, due_time="22:00", dry_run=False):
+        url = "/api/v1/haccp/cleaning/routines/" + ("?dry_run=1" if dry_run else "")
+        return self.client.post(
+            url,
+            {"category": str(self.category.id), "procedure": str(procedure.id), "cadence": cadence, "due_time": due_time},
+            format="json",
+        )
+
+    def add_element(self, name, zones):
+        return self.client.post(
+            "/api/v1/haccp/cleaning/elements/",
+            {
+                "site": str(self.site.id),
+                "name": name,
+                "category": str(self.category.id),
+                "areas": [{"sector_id": zone_id, "sector_name": label} for zone_id, label in zones],
+            },
+            format="json",
+        )
+
+    def plans(self, **filters):
+        return CleaningPlan.objects.filter(routine__isnull=False, **filters)
+
+    def test_an_element_gets_one_plan_per_routine_and_zone(self):
+        self.add_routine(self.wipe, "daily")
+        self.add_routine(self.full, "weekly", "15:00")
+        response = self.add_element("Table réfrigérée", [(self.kitchen, "Cuisine"), (self.pizzeria, "Pizzeria")])
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["protocol"]["created"], 4)
+        self.assertEqual(self.plans(is_active=True).count(), 4)
+        titles = {row["title"] for row in self.traccia.rows}
+        self.assertIn("Table réfrigérée · Nettoyage complet", titles)
+        self.assertIn("Table réfrigérée · Poignées et joints", titles)
+
+    def test_a_new_routine_reaches_existing_elements_and_preview_saves_nothing(self):
+        self.add_element("Armoire 1", [(self.kitchen, "Cuisine")])
+        self.add_element("Armoire 2", [(self.kitchen, "Cuisine")])
+        preview = self.add_routine(self.full, "weekly", dry_run=True)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.json()["preview"]["created"], 2)
+        self.assertFalse(CleaningRoutine.objects.exists())
+        self.assertFalse(CleaningPlan.objects.exists())
+        self.assertEqual(self.traccia.rows, [])
+        self.assertEqual(self.add_routine(self.full, "weekly").status_code, 201)
+        self.assertEqual(self.plans(is_active=True).count(), 2)
+
+    def test_changing_a_routine_follows_except_an_element_with_its_own_time(self):
+        routine_id = self.add_routine(self.full, "weekly", "15:00").json()["id"]
+        self.add_element("Armoire 1", [(self.kitchen, "Cuisine")])
+        self.add_element("Armoire 2", [(self.kitchen, "Cuisine")])
+        own = self.plans(element__name="Armoire 2").get()
+        self.client.patch(f"/api/v1/haccp/cleaning/plans/{own.id}/", {"due_time": "10:00"}, format="json")
+        response = self.client.patch(
+            f"/api/v1/haccp/cleaning/routines/{routine_id}/", {"cadence": "monthly", "due_time": "16:00"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        first = self.plans(element__name="Armoire 1").get()
+        own.refresh_from_db()
+        self.assertEqual((first.cadence, first.due_time.strftime("%H:%M")), ("monthly", "16:00"))
+        self.assertEqual((own.cadence, own.due_time.strftime("%H:%M"), own.time_overridden), ("monthly", "10:00", True))
+
+    def test_an_exception_stays_off_and_a_protocol_plan_cannot_be_reshaped(self):
+        self.add_routine(self.full, "weekly")
+        self.add_element("Four à pizza", [(self.pizzeria, "Pizzeria")])
+        plan = self.plans().get()
+        self.assertEqual(self.client.patch(f"/api/v1/haccp/cleaning/plans/{plan.id}/", {"is_active": False}, format="json").status_code, 200)
+        self.add_routine(self.wipe, "daily")  # re-applies the protocol to the element
+        plan.refresh_from_db()
+        self.assertFalse(plan.is_active)
+        self.assertEqual(self.client.patch(f"/api/v1/haccp/cleaning/plans/{plan.id}/", {"cadence": "daily"}, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/v1/haccp/cleaning/plans/{plan.id}/").status_code, 400)
+
+    def test_removing_a_zone_or_a_routine_switches_plans_off_and_cancels_tasks(self):
+        routine_id = self.add_routine(self.full, "daily").json()["id"]
+        element_id = self.add_element("Plan de travail", [(self.kitchen, "Cuisine"), (self.pizzeria, "Pizzeria")]).json()["id"]
+        self.assertTrue(self.traccia.planned())
+        self.client.patch(
+            f"/api/v1/haccp/cleaning/elements/{element_id}/",
+            {"areas": [{"sector_id": self.kitchen, "sector_name": "Cuisine"}]},
+            format="json",
+        )
+        self.assertEqual(self.plans(is_active=True).count(), 1)
+        preview = self.client.delete(f"/api/v1/haccp/cleaning/routines/{routine_id}/?dry_run=1")
+        self.assertEqual(preview.json()["preview"]["disabled"], 2)
+        self.assertEqual(self.client.delete(f"/api/v1/haccp/cleaning/routines/{routine_id}/").status_code, 204)
+        self.assertFalse(CleaningPlan.objects.exists())
+        self.assertEqual(self.traccia.planned(), [])
+
+    def test_plans_made_by_hand_are_left_alone(self):
+        element = CleaningElement.objects.create(site=self.site, name="Hotte", category=self.category)
+        manual = CleaningPlan.objects.create(site=self.site, element=element, cadence="monthly", due_time="09:00", start_date="2026-12-01")
+        self.add_routine(self.full, "weekly")
+        manual.refresh_from_db()
+        self.assertTrue(manual.is_active)
+        self.assertEqual(manual.cadence, "monthly")
+
+    def test_a_routine_needs_a_category_of_the_organisation(self):
+        response = self.client.post(
+            "/api/v1/haccp/cleaning/routines/",
+            {"category": str(uuid.uuid4()), "cadence": "daily"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)

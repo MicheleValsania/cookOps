@@ -1,4 +1,5 @@
-﻿import uuid
+﻿import datetime
+import uuid
 
 from django.conf import settings
 from django.db import models
@@ -350,6 +351,37 @@ class CleaningProcedure(models.Model):
         return self.name
 
 
+class CleaningRoutine(models.Model):
+    """One line of a category's cleaning protocol: what (procedure), how often, at what time.
+
+    Every element of the category gets one plan per routine and per zone; changing a routine
+    changes those plans (future tasks only), except where an element has its own exception.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    category = models.ForeignKey(CleaningCategory, on_delete=models.CASCADE, related_name="routines")
+    procedure = models.ForeignKey(
+        CleaningProcedure,
+        on_delete=models.SET_NULL,
+        related_name="routines",
+        blank=True,
+        null=True,
+    )
+    cadence = models.CharField(max_length=32, choices=CleaningCadence.choices, default=CleaningCadence.DAILY)
+    due_time = models.TimeField(default=datetime.time(22, 0))
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "cleaning_routine"
+        ordering = ["sort_order", "created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.category_id}:{self.cadence}"
+
+
 class CleaningElement(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="cleaning_elements")
@@ -410,6 +442,24 @@ class CleaningPlan(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="cleaning_plans")
     element = models.ForeignKey(CleaningElement, on_delete=models.CASCADE, related_name="plans")
+    # Set when the plan comes from the element's category protocol; empty for a plan made by hand.
+    routine = models.ForeignKey(
+        CleaningRoutine,
+        on_delete=models.SET_NULL,
+        related_name="plans",
+        blank=True,
+        null=True,
+    )
+    # What is done: the routine's procedure; for a plan made by hand, the element's own procedure.
+    procedure = models.ForeignKey(
+        CleaningProcedure,
+        on_delete=models.SET_NULL,
+        related_name="plans",
+        blank=True,
+        null=True,
+    )
+    # The element keeps its own time instead of the routine's (an exception).
+    time_overridden = models.BooleanField(default=False)
     sector_id = models.UUIDField(blank=True, null=True)
     sector_name = models.CharField(max_length=160, blank=True, null=True)
     cadence = models.CharField(max_length=32, choices=CleaningCadence.choices, default=CleaningCadence.DAILY)

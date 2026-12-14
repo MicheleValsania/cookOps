@@ -115,10 +115,14 @@ def _iso(dt: datetime) -> str:
 def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
     element = plan.element
     sector_name = plan.sector_name or ""
+    # A plan from a category protocol says what to do; a plan made by hand uses the element's procedure.
+    procedure = plan.procedure if plan.procedure_id else (element.procedure if element.procedure_id else None)
+    # With several routines on one element, the title tells the tasks apart ("Hotte · Dégraissage").
+    title = f"{element.name} · {procedure.name}" if plan.routine_id and procedure else element.name
     return {
         "site": str(plan.site_id),
         "task_type": "cleaning",
-        "title": element.name,
+        "title": title,
         "area": sector_name or None,
         "sector": str(plan.sector_id) if plan.sector_id else None,
         "sector_label": sector_name,
@@ -132,8 +136,9 @@ def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
             "cleaning_element_id": str(element.id),
             "cleaning_element_name": element.name,
             "cleaning_category": element.category.name if element.category_id else None,
-            "cleaning_procedure": element.procedure.name if element.procedure_id else None,
-            "cleaning_steps": element.procedure.steps if element.procedure_id else [],
+            "cleaning_procedure": procedure.name if procedure else None,
+            "cleaning_steps": procedure.steps if procedure else [],
+            "cleaning_routine_id": str(plan.routine_id) if plan.routine_id else None,
             "cleaning_cadence": plan.cadence,
             "cleaning_sector_id": str(plan.sector_id) if plan.sector_id else None,
             "cleaning_sector_name": sector_name or None,

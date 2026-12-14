@@ -9,6 +9,7 @@ from apps.integration.models import (
     CleaningElementArea,
     CleaningPlan,
     CleaningProcedure,
+    CleaningRoutine,
     DocumentExtraction,
     ExtractionStatus,
     IntegrationDocument,
@@ -280,11 +281,35 @@ class HaccpLabelSessionSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=("planned", "done", "cancelled"), required=False, default="planned")
 
 
+class CleaningRoutineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CleaningRoutine
+        fields = ("id", "category", "procedure", "cadence", "due_time", "sort_order", "is_active", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if not request:
+            return attrs
+        organization_id = request.user.organization_id
+        category = attrs.get("category") or getattr(self.instance, "category", None)
+        procedure = attrs.get("procedure")
+        if not category or category.organization_id != organization_id:
+            raise serializers.ValidationError({"category": "category not found."})
+        if self.instance and "category" in attrs and attrs["category"].id != self.instance.category_id:
+            raise serializers.ValidationError({"category": "a routine cannot move to another category."})
+        if procedure and procedure.organization_id != organization_id:
+            raise serializers.ValidationError({"procedure": "procedure not found."})
+        return attrs
+
+
 class CleaningCategorySerializer(serializers.ModelSerializer):
+    routines = CleaningRoutineSerializer(many=True, read_only=True)
+
     class Meta:
         model = CleaningCategory
-        fields = ("id", "name", "description", "is_active", "created_at", "updated_at")
-        read_only_fields = ("id", "created_at", "updated_at")
+        fields = ("id", "name", "description", "is_active", "routines", "created_at", "updated_at")
+        read_only_fields = ("id", "routines", "created_at", "updated_at")
 
 
 class CleaningProcedureSerializer(serializers.ModelSerializer):
@@ -386,6 +411,9 @@ class CleaningPlanSerializer(serializers.ModelSerializer):
             "id",
             "site",
             "element",
+            "routine",
+            "procedure",
+            "time_overridden",
             "sector_id",
             "sector_name",
             "cadence",
@@ -397,7 +425,7 @@ class CleaningPlanSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "routine", "time_overridden", "created_at", "updated_at")
 
     def validate(self, attrs):
         request = self.context.get("request")
@@ -412,6 +440,16 @@ class CleaningPlanSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"element": "element not found."})
         if element.site_id != site.id:
             raise serializers.ValidationError({"element": "element must belong to the selected site."})
+        procedure = attrs.get("procedure")
+        if procedure and procedure.organization_id != organization_id:
+            raise serializers.ValidationError({"procedure": "procedure not found."})
+        if self.instance and self.instance.routine_id:
+            # A plan from the category protocol: the element may only switch it off or keep its own time.
+            locked = set(attrs) - {"is_active", "due_time"}
+            if locked:
+                raise serializers.ValidationError(
+                    {"detail": "This plan follows its category protocol: change the category instead.", "fields": sorted(locked)}
+                )
         return attrs
 
 

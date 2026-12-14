@@ -10,7 +10,16 @@ import { Panel } from "./Panel";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-type CleaningCategory = { id: string; name: string; description?: string | null; is_active?: boolean };
+type CleaningRoutine = {
+  id: string;
+  category: string;
+  procedure?: string | null;
+  cadence: string;
+  due_time: string;
+  sort_order?: number;
+  is_active?: boolean;
+};
+type CleaningCategory = { id: string; name: string; description?: string | null; is_active?: boolean; routines?: CleaningRoutine[] };
 type CleaningProcedure = { id: string; category?: string | null; name: string; steps?: string[]; notes?: string | null; is_active?: boolean };
 type CleaningElementArea = { id?: string; sector_id: string; sector_name: string; sort_order?: number };
 type CleaningElement = { id: string; site: string; name: string; category?: string | null; procedure?: string | null; areas: CleaningElementArea[] };
@@ -18,6 +27,9 @@ type CleaningPlan = {
   id: string;
   site: string;
   element: string;
+  routine?: string | null;
+  procedure?: string | null;
+  time_overridden?: boolean;
   sector_id?: string | null;
   sector_name?: string | null;
   cadence: string;
@@ -25,6 +37,8 @@ type CleaningPlan = {
   start_date: string;
   is_active?: boolean;
 };
+
+type ProtocolSummary = { created?: number; updated?: number; disabled?: number; plans?: number; elements?: number; sites?: number };
 
 export type CleaningSector = { id: string; name: string };
 export type CleaningScheduleItem = {
@@ -52,7 +66,7 @@ type Props = {
   notifyCaught: (opKey: string, error: unknown) => void;
 };
 
-type TabKey = "today" | "plan" | "elements" | "library";
+type TabKey = "today" | "plan" | "elements" | "categories" | "procedures";
 
 const CADENCES = [
   "after_use",
@@ -186,6 +200,13 @@ export function CleaningWorkspace({
   const [searchIndex, setSearchIndex] = useState(-1);
   const [elementQuantity, setElementQuantity] = useState(1);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  // Category protocol (routine) form
+  const [routineCategoryId, setRoutineCategoryId] = useState("");
+  const [editingRoutineId, setEditingRoutineId] = useState("");
+  const [routineProcedure, setRoutineProcedure] = useState("");
+  const [routineCadence, setRoutineCadence] = useState("daily");
+  const [routineTime, setRoutineTime] = useState("22:00");
 
   // Library forms
   const [editingCategoryId, setEditingCategoryId] = useState("");
@@ -336,6 +357,8 @@ export function CleaningWorkspace({
     setIsPlanFormOpen(true);
   }
 
+  const editingProtocolPlan = plans.find((plan) => plan.id === editingPlanId && plan.routine) || null;
+
   function openEditPlan(plan: CleaningPlan) {
     setEditingPlanId(plan.id);
     setPlanElementId(plan.element);
@@ -377,9 +400,11 @@ export function CleaningWorkspace({
       });
       if (editingPlanId) {
         // A plan is one element in one zone: editing never multiplies or merges plans.
+        // A plan from the category protocol only keeps its own time; the rest belongs to the category.
+        const editing = plans.find((plan) => plan.id === editingPlanId);
         const res = await apiFetch(`/haccp/cleaning/plans/${editingPlanId}/`, {
           method: "PATCH",
-          body: JSON.stringify(payloadFor(zoneIds[0])),
+          body: JSON.stringify(editing?.routine ? { due_time: planDueTime } : payloadFor(zoneIds[0])),
         });
         const body = await readBody(res);
         if (!res.ok) {
@@ -591,15 +616,19 @@ export function CleaningWorkspace({
           method: "PATCH",
           body: JSON.stringify({ name: names[0], ...shared }),
         });
+        const body = await readBody(res);
         if (!res.ok) {
-          notifyFailure("op.saveCleaningElement", await readBody(res));
+          notifyFailure("op.saveCleaningElement", body);
           return;
         }
+        protocolNotice(body?.protocol);
+        if (body?.protocol?.plans) await onSchedulesChanged();
       } else {
         // One element per zone and per unit; a name already in that zone is not created twice.
         const zoneIds = elementZoneIds.length ? elementZoneIds : [""];
         const quantity = Math.max(1, Math.min(20, Math.floor(elementQuantity) || 1));
         const toCreate: Array<{ name: string; zoneId: string }> = [];
+        let createdPlans = 0;
         const already: string[] = [];
         for (const zoneId of zoneIds) {
           const taken = new Set(
@@ -631,6 +660,10 @@ export function CleaningWorkspace({
             method: "POST",
             body: JSON.stringify({ site: siteId, name: item.name, ...shared, areas: zonesPayload(item.zoneId ? [item.zoneId] : []) }),
           });
+          if (res.ok) {
+            const body = await readBody(res.clone());
+            createdPlans += Number(body?.protocol?.created || 0);
+          }
           if (!res.ok) {
             notifyFailure("op.saveCleaningElement", await readBody(res));
             await loadAll();
@@ -638,10 +671,68 @@ export function CleaningWorkspace({
           }
         }
         if (already.length) notifyWarn(t("cleaning.elementExists", { count: toCreate.length, names: already.join(", ") }));
-        else notifyOk(t("cleaning.elementsAdded", { count: toCreate.length }));
+        else notifyOk(t("cleaning.elementsAdded", { count: toCreate.length, plans: createdPlans }));
+        if (createdPlans) await onSchedulesChanged();
       }
       resetElementForm();
       await loadAll();
+    } catch (err) {
+      notifyCaught("op.saveCleaningElement", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  // "Daily: Poignées · Weekly 15:00: Nettoyage complet" — what an element of this category will get.
+  function protocolText(categoryId: string | null | undefined) {
+    const category = categories.find((item) => item.id === categoryId);
+    const routines = (category?.routines || []).filter((routine) => routine.is_active !== false);
+    return routines
+      .map((routine) => {
+        const when = routine.cadence === "after_use" ? t(`cleaning.cadence.${routine.cadence}`) : `${t(`cleaning.cadence.${routine.cadence}`)} ${routine.due_time.slice(0, 5)}`;
+        return `${when}: ${procedureOf(routine.procedure)?.name || "-"}`;
+      })
+      .join(" · ");
+  }
+
+  function protocolNotice(summary: ProtocolSummary | undefined) {
+    if (summary && (summary.created || summary.updated || summary.disabled)) {
+      notifyOk(t("cleaning.protocolApplied", { created: summary.created || 0, updated: summary.updated || 0, disabled: summary.disabled || 0 }));
+    }
+  }
+
+  // One more unit of the same thing, in the same zones and category: "Cella frigorifera 4".
+  async function onAddUnit(element: CleaningElement) {
+    const base = baseName(element.name);
+    const zoneIds = element.areas.map((area) => area.sector_id);
+    const siblings = new Set(
+      elements
+        .filter((item) => (zoneIds.length ? item.areas.some((area) => zoneIds.includes(area.sector_id)) : item.areas.length === 0))
+        .map((item) => nameKey(item.name)),
+    );
+    let number = 2;
+    while (siblings.has(nameKey(`${base} ${number}`))) number += 1;
+    setIsSaving(true);
+    try {
+      const res = await apiFetch("/haccp/cleaning/elements/", {
+        method: "POST",
+        body: JSON.stringify({
+          site: siteId,
+          name: `${base} ${number}`,
+          category: element.category || null,
+          procedure: element.procedure || null,
+          is_active: true,
+          areas: zonesPayload(zoneIds),
+        }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        notifyFailure("op.saveCleaningElement", body);
+        return;
+      }
+      notifyOk(t("cleaning.unitAdded", { name: `${base} ${number}`, plans: Number(body?.protocol?.created || 0) }));
+      await loadAll();
+      if (body?.protocol?.plans) await onSchedulesChanged();
     } catch (err) {
       notifyCaught("op.saveCleaningElement", err);
     } finally {
@@ -657,6 +748,96 @@ export function CleaningWorkspace({
   }
 
   // ----- Library -----
+  function openRoutineForm(categoryId: string, routine: CleaningRoutine | null) {
+    setRoutineCategoryId(categoryId);
+    setEditingRoutineId(routine?.id || "");
+    setRoutineProcedure(routine?.procedure || "");
+    setRoutineCadence(routine?.cadence || "daily");
+    setRoutineTime((routine?.due_time || "22:00").slice(0, 5));
+  }
+
+  function closeRoutineForm() {
+    setRoutineCategoryId("");
+    setEditingRoutineId("");
+  }
+
+  function previewText(summary: ProtocolSummary) {
+    return t("cleaning.previewChanges", {
+      created: summary.created || 0,
+      updated: summary.updated || 0,
+      disabled: summary.disabled || 0,
+      elements: summary.elements || 0,
+    });
+  }
+
+  // Changing a protocol changes plans: first ask the server what would change, then confirm.
+  async function onSaveRoutine(e: FormEvent) {
+    e.preventDefault();
+    if (!routineCategoryId || !routineProcedure) return;
+    const path = editingRoutineId ? `/haccp/cleaning/routines/${editingRoutineId}/` : "/haccp/cleaning/routines/";
+    const method = editingRoutineId ? "PATCH" : "POST";
+    const payload = JSON.stringify({
+      category: routineCategoryId,
+      procedure: routineProcedure,
+      cadence: routineCadence,
+      due_time: routineTime,
+      is_active: true,
+    });
+    setIsSaving(true);
+    try {
+      const previewRes = await apiFetch(`${path}?dry_run=1`, { method, body: payload });
+      const previewBody = await readBody(previewRes);
+      if (!previewRes.ok) {
+        notifyFailure("op.saveCleaningRoutine", previewBody);
+        return;
+      }
+      const summary: ProtocolSummary = previewBody?.preview || {};
+      if (summary.plans && !window.confirm(previewText(summary))) return;
+      const res = await apiFetch(path, { method, body: payload });
+      const body = await readBody(res);
+      if (!res.ok) {
+        notifyFailure("op.saveCleaningRoutine", body);
+        return;
+      }
+      protocolNotice(body?.protocol);
+      closeRoutineForm();
+      await loadAll();
+      if (body?.protocol?.plans) await onSchedulesChanged();
+    } catch (err) {
+      notifyCaught("op.saveCleaningRoutine", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onDeleteRoutine(routine: CleaningRoutine) {
+    await deleteWithPreview(`/haccp/cleaning/routines/${routine.id}/`, "cleaning.confirmDeleteRoutine");
+  }
+
+  async function onDeleteCategory(category: CleaningCategory) {
+    await deleteWithPreview(`/haccp/cleaning/categories/${category.id}/`, "cleaning.confirmDeleteCategory");
+  }
+
+  async function deleteWithPreview(path: string, confirmKey: string) {
+    setIsSaving(true);
+    try {
+      const previewRes = await apiFetch(`${path}?dry_run=1`, { method: "DELETE" });
+      const previewBody = await readBody(previewRes);
+      if (!previewRes.ok) {
+        notifyFailure("op.saveCleaningRoutine", previewBody);
+        return;
+      }
+      const disabledPlans = Number(previewBody?.preview?.disabled || 0);
+      if (!window.confirm(t(confirmKey, { plans: disabledPlans }))) return;
+    } catch (err) {
+      notifyCaught("op.saveCleaningRoutine", err);
+      return;
+    } finally {
+      setIsSaving(false);
+    }
+    await deleteAndReload(path, "op.saveCleaningRoutine", true);
+  }
+
   function resetCategoryForm() {
     setEditingCategoryId("");
     setCategoryName("");
@@ -757,7 +938,8 @@ export function CleaningWorkspace({
     { key: "today", label: t("report.today") },
     { key: "plan", label: t("cleaning.tab.plan") },
     { key: "elements", label: t("cleaning.elementsTitle") },
-    { key: "library", label: t("cleaning.tab.library") },
+    { key: "categories", label: t("cleaning.tab.categories") },
+    { key: "procedures", label: t("cleaning.tab.procedures") },
   ];
 
   return (
@@ -926,22 +1108,27 @@ export function CleaningWorkspace({
                 <p className="muted">{t("cleaning.plan.needElements")}</p>
               ) : (
                 <form onSubmit={(e) => void onSavePlan(e)} className="cleaning-form">
+                  {editingProtocolPlan ? (
+                    <p className="cleaning-selection">
+                      {t("cleaning.plan.fromCategoryEdit", { category: categoryName_(elementOf(editingProtocolPlan.element)?.category) || "-" })}
+                    </p>
+                  ) : null}
                   <label>{t("cleaning.planElement")}</label>
-                  <select value={planElementId} onChange={(e) => onPlanElementChange(e.target.value)} required>
+                  <select value={planElementId} onChange={(e) => onPlanElementChange(e.target.value)} required disabled={Boolean(editingProtocolPlan)}>
                     <option value="">{t("cleaning.selectElement")}</option>
                     {elements.map((element) => (
                       <option key={element.id} value={element.id}>{element.name}</option>
                     ))}
                   </select>
                   <label>{t("cleaning.cadence")}</label>
-                  <select value={planCadence} onChange={(e) => setPlanCadence(e.target.value)}>
+                  <select value={planCadence} onChange={(e) => setPlanCadence(e.target.value)} disabled={Boolean(editingProtocolPlan)}>
                     {CADENCES.map((cadence) => (
                       <option key={cadence} value={cadence}>{t(`cleaning.cadence.${cadence}`)}</option>
                     ))}
                   </select>
                   <label>{editingPlanId ? t("inv2.zone") : t("cleaning.planAreas")}</label>
                   {editingPlanId ? (
-                    <select value={planZoneIds[0] || ""} onChange={(e) => setPlanZoneIds(e.target.value ? [e.target.value] : [])}>
+                    <select value={planZoneIds[0] || ""} onChange={(e) => setPlanZoneIds(e.target.value ? [e.target.value] : [])} disabled={Boolean(editingProtocolPlan)}>
                       <option value="">{t("cleaning.noneOption")}</option>
                       {sectors.map((sector) => (
                         <option key={sector.id} value={sector.id}>{sector.name}</option>
@@ -951,7 +1138,7 @@ export function CleaningWorkspace({
                     zoneCheckboxes(planZoneIds, setPlanZoneIds)
                   )}
                   <label>{t("cleaning.planStartDate")}</label>
-                  <input type="date" value={planStartDate} onChange={(e) => setPlanStartDate(e.target.value)} />
+                  <input type="date" value={planStartDate} onChange={(e) => setPlanStartDate(e.target.value)} disabled={Boolean(editingProtocolPlan)} />
                   {planCadence !== "after_use" ? (
                     <>
                       <label>{t("cleaning.planDueTime")}</label>
@@ -994,6 +1181,7 @@ export function CleaningWorkspace({
                     <th>{t("cleaning.planDueTime")}</th>
                     <th>{t("cleaning.planStartDate")}</th>
                     <th>{t("cleaning.elementProcedure")}</th>
+                    <th>{t("cleaning.col.source")}</th>
                     <th>{t("report.statusFilter")}</th>
                     <th>{t("common.action")}</th>
                   </tr>
@@ -1001,7 +1189,7 @@ export function CleaningWorkspace({
                 {plansByZone.map((group) => (
                 <tbody key={group.label}>
                   <tr className="cleaning-zone-row">
-                    <th colSpan={8}>{group.label} <span className="muted">({group.items.length})</span></th>
+                    <th colSpan={9}>{group.label} <span className="muted">({group.items.length})</span></th>
                   </tr>
                   {group.items.map((plan) => {
                     const element = elementOf(plan.element);
@@ -1010,9 +1198,13 @@ export function CleaningWorkspace({
                         <td>{plan.sector_name || "-"}</td>
                         <td>{element?.name || "-"}</td>
                         <td>{t(`cleaning.cadence.${plan.cadence}`)}</td>
-                        <td>{plan.cadence === "after_use" ? "-" : (plan.due_time || "").slice(0, 5)}</td>
+                        <td>
+                          {plan.cadence === "after_use" ? "-" : (plan.due_time || "").slice(0, 5)}
+                          {plan.time_overridden ? <span className="muted"> · {t("cleaning.ownTime")}</span> : null}
+                        </td>
                         <td>{plan.start_date}</td>
-                        <td>{procedureOf(element?.procedure)?.name || "-"}</td>
+                        <td>{procedureOf(plan.procedure || element?.procedure)?.name || "-"}</td>
+                        <td>{plan.routine ? categoryName_(element?.category) || t("cleaning.source.category") : t("cleaning.source.single")}</td>
                         <td>{plan.is_active === false ? t("cleaning.planInactive") : t("cleaning.planActive")}</td>
                         <td>
                           <div className="entry-actions">
@@ -1020,9 +1212,11 @@ export function CleaningWorkspace({
                             <button type="button" onClick={() => void onTogglePlan(plan)} disabled={disabled}>
                               {plan.is_active === false ? t("cleaning.activatePlan") : t("cleaning.deactivatePlan")}
                             </button>
-                            <button type="button" className="danger-btn" onClick={() => void onDeletePlan(plan)} disabled={disabled}>
-                              {t("action.delete")}
-                            </button>
+                            {!plan.routine ? (
+                              <button type="button" className="danger-btn" onClick={() => void onDeletePlan(plan)} disabled={disabled}>
+                                {t("action.delete")}
+                              </button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -1177,7 +1371,12 @@ export function CleaningWorkspace({
                   <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
-              <label>{t("cleaning.elementProcedure")}</label>
+              {protocolText(elementCategory) ? (
+                <p className="cleaning-selection">{t("cleaning.protocolWillApply", { protocol: protocolText(elementCategory) })}</p>
+              ) : (
+                <p className="muted cleaning-hint">{t("cleaning.categoryHint")}</p>
+              )}
+              <label>{t("cleaning.singleProcedure")}</label>
               <select value={elementProcedure} onChange={(e) => setElementProcedure(e.target.value)}>
                 <option value="">{t("cleaning.noneOption")}</option>
                 {procedures.map((proc) => (
@@ -1212,7 +1411,6 @@ export function CleaningWorkspace({
                     <th>{t("cleaning.planElement")}</th>
                     <th>{t("cleaning.elementZones")}</th>
                     <th>{t("cleaning.elementCategory")}</th>
-                    <th>{t("cleaning.elementProcedure")}</th>
                     <th>{t("cleaning.col.plans")}</th>
                     <th>{t("common.action")}</th>
                   </tr>
@@ -1220,18 +1418,25 @@ export function CleaningWorkspace({
                 {elementsByZone.map((group) => (
                 <tbody key={group.key}>
                   <tr className="cleaning-zone-row">
-                    <th colSpan={6}>{group.label} <span className="muted">({group.items.length})</span></th>
+                    <th colSpan={5}>{group.label} <span className="muted">({group.items.length})</span></th>
                   </tr>
                   {group.items.map((element) => (
                     <tr key={`${group.key}-${element.id}`}>
                       <td>{element.name}</td>
                       <td>{element.areas.map((area) => area.sector_name).join(", ") || "-"}</td>
                       <td>{categoryName_(element.category) || "-"}</td>
-                      <td>{procedureOf(element.procedure)?.name || "-"}</td>
                       <td>{plansCount(element.id)}</td>
                       <td>
                         <div className="entry-actions">
                           <button type="button" onClick={() => openEditElement(element)} disabled={disabled}>{t("action.edit")}</button>
+                          <button
+                            type="button"
+                            onClick={() => void onAddUnit(element)}
+                            disabled={disabled}
+                            title={t("cleaning.addUnitHint")}
+                          >
+                            {t("cleaning.addUnit")}
+                          </button>
                           <button type="button" className="danger-btn" onClick={() => void onDeleteElement(element)} disabled={disabled}>
                             {t("action.delete")}
                           </button>
@@ -1247,20 +1452,140 @@ export function CleaningWorkspace({
         </div>
       ) : null}
 
-      {tab === "library" ? (
-        <div className="grid grid-2">
+      {tab === "categories" ? (
+        <div className="grid grid-single">
+          <Panel id="cleaning.categories.new" t={t} title={editingCategoryId ? t("cleaning.editCategory") : t("cleaning.newCategory")} canExpand={false}>
+            <p className="muted">{t("cleaning.library.categoriesHint")}</p>
+            <form onSubmit={(e) => void onSaveCategory(e)} className="cleaning-form">
+              <label>{t("cleaning.categoryName")}</label>
+              <input value={categoryName} onChange={(e) => setCategoryName(e.target.value)} placeholder={t("cleaning.categoryNamePlaceholder")} />
+              <label>{t("cleaning.categoryDesc")}</label>
+              <input value={categoryDescription} onChange={(e) => setCategoryDescription(e.target.value)} placeholder={t("cleaning.categoryDescPlaceholder")} />
+              <div className="entry-actions">
+                <button type="submit" disabled={disabled || !categoryName.trim()}>
+                  {editingCategoryId ? t("connectors.save") : t("cleaning.createCategory")}
+                </button>
+                {editingCategoryId ? <button type="button" onClick={resetCategoryForm}>{t("connectors.cancel")}</button> : null}
+              </div>
+            </form>
+          </Panel>
+
+          {categories.length === 0 ? (
+            <p className="muted">{t("cleaning.noCategories")}</p>
+          ) : (
+            categories.map((cat) => {
+              const routines = cat.routines || [];
+              const count = elements.filter((element) => element.category === cat.id).length;
+              const isFormHere = routineCategoryId === cat.id;
+              return (
+                <Panel
+                  key={cat.id}
+                  id={`cleaning.category.${cat.id}`}
+                  t={t}
+                  title={cat.name}
+                  subtitle={`${cat.description ? `${cat.description} · ` : ""}${t("cleaning.categoryElements", { count })}`}
+                  actions={
+                    <div className="entry-actions">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setEditingCategoryId(cat.id);
+                          setCategoryName(cat.name);
+                          setCategoryDescription(cat.description || "");
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                      >
+                        {t("action.edit")}
+                      </button>
+                      <button type="button" className="danger-btn" disabled={disabled} onClick={() => void onDeleteCategory(cat)}>
+                        {t("action.delete")}
+                      </button>
+                    </div>
+                  }
+                >
+                  <h4>{t("cleaning.protocol")}</h4>
+                  {routines.length === 0 ? (
+                    <p className="muted">{t("cleaning.noRoutines")}</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t("cleaning.elementProcedure")}</th>
+                          <th>{t("cleaning.cadence")}</th>
+                          <th>{t("cleaning.planDueTime")}</th>
+                          <th>{t("common.action")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {routines.map((routine) => (
+                          <tr key={routine.id}>
+                            <td>{procedureOf(routine.procedure)?.name || "-"}</td>
+                            <td>{t(`cleaning.cadence.${routine.cadence}`)}</td>
+                            <td>{routine.cadence === "after_use" ? "-" : routine.due_time.slice(0, 5)}</td>
+                            <td>
+                              <div className="entry-actions">
+                                <button type="button" disabled={disabled} onClick={() => openRoutineForm(cat.id, routine)}>{t("action.edit")}</button>
+                                <button type="button" className="danger-btn" disabled={disabled} onClick={() => void onDeleteRoutine(routine)}>
+                                  {t("action.delete")}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {isFormHere ? (
+                    <form onSubmit={(e) => void onSaveRoutine(e)} className="cleaning-form cleaning-routine-form">
+                      <label>{t("cleaning.elementProcedure")}</label>
+                      <select value={routineProcedure} onChange={(e) => setRoutineProcedure(e.target.value)} required>
+                        <option value="">{t("action.select")}</option>
+                        {procedures.map((proc) => (
+                          <option key={proc.id} value={proc.id}>{proc.name}</option>
+                        ))}
+                      </select>
+                      {procedures.length === 0 ? <p className="muted cleaning-hint">{t("cleaning.needProcedures")}</p> : null}
+                      <label>{t("cleaning.cadence")}</label>
+                      <select value={routineCadence} onChange={(e) => setRoutineCadence(e.target.value)}>
+                        {CADENCES.map((cadence) => (
+                          <option key={cadence} value={cadence}>{t(`cleaning.cadence.${cadence}`)}</option>
+                        ))}
+                      </select>
+                      {routineCadence !== "after_use" ? (
+                        <>
+                          <label>{t("cleaning.planDueTime")}</label>
+                          <input type="time" value={routineTime} onChange={(e) => setRoutineTime(e.target.value)} />
+                        </>
+                      ) : null}
+                      <div className="entry-actions">
+                        <button type="submit" disabled={disabled || !routineProcedure}>
+                          {editingRoutineId ? t("connectors.save") : t("cleaning.addRoutine")}
+                        </button>
+                        <button type="button" onClick={closeRoutineForm}>{t("connectors.cancel")}</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="entry-actions">
+                      <button type="button" disabled={disabled} onClick={() => openRoutineForm(cat.id, null)}>
+                        {t("cleaning.addRoutine")}
+                      </button>
+                    </div>
+                  )}
+                </Panel>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+
+      {tab === "procedures" ? (
+        <div className="grid grid-single">
           <Panel id="cleaning.library.procedures" t={t} title={t("cleaning.procedureTitle")}>
             <p className="muted">{t("cleaning.library.proceduresHint")}</p>
             <form onSubmit={(e) => void onSaveProcedure(e)} className="cleaning-form">
               <label>{t("cleaning.procedureName")}</label>
               <input value={procedureName} onChange={(e) => setProcedureName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
-              <label>{t("cleaning.procedureCategory")}</label>
-              <select value={procedureCategory} onChange={(e) => setProcedureCategory(e.target.value)}>
-                <option value="">{t("cleaning.noneOption")}</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>{cat.name}</option>
-                ))}
-              </select>
               <label>{t("cleaning.procedureSteps")}</label>
               <textarea value={procedureSteps} onChange={(e) => setProcedureSteps(e.target.value)} rows={4} placeholder={t("cleaning.procedureStepsPlaceholder")} />
               <label>{t("cleaning.procedureNotes")}</label>
@@ -1279,7 +1604,6 @@ export function CleaningWorkspace({
                 {procedures.map((proc) => (
                   <li key={proc.id}>
                     <strong>{proc.name}</strong>
-                    {proc.category ? ` · ${categoryName_(proc.category)}` : ""}
                     {proc.steps?.length ? (
                       <ol className="cleaning-steps">
                         {proc.steps.map((step, index) => <li key={index}>{step}</li>)}
@@ -1307,59 +1631,6 @@ export function CleaningWorkspace({
                         onClick={() => {
                           if (window.confirm(t("cleaning.confirmDeleteProcedure"))) {
                             void deleteAndReload(`/haccp/cleaning/procedures/${proc.id}/`, "op.saveCleaningProcedure", false);
-                          }
-                        }}
-                      >
-                        {t("action.delete")}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-
-          <Panel id="cleaning.library.categories" t={t} title={t("cleaning.categoryTitle")}>
-            <p className="muted">{t("cleaning.library.categoriesHint")}</p>
-            <form onSubmit={(e) => void onSaveCategory(e)} className="cleaning-form">
-              <label>{t("cleaning.categoryName")}</label>
-              <input value={categoryName} onChange={(e) => setCategoryName(e.target.value)} placeholder={t("cleaning.categoryNamePlaceholder")} />
-              <label>{t("cleaning.categoryDesc")}</label>
-              <input value={categoryDescription} onChange={(e) => setCategoryDescription(e.target.value)} placeholder={t("cleaning.categoryDescPlaceholder")} />
-              <div className="entry-actions">
-                <button type="submit" disabled={disabled || !categoryName.trim()}>
-                  {editingCategoryId ? t("connectors.save") : t("cleaning.createCategory")}
-                </button>
-                {editingCategoryId ? <button type="button" onClick={resetCategoryForm}>{t("connectors.cancel")}</button> : null}
-              </div>
-            </form>
-            {categories.length === 0 ? (
-              <p className="muted">{t("cleaning.noCategories")}</p>
-            ) : (
-              <ul className="clean-list">
-                {categories.map((cat) => (
-                  <li key={cat.id}>
-                    <strong>{cat.name}</strong>
-                    {cat.description ? <span className="muted"> · {cat.description}</span> : null}
-                    <div className="entry-actions">
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => {
-                          setEditingCategoryId(cat.id);
-                          setCategoryName(cat.name);
-                          setCategoryDescription(cat.description || "");
-                        }}
-                      >
-                        {t("action.edit")}
-                      </button>
-                      <button
-                        type="button"
-                        className="danger-btn"
-                        disabled={disabled}
-                        onClick={() => {
-                          if (window.confirm(t("cleaning.confirmDeleteCategory"))) {
-                            void deleteAndReload(`/haccp/cleaning/categories/${cat.id}/`, "op.saveCleaningCategory", false);
                           }
                         }}
                       >
