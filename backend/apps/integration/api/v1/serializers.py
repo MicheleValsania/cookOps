@@ -421,8 +421,12 @@ class CleaningPlanGenerateSerializer(serializers.Serializer):
 
 
 class CleaningBatchCompleteSerializer(serializers.Serializer):
+    """Office validation of cleaning tasks: one zone at a time, always signed and explained."""
+
     site = serializers.UUIDField()
-    schedule_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False)
+    schedule_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False, max_length=200)
+    validated_by = serializers.CharField(max_length=120, trim_whitespace=True)
+    note = serializers.CharField(max_length=500, trim_whitespace=True)
 
 
 class TraceabilityReconciliationDecisionSerializer(serializers.ModelSerializer):

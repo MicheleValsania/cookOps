@@ -1,8 +1,9 @@
 ﻿from __future__ import annotations
 
-from typing import Iterable
+from datetime import timedelta
 
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -155,6 +156,10 @@ class CleaningElementDetailView(APIView):
             pk=element_id,
             site__organization_id=organization_id_for(request),
         )
+        # Its plans go with it: cancel their future tasks in Traccia first, as a plan delete does.
+        for plan in element.plans.select_related("element", "site").filter(is_active=True):
+            plan.is_active = False
+            _sync_after_change(plan)
         element.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -224,24 +229,73 @@ class CleaningPlanGenerateView(APIView):
         return Response(result.as_dict(), status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK)
 
 
+OFFICE_VALIDATION_LOOKBACK_DAYS = 90
+
+
 class CleaningBatchCompleteView(APIView):
+    """Mark planned cleaning tasks of one zone as done from the office.
+
+    The register must show this was not confirmed on site: every task keeps, in its Traccia
+    metadata, who validated it from CookOps, when, and why. Only planned cleaning tasks of the
+    given site are accepted, and all of them must belong to the same zone.
+    """
+
     def post(self, request):
         serializer = CleaningBatchCompleteSerializer(data=request.data or {})
         serializer.is_valid(raise_exception=True)
-        get_tenant_site(request, pk=serializer.validated_data["site"])
-        schedule_ids: Iterable[str] = serializer.validated_data["schedule_ids"]
+        data = serializer.validated_data
+        site = get_tenant_site(request, pk=data["site"])
         client = TracciaClient(organization_id_for(request))
+        since = (timezone.localdate() - timedelta(days=OFFICE_VALIDATION_LOOKBACK_DAYS)).isoformat()
+        try:
+            _, payload = client.request_json(
+                "GET",
+                "/api/v1/haccp/schedules/",
+                params={"site": str(site.id), "task_type": "cleaning", "from": since},
+            )
+        except TracciaClientError as exc:
+            return Response({"completed": 0, "errors": [{"detail": exc.payload}]}, status=exc.status_code)
+        rows = payload if isinstance(payload, list) else (payload or {}).get("results", [])
+        by_id = {str(row.get("id")): row for row in rows or [] if isinstance(row, dict)}
+
+        requested = list(dict.fromkeys(str(item) for item in data["schedule_ids"]))
+        unknown = [schedule_id for schedule_id in requested if schedule_id not in by_id]
+        if unknown:
+            return Response(
+                {"detail": "Some tasks are not cleaning tasks of this site.", "schedule_ids": unknown},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        not_planned = [schedule_id for schedule_id in requested if by_id[schedule_id].get("status") != "planned"]
+        if not_planned:
+            return Response(
+                {"detail": "Only planned tasks can be validated.", "schedule_ids": not_planned},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        zones = {str(by_id[schedule_id].get("sector") or by_id[schedule_id].get("area") or "") for schedule_id in requested}
+        if len(zones) > 1:
+            return Response({"detail": "Validate one zone at a time."}, status=status.HTTP_400_BAD_REQUEST)
+
+        principal = request.user
+        stamp = {
+            "source": "cookops_office",
+            "validated_by": data["validated_by"],
+            "note": data["note"],
+            "validated_at": timezone.now().isoformat(),
+            "cookops_user_id": str(principal.id) if getattr(principal, "id", None) else None,
+            "cookops_session": getattr(principal, "kind", ""),
+        }
         completed = 0
         errors = []
-        for schedule_id in schedule_ids:
+        for schedule_id in requested:
+            metadata = {**(by_id[schedule_id].get("metadata") or {}), "office_validation": stamp}
             try:
-                code, payload = client.request_json(
+                code, body = client.request_json(
                     "PATCH",
                     f"/api/v1/haccp/schedules/{schedule_id}/",
-                    data={"status": "done"},
+                    data={"status": "done", "metadata": metadata},
                 )
                 if code >= 400:
-                    errors.append({"schedule_id": schedule_id, "detail": payload})
+                    errors.append({"schedule_id": schedule_id, "detail": body})
                 else:
                     completed += 1
             except TracciaClientError as exc:

@@ -1,0 +1,1155 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { apiFetch } from "../api/client";
+import { Panel } from "./Panel";
+
+// Cleaning (PND) for one site, in four tabs:
+// - Today: what is due, by frequency, what was done and how (Traccia or office), office validation by zone;
+// - Plan: one row per element and zone, with frequency and time; saving a plan updates Traccia's tasks;
+// - Elements: what is cleaned, where, with which procedure; common kitchen equipment can be added in one go;
+// - Library: categories and procedures, shared by the organisation's sites.
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+type CleaningCategory = { id: string; name: string; description?: string | null; is_active?: boolean };
+type CleaningProcedure = { id: string; category?: string | null; name: string; steps?: string[]; notes?: string | null; is_active?: boolean };
+type CleaningElementArea = { id?: string; sector_id: string; sector_name: string; sort_order?: number };
+type CleaningElement = { id: string; site: string; name: string; category?: string | null; procedure?: string | null; areas: CleaningElementArea[] };
+type CleaningPlan = {
+  id: string;
+  site: string;
+  element: string;
+  sector_id?: string | null;
+  sector_name?: string | null;
+  cadence: string;
+  due_time: string;
+  start_date: string;
+  is_active?: boolean;
+};
+
+export type CleaningSector = { id: string; name: string };
+export type CleaningScheduleItem = {
+  id: string;
+  task_type: string;
+  title: string;
+  area?: string | null;
+  sector?: string | null;
+  sector_label?: string | null;
+  starts_at: string;
+  status: "planned" | "done" | "skipped" | "cancelled";
+  completed_at?: string | null;
+  metadata?: Record<string, unknown> | null;
+};
+
+type Props = {
+  siteId: string;
+  t: Translate;
+  sectors: CleaningSector[];
+  schedules: CleaningScheduleItem[];
+  onSchedulesChanged: () => void | Promise<void>;
+  notifyOk: (text: string) => void;
+  notifyWarn: (text: string) => void;
+  notifyFailure: (opKey: string, body?: unknown) => void;
+  notifyCaught: (opKey: string, error: unknown) => void;
+};
+
+type TabKey = "today" | "plan" | "elements" | "library";
+
+const CADENCES = [
+  "after_use",
+  "end_of_service",
+  "daily",
+  "twice_weekly",
+  "weekly",
+  "fortnightly",
+  "monthly",
+  "quarterly",
+  "semiannual",
+  "annual",
+];
+
+// Equipment found in most professional kitchens: names only, the chef decides what applies and how.
+const SUGGESTED_ELEMENTS = [
+  "workSurface", "refrigeratedCounter", "uprightFridge", "uprightFreezer", "coldRoom", "blastChiller",
+  "stove", "pizzaOven", "combiOven", "salamander", "fryer", "griddle", "cookingPlate", "grill", "bainMarie",
+  "microwave", "planetaryMixer", "doughMixer", "foodProcessor", "handBlender", "slicer", "vacuumSealer",
+  "scales", "cuttingBoards", "knivesUtensils", "hood", "hoodFilters", "dishwasher", "sink", "handBasin",
+  "iceMachine", "shelving", "bins", "floor", "walls", "floorDrains", "handlesSwitches",
+];
+
+const VALIDATOR_STORAGE_KEY = "cookops_cleaning_validator_v1";
+
+function readValidatorName(): string {
+  try {
+    return localStorage.getItem(VALIDATOR_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberValidatorName(name: string) {
+  try {
+    localStorage.setItem(VALIDATOR_STORAGE_KEY, name);
+  } catch {
+    // Private browsing: the name is simply not remembered.
+  }
+}
+
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function sameLocalDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function timeText(value: string | null | undefined) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function dateTimeText(value: string | null | undefined) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function zoneOf(item: CleaningScheduleItem) {
+  return item.sector_label || item.area || "-";
+}
+
+function zoneKeyOf(item: CleaningScheduleItem) {
+  return String(item.sector || item.area || "");
+}
+
+function cadenceOf(item: CleaningScheduleItem) {
+  return String(item.metadata?.cleaning_cadence || "");
+}
+
+function officeValidationOf(item: CleaningScheduleItem): Record<string, unknown> | null {
+  const value = item.metadata?.office_validation;
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+async function readBody(res: Response) {
+  return res.json().catch(() => null);
+}
+
+export function CleaningWorkspace({
+  siteId,
+  t,
+  sectors,
+  schedules,
+  onSchedulesChanged,
+  notifyOk,
+  notifyWarn,
+  notifyFailure,
+  notifyCaught,
+}: Props) {
+  const [tab, setTab] = useState<TabKey>("today");
+  const [categories, setCategories] = useState<CleaningCategory[]>([]);
+  const [procedures, setProcedures] = useState<CleaningProcedure[]>([]);
+  const [elements, setElements] = useState<CleaningElement[]>([]);
+  const [plans, setPlans] = useState<CleaningPlan[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Today
+  const [showUpcoming, setShowUpcoming] = useState(false);
+  const [validationZone, setValidationZone] = useState("");
+  const [validatorName, setValidatorName] = useState(readValidatorName);
+  const [validationNote, setValidationNote] = useState("");
+
+  // Plan form
+  const [isPlanFormOpen, setIsPlanFormOpen] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState("");
+  const [planElementId, setPlanElementId] = useState("");
+  const [planCadence, setPlanCadence] = useState("daily");
+  const [planZoneIds, setPlanZoneIds] = useState<string[]>([]);
+  const [planStartDate, setPlanStartDate] = useState(todayIso);
+  const [planDueTime, setPlanDueTime] = useState("22:00");
+
+  // Element form (new or edit) and suggestions
+  const [editingElementId, setEditingElementId] = useState("");
+  const [elementName, setElementName] = useState("");
+  const [elementCategory, setElementCategory] = useState("");
+  const [elementProcedure, setElementProcedure] = useState("");
+  const [elementZoneIds, setElementZoneIds] = useState<string[]>([]);
+  const [suggestionKeys, setSuggestionKeys] = useState<string[]>([]);
+
+  // Library forms
+  const [editingCategoryId, setEditingCategoryId] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryDescription, setCategoryDescription] = useState("");
+  const [editingProcedureId, setEditingProcedureId] = useState("");
+  const [procedureName, setProcedureName] = useState("");
+  const [procedureCategory, setProcedureCategory] = useState("");
+  const [procedureSteps, setProcedureSteps] = useState("");
+  const [procedureNotes, setProcedureNotes] = useState("");
+
+  async function loadAll() {
+    if (!siteId) return;
+    setIsLoading(true);
+    try {
+      const [categoriesRes, proceduresRes, elementsRes, plansRes] = await Promise.all([
+        apiFetch("/haccp/cleaning/categories/"),
+        apiFetch("/haccp/cleaning/procedures/"),
+        apiFetch(`/haccp/cleaning/elements/?site=${encodeURIComponent(siteId)}`),
+        apiFetch(`/haccp/cleaning/plans/?site=${encodeURIComponent(siteId)}`),
+      ]);
+      const [categoriesBody, proceduresBody, elementsBody, plansBody] = await Promise.all([
+        readBody(categoriesRes),
+        readBody(proceduresRes),
+        readBody(elementsRes),
+        readBody(plansRes),
+      ]);
+      const failedIndex = [categoriesRes, proceduresRes, elementsRes, plansRes].findIndex((res) => !res.ok);
+      if (failedIndex >= 0) {
+        notifyFailure("op.loadCleaning", [categoriesBody, proceduresBody, elementsBody, plansBody][failedIndex]);
+      }
+      if (categoriesRes.ok) setCategories(Array.isArray(categoriesBody) ? categoriesBody : []);
+      if (proceduresRes.ok) setProcedures(Array.isArray(proceduresBody) ? proceduresBody : []);
+      if (elementsRes.ok) setElements(Array.isArray(elementsBody) ? elementsBody : []);
+      if (plansRes.ok) setPlans(Array.isArray(plansBody) ? plansBody : []);
+    } catch (err) {
+      notifyCaught("op.loadCleaning", err);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setCategories([]);
+    setProcedures([]);
+    setElements([]);
+    setPlans([]);
+    void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteId]);
+
+  const categoryName_ = (id?: string | null) => categories.find((item) => item.id === id)?.name || "";
+  const procedureOf = (id?: string | null) => procedures.find((item) => item.id === id) || null;
+  const elementOf = (id: string) => elements.find((item) => item.id === id) || null;
+  const sectorName = (id: string) => sectors.find((item) => item.id === id)?.name || "";
+
+  // Traccia keeps the result of saving a plan; tell the person when Traccia could not be updated.
+  function reportScheduleSync(body: unknown) {
+    const errors = (body as { schedules?: { errors?: unknown[] } } | null)?.schedules?.errors;
+    if (Array.isArray(errors) && errors.length) {
+      notifyWarn(t("cleaning.tracciaNotUpdated"));
+    }
+  }
+
+  // ----- Today -----
+  const now = new Date();
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cleaningSchedules = schedules.filter((item) => item.task_type === "cleaning");
+  const due = cleaningSchedules
+    .filter((item) => item.status === "planned")
+    .filter((item) => {
+      const startsAt = new Date(item.starts_at);
+      if (Number.isNaN(startsAt.getTime())) return false;
+      return showUpcoming || startsAt <= endOfToday;
+    })
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const dueByCadence = CADENCES.map((cadence) => ({ cadence, items: due.filter((item) => cadenceOf(item) === cadence) }))
+    .concat([{ cadence: "", items: due.filter((item) => !CADENCES.includes(cadenceOf(item))) }])
+    .filter((group) => group.items.length > 0);
+  // Only tasks already due can be validated: a task planned for tonight cannot be "done" this afternoon.
+  const validatable = due.filter((item) => new Date(item.starts_at) <= now);
+  const validationZones = Array.from(
+    validatable.reduce((acc, item) => acc.set(zoneKeyOf(item), zoneOf(item)), new Map<string, string>()),
+  );
+  const doneToday = cleaningSchedules
+    .filter((item) => item.status === "done" && item.completed_at && sameLocalDay(new Date(item.completed_at), now))
+    .sort((a, b) => String(b.completed_at).localeCompare(String(a.completed_at)));
+  const afterUsePlans = plans.filter((plan) => plan.cadence === "after_use" && plan.is_active !== false);
+
+  async function onValidateZone(e: FormEvent) {
+    e.preventDefault();
+    const ids = validatable.filter((item) => zoneKeyOf(item) === validationZone).map((item) => item.id);
+    const name = validatorName.trim();
+    const note = validationNote.trim();
+    if (!ids.length || !name || !note) {
+      notifyWarn(t("cleaning.office.missingFields"));
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const res = await apiFetch("/haccp/cleaning/schedules/complete/", {
+        method: "POST",
+        body: JSON.stringify({ site: siteId, schedule_ids: ids, validated_by: name, note }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        notifyFailure("op.completeCleaning", body);
+        return;
+      }
+      rememberValidatorName(name);
+      const errors = Array.isArray(body?.errors) ? body.errors.length : 0;
+      if (errors) notifyWarn(t("cleaning.office.partial", { done: Number(body?.completed ?? 0), failed: errors }));
+      else notifyOk(t("cleaning.office.done", { count: Number(body?.completed ?? ids.length) }));
+      setValidationNote("");
+      setValidationZone("");
+      await onSchedulesChanged();
+    } catch (err) {
+      notifyCaught("op.completeCleaning", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  // ----- Plan -----
+  const sortedPlans = useMemo(
+    () =>
+      [...plans].sort(
+        (a, b) =>
+          String(a.sector_name || "").localeCompare(String(b.sector_name || "")) ||
+          String(elementOf(a.element)?.name || "").localeCompare(String(elementOf(b.element)?.name || "")),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plans, elements],
+  );
+
+  function resetPlanForm() {
+    setEditingPlanId("");
+    setPlanElementId("");
+    setPlanCadence("daily");
+    setPlanZoneIds([]);
+    setPlanStartDate(todayIso());
+    setPlanDueTime("22:00");
+  }
+
+  function openNewPlan() {
+    resetPlanForm();
+    setIsPlanFormOpen(true);
+  }
+
+  function openEditPlan(plan: CleaningPlan) {
+    setEditingPlanId(plan.id);
+    setPlanElementId(plan.element);
+    setPlanCadence(plan.cadence);
+    setPlanZoneIds(plan.sector_id ? [String(plan.sector_id)] : []);
+    setPlanStartDate(plan.start_date || todayIso());
+    setPlanDueTime((plan.due_time || "22:00").slice(0, 5));
+    setIsPlanFormOpen(true);
+  }
+
+  function onPlanElementChange(elementId: string) {
+    setPlanElementId(elementId);
+    // New plans start from the zones where the element is; the person can still change them.
+    if (!editingPlanId) {
+      setPlanZoneIds((elementOf(elementId)?.areas || []).map((area) => area.sector_id));
+    }
+  }
+
+  async function onSavePlan(e: FormEvent) {
+    e.preventDefault();
+    const element = elementOf(planElementId);
+    if (!siteId || !element) return;
+    if (!planZoneIds.length && planCadence !== "after_use") {
+      notifyWarn(t("validation.selectArea"));
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const zoneIds = planZoneIds.length ? planZoneIds : [""];
+      const payloadFor = (zoneId: string) => ({
+        element: element.id,
+        sector_id: zoneId || null,
+        sector_name: zoneId ? sectorName(zoneId) : null,
+        cadence: planCadence,
+        due_time: planDueTime,
+        start_date: planStartDate,
+        timezone: "Europe/Paris",
+        is_active: true,
+      });
+      if (editingPlanId) {
+        // A plan is one element in one zone: editing never multiplies or merges plans.
+        const res = await apiFetch(`/haccp/cleaning/plans/${editingPlanId}/`, {
+          method: "PATCH",
+          body: JSON.stringify(payloadFor(zoneIds[0])),
+        });
+        const body = await readBody(res);
+        if (!res.ok) {
+          notifyFailure("op.saveCleaningPlan", body);
+          return;
+        }
+        reportScheduleSync(body);
+      } else {
+        let skipped = 0;
+        for (const zoneId of zoneIds) {
+          const exists = plans.some(
+            (plan) => plan.element === element.id && plan.cadence === planCadence && String(plan.sector_id || "") === zoneId,
+          );
+          if (exists) {
+            skipped += 1;
+            continue;
+          }
+          const res = await apiFetch("/haccp/cleaning/plans/", {
+            method: "POST",
+            body: JSON.stringify({ site: siteId, ...payloadFor(zoneId) }),
+          });
+          const body = await readBody(res);
+          if (!res.ok) {
+            notifyFailure("op.saveCleaningPlan", body);
+            return;
+          }
+          reportScheduleSync(body);
+        }
+        if (skipped) notifyWarn(t("cleaning.planAlreadyExists"));
+      }
+      resetPlanForm();
+      setIsPlanFormOpen(false);
+      await loadAll();
+      await onSchedulesChanged();
+    } catch (err) {
+      notifyCaught("op.saveCleaningPlan", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onTogglePlan(plan: CleaningPlan) {
+    setIsSaving(true);
+    try {
+      const res = await apiFetch(`/haccp/cleaning/plans/${plan.id}/`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: plan.is_active === false }),
+      });
+      const body = await readBody(res);
+      if (!res.ok) {
+        notifyFailure("op.toggleCleaningPlan", body);
+        return;
+      }
+      reportScheduleSync(body);
+      await loadAll();
+      await onSchedulesChanged();
+    } catch (err) {
+      notifyCaught("op.toggleCleaningPlan", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onDeletePlan(plan: CleaningPlan) {
+    if (!window.confirm(t("cleaning.confirmDeletePlan"))) return;
+    await deleteAndReload(`/haccp/cleaning/plans/${plan.id}/`, "op.deleteCleaningPlan", true);
+  }
+
+  async function deleteAndReload(path: string, opKey: string, schedulesChange: boolean) {
+    setIsSaving(true);
+    try {
+      const res = await apiFetch(path, { method: "DELETE" });
+      if (!res.ok) {
+        notifyFailure(opKey, await readBody(res));
+        return;
+      }
+      await loadAll();
+      if (schedulesChange) await onSchedulesChanged();
+    } catch (err) {
+      notifyCaught(opKey, err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  // ----- Elements -----
+  const existingNames = new Set(elements.map((item) => item.name.trim().toLowerCase()));
+  const suggestions = SUGGESTED_ELEMENTS.filter((key) => !existingNames.has(t(`cleaning.suggest.${key}`).trim().toLowerCase()));
+  const plansCount = (elementId: string) => plans.filter((plan) => plan.element === elementId).length;
+
+  function zonesPayload(zoneIds: string[]) {
+    return zoneIds
+      .map((zoneId, index) => ({ sector_id: zoneId, sector_name: sectorName(zoneId), sort_order: index }))
+      .filter((area) => area.sector_name);
+  }
+
+  function resetElementForm() {
+    setEditingElementId("");
+    setElementName("");
+    setElementCategory("");
+    setElementProcedure("");
+    setElementZoneIds([]);
+    setSuggestionKeys([]);
+  }
+
+  function openEditElement(element: CleaningElement) {
+    setEditingElementId(element.id);
+    setElementName(element.name);
+    setElementCategory(element.category || "");
+    setElementProcedure(element.procedure || "");
+    setElementZoneIds(element.areas.map((area) => area.sector_id));
+    setSuggestionKeys([]);
+  }
+
+  async function onSaveElements(e: FormEvent) {
+    e.preventDefault();
+    if (!siteId) return;
+    const names = editingElementId
+      ? [elementName.trim()]
+      : [elementName.trim(), ...suggestionKeys.map((key) => t(`cleaning.suggest.${key}`))].filter(Boolean);
+    if (!names.length || !names[0]) {
+      notifyWarn(t("cleaning.elementNameRequired"));
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const shared = {
+        category: elementCategory || null,
+        procedure: elementProcedure || null,
+        is_active: true,
+        areas: zonesPayload(elementZoneIds),
+      };
+      if (editingElementId) {
+        const res = await apiFetch(`/haccp/cleaning/elements/${editingElementId}/`, {
+          method: "PATCH",
+          body: JSON.stringify({ name: names[0], ...shared }),
+        });
+        if (!res.ok) {
+          notifyFailure("op.saveCleaningElement", await readBody(res));
+          return;
+        }
+      } else {
+        for (const name of names) {
+          const res = await apiFetch("/haccp/cleaning/elements/", {
+            method: "POST",
+            body: JSON.stringify({ site: siteId, name, ...shared }),
+          });
+          if (!res.ok) {
+            notifyFailure("op.saveCleaningElement", await readBody(res));
+            await loadAll();
+            return;
+          }
+        }
+        notifyOk(t("cleaning.elementsAdded", { count: names.length }));
+      }
+      resetElementForm();
+      await loadAll();
+    } catch (err) {
+      notifyCaught("op.saveCleaningElement", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onDeleteElement(element: CleaningElement) {
+    const count = plansCount(element.id);
+    const message = count ? t("cleaning.confirmDeleteElementPlans", { count }) : t("cleaning.confirmDeleteElement");
+    if (!window.confirm(message)) return;
+    await deleteAndReload(`/haccp/cleaning/elements/${element.id}/`, "op.deleteCleaningElement", count > 0);
+  }
+
+  // ----- Library -----
+  function resetCategoryForm() {
+    setEditingCategoryId("");
+    setCategoryName("");
+    setCategoryDescription("");
+  }
+
+  function resetProcedureForm() {
+    setEditingProcedureId("");
+    setProcedureName("");
+    setProcedureCategory("");
+    setProcedureSteps("");
+    setProcedureNotes("");
+  }
+
+  async function onSaveCategory(e: FormEvent) {
+    e.preventDefault();
+    const name = categoryName.trim();
+    if (!name) return;
+    setIsSaving(true);
+    try {
+      const res = await apiFetch(
+        editingCategoryId ? `/haccp/cleaning/categories/${editingCategoryId}/` : "/haccp/cleaning/categories/",
+        {
+          method: editingCategoryId ? "PATCH" : "POST",
+          body: JSON.stringify({ name, description: categoryDescription.trim() || null, is_active: true }),
+        },
+      );
+      if (!res.ok) {
+        notifyFailure("op.saveCleaningCategory", await readBody(res));
+        return;
+      }
+      resetCategoryForm();
+      await loadAll();
+    } catch (err) {
+      notifyCaught("op.saveCleaningCategory", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onSaveProcedure(e: FormEvent) {
+    e.preventDefault();
+    const name = procedureName.trim();
+    if (!name) return;
+    const steps = procedureSteps.split("\n").map((row) => row.trim()).filter(Boolean);
+    setIsSaving(true);
+    try {
+      const res = await apiFetch(
+        editingProcedureId ? `/haccp/cleaning/procedures/${editingProcedureId}/` : "/haccp/cleaning/procedures/",
+        {
+          method: editingProcedureId ? "PATCH" : "POST",
+          body: JSON.stringify({
+            name,
+            category: procedureCategory || null,
+            steps,
+            notes: procedureNotes.trim() || null,
+            is_active: true,
+          }),
+        },
+      );
+      if (!res.ok) {
+        notifyFailure("op.saveCleaningProcedure", await readBody(res));
+        return;
+      }
+      resetProcedureForm();
+      await loadAll();
+    } catch (err) {
+      notifyCaught("op.saveCleaningProcedure", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  const disabled = isSaving || isLoading;
+
+  function zoneCheckboxes(selected: string[], onChange: (next: string[]) => void) {
+    if (!sectors.length) return <p className="muted">{t("cleaning.noZones")}</p>;
+    return (
+      <div className="inline-options">
+        {sectors.map((sector) => {
+          const checked = selected.includes(sector.id);
+          return (
+            <label key={sector.id} className="inline-check">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => onChange(checked ? selected.filter((id) => id !== sector.id) : [...selected, sector.id])}
+              />
+              {sector.name}
+            </label>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const tabs: Array<{ key: TabKey; label: string }> = [
+    { key: "today", label: t("report.today") },
+    { key: "plan", label: t("cleaning.tab.plan") },
+    { key: "elements", label: t("cleaning.elementsTitle") },
+    { key: "library", label: t("cleaning.tab.library") },
+  ];
+
+  return (
+    <div className="cleaning-workspace">
+      <div className="space-tabs no-print">
+        {tabs.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={tab === item.key ? "space-tab-btn space-tab-btn--compact space-tab-btn--active" : "space-tab-btn space-tab-btn--compact"}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "today" ? (
+        <div className="grid">
+          <Panel
+            id="cleaning.today.due"
+            t={t}
+            title={t("cleaning.today.dueTitle")}
+            actions={
+              <label className="inline-check">
+                <input type="checkbox" checked={showUpcoming} onChange={(e) => setShowUpcoming(e.target.checked)} />
+                {t("cleaning.showFuture")}
+              </label>
+            }
+          >
+            {dueByCadence.length === 0 ? (
+              <p className="muted">{t("cleaning.noPending")}</p>
+            ) : (
+              dueByCadence.map((group) => (
+                <div key={group.cadence || "other"} className="cleaning-group">
+                  <h4>
+                    {group.cadence ? t(`cleaning.cadence.${group.cadence}`) : t("haccp.labelCategory.other")}{" "}
+                    <span className="muted">({group.items.length})</span>
+                  </h4>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t("cleaning.planElement")}</th>
+                        <th>{t("inv2.zone")}</th>
+                        <th>{t("cleaning.col.due")}</th>
+                        <th>{t("report.statusFilter")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.items.map((item) => {
+                        const startsAt = new Date(item.starts_at);
+                        const late = startsAt < startOfToday;
+                        return (
+                          <tr key={item.id} className={late ? "report-row--alert" : undefined}>
+                            <td>{item.title}</td>
+                            <td>{zoneOf(item)}</td>
+                            <td>{sameLocalDay(startsAt, now) ? timeText(item.starts_at) : dateTimeText(item.starts_at)}</td>
+                            <td>{late ? t("cleaning.state.late") : startsAt > endOfToday ? t("cleaning.state.upcoming") : t("cleaning.state.toDo")}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ))
+            )}
+          </Panel>
+
+          <Panel id="cleaning.today.done" t={t} title={t("cleaning.today.doneTitle")}>
+            {doneToday.length === 0 ? (
+              <p className="muted">{t("cleaning.today.noneDone")}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("cleaning.planElement")}</th>
+                    <th>{t("inv2.zone")}</th>
+                    <th>{t("cleaning.col.doneAt")}</th>
+                    <th>{t("cleaning.col.how")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {doneToday.map((item) => {
+                    const office = officeValidationOf(item);
+                    return (
+                      <tr key={item.id}>
+                        <td>{item.title}</td>
+                        <td>{zoneOf(item)}</td>
+                        <td>{timeText(item.completed_at)}</td>
+                        <td>
+                          {office ? (
+                            <>
+                              <span className="status-chip status-chip--report-pending_review">{t("cleaning.how.office")}</span>{" "}
+                              {String(office.validated_by || "")} · {String(office.note || "")}
+                            </>
+                          ) : (
+                            <span className="status-chip status-chip--report-validated">{t("cleaning.how.traccia")}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+
+          <Panel id="cleaning.today.office" t={t} title={t("cleaning.office.title")} defaultFolded canExpand={false}>
+            <p className="muted">{t("cleaning.office.explain")}</p>
+            {validationZones.length === 0 ? (
+              <p className="muted">{t("cleaning.noPending")}</p>
+            ) : (
+              <form onSubmit={(e) => void onValidateZone(e)}>
+                <label>{t("inv2.zone")}</label>
+                <select value={validationZone} onChange={(e) => setValidationZone(e.target.value)}>
+                  <option value="">{t("action.select")}</option>
+                  {validationZones.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label} ({validatable.filter((item) => zoneKeyOf(item) === key).length})
+                    </option>
+                  ))}
+                </select>
+                <label>{t("cleaning.office.by")}</label>
+                <input value={validatorName} onChange={(e) => setValidatorName(e.target.value)} maxLength={120} />
+                <label>{t("purchases.col.reason")}</label>
+                <input
+                  value={validationNote}
+                  onChange={(e) => setValidationNote(e.target.value)}
+                  maxLength={500}
+                  placeholder={t("cleaning.office.notePlaceholder")}
+                />
+                <button type="submit" disabled={disabled || !validationZone || !validatorName.trim() || !validationNote.trim()}>
+                  {t("cleaning.office.submit")}
+                </button>
+              </form>
+            )}
+          </Panel>
+
+          <Panel id="cleaning.today.afterUse" t={t} title={t("cleaning.afterUseTitle")} defaultFolded>
+            {afterUsePlans.length === 0 ? (
+              <p className="muted">{t("cleaning.noAfterUse")}</p>
+            ) : (
+              <ul className="clean-list">
+                {afterUsePlans.map((plan) => (
+                  <li key={plan.id}>
+                    {elementOf(plan.element)?.name || "-"} · {plan.sector_name || "-"}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      ) : null}
+
+      {tab === "plan" ? (
+        <div className="grid grid-single">
+          {isPlanFormOpen ? (
+            <Panel
+              id="cleaning.plan.form"
+              t={t}
+              title={editingPlanId ? t("cleaning.updatePlan") : t("cleaning.newPlan")}
+              canExpand={false}
+              canFold={false}
+            >
+              {elements.length === 0 ? (
+                <p className="muted">{t("cleaning.plan.needElements")}</p>
+              ) : (
+                <form onSubmit={(e) => void onSavePlan(e)} className="cleaning-form">
+                  <label>{t("cleaning.planElement")}</label>
+                  <select value={planElementId} onChange={(e) => onPlanElementChange(e.target.value)} required>
+                    <option value="">{t("cleaning.selectElement")}</option>
+                    {elements.map((element) => (
+                      <option key={element.id} value={element.id}>{element.name}</option>
+                    ))}
+                  </select>
+                  <label>{t("cleaning.cadence")}</label>
+                  <select value={planCadence} onChange={(e) => setPlanCadence(e.target.value)}>
+                    {CADENCES.map((cadence) => (
+                      <option key={cadence} value={cadence}>{t(`cleaning.cadence.${cadence}`)}</option>
+                    ))}
+                  </select>
+                  <label>{editingPlanId ? t("inv2.zone") : t("cleaning.planAreas")}</label>
+                  {editingPlanId ? (
+                    <select value={planZoneIds[0] || ""} onChange={(e) => setPlanZoneIds(e.target.value ? [e.target.value] : [])}>
+                      <option value="">{t("cleaning.noneOption")}</option>
+                      {sectors.map((sector) => (
+                        <option key={sector.id} value={sector.id}>{sector.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    zoneCheckboxes(planZoneIds, setPlanZoneIds)
+                  )}
+                  <label>{t("cleaning.planStartDate")}</label>
+                  <input type="date" value={planStartDate} onChange={(e) => setPlanStartDate(e.target.value)} />
+                  {planCadence !== "after_use" ? (
+                    <>
+                      <label>{t("cleaning.planDueTime")}</label>
+                      <input type="time" value={planDueTime} onChange={(e) => setPlanDueTime(e.target.value)} />
+                    </>
+                  ) : null}
+                  <div className="entry-actions">
+                    <button type="submit" disabled={disabled || !planElementId}>
+                      {editingPlanId ? t("cleaning.updatePlan") : t("cleaning.createPlan")}
+                    </button>
+                    <button type="button" onClick={() => { resetPlanForm(); setIsPlanFormOpen(false); }}>
+                      {t("connectors.cancel")}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </Panel>
+          ) : null}
+
+          <Panel
+            id="cleaning.plan.table"
+            t={t}
+            title={t("cleaning.plan.title")}
+            actions={
+              !isPlanFormOpen ? (
+                <button type="button" onClick={openNewPlan} disabled={disabled}>{t("cleaning.newPlan")}</button>
+              ) : null
+            }
+          >
+            <p className="muted">{t("cleaning.plan.explain")}</p>
+            {sortedPlans.length === 0 ? (
+              <p className="muted">{t("cleaning.noPlans")}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("inv2.zone")}</th>
+                    <th>{t("cleaning.planElement")}</th>
+                    <th>{t("cleaning.cadence")}</th>
+                    <th>{t("cleaning.planDueTime")}</th>
+                    <th>{t("cleaning.planStartDate")}</th>
+                    <th>{t("cleaning.elementProcedure")}</th>
+                    <th>{t("report.statusFilter")}</th>
+                    <th>{t("common.action")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedPlans.map((plan) => {
+                    const element = elementOf(plan.element);
+                    return (
+                      <tr key={plan.id} className={plan.is_active === false ? "cleaning-row--inactive" : undefined}>
+                        <td>{plan.sector_name || "-"}</td>
+                        <td>{element?.name || "-"}</td>
+                        <td>{t(`cleaning.cadence.${plan.cadence}`)}</td>
+                        <td>{plan.cadence === "after_use" ? "-" : (plan.due_time || "").slice(0, 5)}</td>
+                        <td>{plan.start_date}</td>
+                        <td>{procedureOf(element?.procedure)?.name || "-"}</td>
+                        <td>{plan.is_active === false ? t("cleaning.planInactive") : t("cleaning.planActive")}</td>
+                        <td>
+                          <div className="entry-actions">
+                            <button type="button" onClick={() => openEditPlan(plan)} disabled={disabled}>{t("action.edit")}</button>
+                            <button type="button" onClick={() => void onTogglePlan(plan)} disabled={disabled}>
+                              {plan.is_active === false ? t("cleaning.activatePlan") : t("cleaning.deactivatePlan")}
+                            </button>
+                            <button type="button" className="danger-btn" onClick={() => void onDeletePlan(plan)} disabled={disabled}>
+                              {t("action.delete")}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </div>
+      ) : null}
+
+      {tab === "elements" ? (
+        <div className="grid grid-single">
+          <Panel
+            id="cleaning.elements.form"
+            t={t}
+            title={editingElementId ? t("cleaning.editElement") : t("cleaning.addElements")}
+            canExpand={false}
+          >
+            <form onSubmit={(e) => void onSaveElements(e)} className="cleaning-form">
+              {!editingElementId && suggestions.length > 0 ? (
+                <>
+                  <label>{t("cleaning.suggestions")}</label>
+                  <p className="muted">{t("cleaning.suggestionsHint")}</p>
+                  <div className="cleaning-chips">
+                    {suggestions.map((key) => {
+                      const on = suggestionKeys.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={on ? "cleaning-chip cleaning-chip--on" : "cleaning-chip"}
+                          aria-pressed={on}
+                          onClick={() => setSuggestionKeys(on ? suggestionKeys.filter((item) => item !== key) : [...suggestionKeys, key])}
+                        >
+                          {t(`cleaning.suggest.${key}`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
+              <label>{editingElementId ? t("cleaning.elementName") : t("cleaning.otherElement")}</label>
+              <input
+                value={elementName}
+                onChange={(e) => setElementName(e.target.value)}
+                placeholder={t("cleaning.elementNamePlaceholder")}
+                maxLength={200}
+              />
+              <label>{t("cleaning.elementZones")}</label>
+              {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
+              <label>{t("cleaning.elementCategory")}</label>
+              <select value={elementCategory} onChange={(e) => setElementCategory(e.target.value)}>
+                <option value="">{t("cleaning.noneOption")}</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+              <label>{t("cleaning.elementProcedure")}</label>
+              <select value={elementProcedure} onChange={(e) => setElementProcedure(e.target.value)}>
+                <option value="">{t("cleaning.noneOption")}</option>
+                {procedures.map((proc) => (
+                  <option key={proc.id} value={proc.id}>{proc.name}</option>
+                ))}
+              </select>
+              <div className="entry-actions">
+                <button type="submit" disabled={disabled || (!elementName.trim() && suggestionKeys.length === 0)}>
+                  {editingElementId
+                    ? t("connectors.save")
+                    : t("cleaning.addCount", { count: suggestionKeys.length + (elementName.trim() ? 1 : 0) })}
+                </button>
+                {editingElementId || suggestionKeys.length || elementName ? (
+                  <button type="button" onClick={resetElementForm}>{t("connectors.cancel")}</button>
+                ) : null}
+              </div>
+            </form>
+          </Panel>
+
+          <Panel id="cleaning.elements.table" t={t} title={t("cleaning.elementsTitle")}>
+            {elements.length === 0 ? (
+              <p className="muted">{t("cleaning.noElements")}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("cleaning.planElement")}</th>
+                    <th>{t("cleaning.elementZones")}</th>
+                    <th>{t("cleaning.elementCategory")}</th>
+                    <th>{t("cleaning.elementProcedure")}</th>
+                    <th>{t("cleaning.col.plans")}</th>
+                    <th>{t("common.action")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...elements].sort((a, b) => a.name.localeCompare(b.name)).map((element) => (
+                    <tr key={element.id}>
+                      <td>{element.name}</td>
+                      <td>{element.areas.map((area) => area.sector_name).join(", ") || "-"}</td>
+                      <td>{categoryName_(element.category) || "-"}</td>
+                      <td>{procedureOf(element.procedure)?.name || "-"}</td>
+                      <td>{plansCount(element.id)}</td>
+                      <td>
+                        <div className="entry-actions">
+                          <button type="button" onClick={() => openEditElement(element)} disabled={disabled}>{t("action.edit")}</button>
+                          <button type="button" className="danger-btn" onClick={() => void onDeleteElement(element)} disabled={disabled}>
+                            {t("action.delete")}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </div>
+      ) : null}
+
+      {tab === "library" ? (
+        <div className="grid grid-2">
+          <Panel id="cleaning.library.procedures" t={t} title={t("cleaning.procedureTitle")}>
+            <p className="muted">{t("cleaning.library.proceduresHint")}</p>
+            <form onSubmit={(e) => void onSaveProcedure(e)} className="cleaning-form">
+              <label>{t("cleaning.procedureName")}</label>
+              <input value={procedureName} onChange={(e) => setProcedureName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
+              <label>{t("cleaning.procedureCategory")}</label>
+              <select value={procedureCategory} onChange={(e) => setProcedureCategory(e.target.value)}>
+                <option value="">{t("cleaning.noneOption")}</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+              <label>{t("cleaning.procedureSteps")}</label>
+              <textarea value={procedureSteps} onChange={(e) => setProcedureSteps(e.target.value)} rows={4} placeholder={t("cleaning.procedureStepsPlaceholder")} />
+              <label>{t("cleaning.procedureNotes")}</label>
+              <input value={procedureNotes} onChange={(e) => setProcedureNotes(e.target.value)} placeholder={t("cleaning.procedureNotesPlaceholder")} />
+              <div className="entry-actions">
+                <button type="submit" disabled={disabled || !procedureName.trim()}>
+                  {editingProcedureId ? t("connectors.save") : t("cleaning.createProcedure")}
+                </button>
+                {editingProcedureId ? <button type="button" onClick={resetProcedureForm}>{t("connectors.cancel")}</button> : null}
+              </div>
+            </form>
+            {procedures.length === 0 ? (
+              <p className="muted">{t("cleaning.noProcedures")}</p>
+            ) : (
+              <ul className="clean-list">
+                {procedures.map((proc) => (
+                  <li key={proc.id}>
+                    <strong>{proc.name}</strong>
+                    {proc.category ? ` · ${categoryName_(proc.category)}` : ""}
+                    {proc.steps?.length ? (
+                      <ol className="cleaning-steps">
+                        {proc.steps.map((step, index) => <li key={index}>{step}</li>)}
+                      </ol>
+                    ) : null}
+                    {proc.notes ? <div className="muted">{proc.notes}</div> : null}
+                    <div className="entry-actions">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setEditingProcedureId(proc.id);
+                          setProcedureName(proc.name);
+                          setProcedureCategory(proc.category || "");
+                          setProcedureSteps((proc.steps || []).join("\n"));
+                          setProcedureNotes(proc.notes || "");
+                        }}
+                      >
+                        {t("action.edit")}
+                      </button>
+                      <button
+                        type="button"
+                        className="danger-btn"
+                        disabled={disabled}
+                        onClick={() => {
+                          if (window.confirm(t("cleaning.confirmDeleteProcedure"))) {
+                            void deleteAndReload(`/haccp/cleaning/procedures/${proc.id}/`, "op.saveCleaningProcedure", false);
+                          }
+                        }}
+                      >
+                        {t("action.delete")}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          <Panel id="cleaning.library.categories" t={t} title={t("cleaning.categoryTitle")}>
+            <p className="muted">{t("cleaning.library.categoriesHint")}</p>
+            <form onSubmit={(e) => void onSaveCategory(e)} className="cleaning-form">
+              <label>{t("cleaning.categoryName")}</label>
+              <input value={categoryName} onChange={(e) => setCategoryName(e.target.value)} placeholder={t("cleaning.categoryNamePlaceholder")} />
+              <label>{t("cleaning.categoryDesc")}</label>
+              <input value={categoryDescription} onChange={(e) => setCategoryDescription(e.target.value)} placeholder={t("cleaning.categoryDescPlaceholder")} />
+              <div className="entry-actions">
+                <button type="submit" disabled={disabled || !categoryName.trim()}>
+                  {editingCategoryId ? t("connectors.save") : t("cleaning.createCategory")}
+                </button>
+                {editingCategoryId ? <button type="button" onClick={resetCategoryForm}>{t("connectors.cancel")}</button> : null}
+              </div>
+            </form>
+            {categories.length === 0 ? (
+              <p className="muted">{t("cleaning.noCategories")}</p>
+            ) : (
+              <ul className="clean-list">
+                {categories.map((cat) => (
+                  <li key={cat.id}>
+                    <strong>{cat.name}</strong>
+                    {cat.description ? <span className="muted"> · {cat.description}</span> : null}
+                    <div className="entry-actions">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setEditingCategoryId(cat.id);
+                          setCategoryName(cat.name);
+                          setCategoryDescription(cat.description || "");
+                        }}
+                      >
+                        {t("action.edit")}
+                      </button>
+                      <button
+                        type="button"
+                        className="danger-btn"
+                        disabled={disabled}
+                        onClick={() => {
+                          if (window.confirm(t("cleaning.confirmDeleteCategory"))) {
+                            void deleteAndReload(`/haccp/cleaning/categories/${cat.id}/`, "op.saveCleaningCategory", false);
+                          }
+                        }}
+                      >
+                        {t("action.delete")}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -158,3 +158,81 @@ class CleaningPlanApiSyncTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertTrue(CleaningPlan.objects.filter(site=self.site).exists())
         self.assertTrue(response.json()["schedules"]["errors"])
+
+
+class OfficeValidationTests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Compta centrale", code="CENTRALE")
+        self.traccia = FakeTraccia()
+        self.kitchen = str(uuid.uuid4())
+        self.terrace = str(uuid.uuid4())
+
+    def add_task(self, *, sector, status="planned"):
+        row = {
+            "id": str(uuid.uuid4()),
+            "task_type": "cleaning",
+            "sector": sector,
+            "status": status,
+            "starts_at": "2026-12-14T08:00:00+00:00",
+            "metadata": {"cleaning_plan_id": "plan-1", "cleaning_cadence": "daily"},
+        }
+        self.traccia.rows.append(row)
+        return row["id"]
+
+    def validate(self, ids, **extra):
+        body = {"site": str(self.site.id), "schedule_ids": ids, "validated_by": "Michele", "note": "Fatto, conferma dimenticata"}
+        body.update(extra)
+        with patch("apps.integration.api.v1.cleaning_views.TracciaClient", return_value=self.traccia):
+            return self.client.post("/api/v1/haccp/cleaning/schedules/complete/", body, format="json")
+
+    def test_name_and_note_are_required(self):
+        task = self.add_task(sector=self.kitchen)
+        self.assertEqual(self.validate([task], validated_by="").status_code, 400)
+        self.assertEqual(self.validate([task], note="  ").status_code, 400)
+        self.assertEqual(self.traccia.rows[0]["status"], "planned")
+
+    def test_validation_is_signed_and_keeps_the_task_metadata(self):
+        first, second = self.add_task(sector=self.kitchen), self.add_task(sector=self.kitchen)
+        response = self.validate([first, second])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["completed"], 2)
+        for row in self.traccia.rows:
+            self.assertEqual(row["status"], "done")
+            self.assertEqual(row["metadata"]["cleaning_plan_id"], "plan-1")
+            stamp = row["metadata"]["office_validation"]
+            self.assertEqual(stamp["source"], "cookops_office")
+            self.assertEqual(stamp["validated_by"], "Michele")
+            self.assertEqual(stamp["note"], "Fatto, conferma dimenticata")
+            self.assertTrue(stamp["validated_at"])
+
+    def test_one_zone_at_a_time(self):
+        response = self.validate([self.add_task(sector=self.kitchen), self.add_task(sector=self.terrace)])
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(all(row["status"] == "planned" for row in self.traccia.rows))
+
+    def test_done_or_unknown_tasks_are_refused(self):
+        done = self.add_task(sector=self.kitchen, status="done")
+        self.assertEqual(self.validate([done]).status_code, 400)
+        self.assertEqual(self.validate([str(uuid.uuid4())]).status_code, 400)
+
+
+class ElementDeleteTests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Compta centrale", code="CENTRALE")
+        self.element = CleaningElement.objects.create(site=self.site, name="Hotte")
+        self.traccia = FakeTraccia()
+
+    def test_deleting_an_element_cancels_the_future_tasks_of_its_plans(self):
+        with patch("apps.integration.services.cleaning_schedules.TracciaClient", return_value=self.traccia):
+            self.client.post(
+                "/api/v1/haccp/cleaning/plans/",
+                {"site": str(self.site.id), "element": str(self.element.id), "cadence": "daily", "due_time": "23:59", "start_date": "2026-12-01"},
+                format="json",
+            )
+            self.assertTrue(self.traccia.planned())
+            response = self.client.delete(f"/api/v1/haccp/cleaning/elements/{self.element.id}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.traccia.planned(), [])
+        self.assertFalse(CleaningPlan.objects.filter(site=self.site).exists())

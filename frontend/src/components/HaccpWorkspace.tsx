@@ -1,5 +1,4 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Panel } from "./Panel";
 
 type HaccpOcrQueueItem = {
@@ -31,56 +30,6 @@ type HaccpScheduleItem = {
   ends_at?: string | null;
   status: "planned" | "done" | "skipped" | "cancelled";
   metadata?: Record<string, unknown> | null;
-};
-
-type CleaningCategory = {
-  id: string;
-  name: string;
-  description?: string | null;
-  is_active?: boolean;
-};
-
-type CleaningProcedure = {
-  id: string;
-  category?: string | null;
-  name: string;
-  steps?: string[];
-  notes?: string | null;
-  is_active?: boolean;
-};
-
-type CleaningElementArea = {
-  id?: string;
-  sector_id: string;
-  sector_name: string;
-  sort_order?: number;
-  is_active?: boolean;
-};
-
-type CleaningElement = {
-  id: string;
-  site: string;
-  name: string;
-  category?: string | null;
-  procedure?: string | null;
-  is_global?: boolean;
-  is_active?: boolean;
-  metadata?: Record<string, unknown>;
-  areas: CleaningElementArea[];
-};
-
-type CleaningPlan = {
-  id: string;
-  site: string;
-  element: string;
-  sector_id?: string | null;
-  sector_name?: string | null;
-  cadence: string;
-  due_time: string;
-  start_date: string;
-  timezone?: string | null;
-  is_active?: boolean;
-  metadata?: Record<string, unknown>;
 };
 
 type HaccpLabelProfile = {
@@ -169,6 +118,7 @@ const HACCP_STATUS_KEYS: Record<string, string> = {
 };
 
 type Props = {
+  cleaningContent: ReactNode;
   siteId: string;
   isHaccpLoading: boolean;
   isHaccpSaving: boolean;
@@ -180,51 +130,6 @@ type Props = {
   haccpLabelSessions: HaccpLabelSession[];
   haccpSectors: HaccpSectorItem[];
   haccpColdPoints: HaccpColdPointItem[];
-  cleaningCategories: CleaningCategory[];
-  cleaningProcedures: CleaningProcedure[];
-  cleaningElements: CleaningElement[];
-  cleaningPlans: CleaningPlan[];
-  isCleaningLoading: boolean;
-  newCleaningCategoryName: string;
-  setNewCleaningCategoryName: (value: string) => void;
-  newCleaningCategoryDescription: string;
-  setNewCleaningCategoryDescription: (value: string) => void;
-  newCleaningProcedureName: string;
-  setNewCleaningProcedureName: (value: string) => void;
-  newCleaningProcedureCategory: string;
-  setNewCleaningProcedureCategory: (value: string) => void;
-  newCleaningProcedureSteps: string;
-  setNewCleaningProcedureSteps: (value: string) => void;
-  newCleaningProcedureNotes: string;
-  setNewCleaningProcedureNotes: (value: string) => void;
-  newCleaningElementName: string;
-  setNewCleaningElementName: (value: string) => void;
-  newCleaningElementCategory: string;
-  setNewCleaningElementCategory: (value: string) => void;
-  newCleaningElementProcedure: string;
-  setNewCleaningElementProcedure: (value: string) => void;
-  newCleaningElementIsGlobal: boolean;
-  setNewCleaningElementIsGlobal: (value: boolean) => void;
-  newCleaningElementAreaIds: string[];
-  setNewCleaningElementAreaIds: (value: string[]) => void;
-  newCleaningCadence: string;
-  setNewCleaningCadence: (value: string) => void;
-  newCleaningDueTime: string;
-  setNewCleaningDueTime: (value: string) => void;
-  newCleaningStartDate: string;
-  setNewCleaningStartDate: (value: string) => void;
-  newCleaningPlanElementId: string;
-  setNewCleaningPlanElementId: (value: string) => void;
-  newCleaningPlanAreaIds: string[];
-  setNewCleaningPlanAreaIds: (value: string[]) => void;
-  editingCleaningPlanId: string;
-  onCreateCleaningCategory: (e: FormEvent) => void | Promise<void>;
-  onCreateCleaningProcedure: (e: FormEvent) => void | Promise<void>;
-  onCreateCleaningElement: (e: FormEvent) => void | Promise<void>;
-  onCreateCleaningPlan: (e: FormEvent) => void | Promise<void>;
-  onCompleteCleaningSchedules: (scheduleIds: string[]) => void | Promise<void>;
-  onEditCleaningPlan: (planId: string) => void;
-  onToggleCleaningPlanActive: (planId: string, nextActive: boolean) => void | Promise<void>;
   newHaccpTitle: string;
   setNewHaccpTitle: (value: string) => void;
   selectedHaccpSectorId: string;
@@ -301,51 +206,6 @@ export function HaccpWorkspace(props: Props) {
     haccpLabelSessions,
     haccpSectors,
     haccpColdPoints,
-    cleaningCategories,
-    cleaningProcedures,
-    cleaningElements,
-    cleaningPlans,
-    isCleaningLoading,
-    newCleaningCategoryName,
-    setNewCleaningCategoryName,
-    newCleaningCategoryDescription,
-    setNewCleaningCategoryDescription,
-    newCleaningProcedureName,
-    setNewCleaningProcedureName,
-    newCleaningProcedureCategory,
-    setNewCleaningProcedureCategory,
-    newCleaningProcedureSteps,
-    setNewCleaningProcedureSteps,
-    newCleaningProcedureNotes,
-    setNewCleaningProcedureNotes,
-    newCleaningElementName,
-    setNewCleaningElementName,
-    newCleaningElementCategory,
-    setNewCleaningElementCategory,
-    newCleaningElementProcedure,
-    setNewCleaningElementProcedure,
-    newCleaningElementIsGlobal,
-    setNewCleaningElementIsGlobal,
-    newCleaningElementAreaIds,
-    setNewCleaningElementAreaIds,
-    newCleaningCadence,
-    setNewCleaningCadence,
-    newCleaningDueTime,
-    setNewCleaningDueTime,
-    newCleaningStartDate,
-    setNewCleaningStartDate,
-    newCleaningPlanElementId,
-    setNewCleaningPlanElementId,
-    newCleaningPlanAreaIds,
-    setNewCleaningPlanAreaIds,
-    editingCleaningPlanId,
-    onCreateCleaningCategory,
-    onCreateCleaningProcedure,
-    onCreateCleaningElement,
-    onCreateCleaningPlan,
-    onCompleteCleaningSchedules,
-    onEditCleaningPlan,
-    onToggleCleaningPlanActive,
     newHaccpTitle,
     setNewHaccpTitle,
     selectedHaccpSectorId,
@@ -404,29 +264,8 @@ export function HaccpWorkspace(props: Props) {
     onDeleteHaccpLabelProfile,
     onCreateHaccpLabelSession,
     t,
+    cleaningContent,
   } = props;
-  const [showCleaningFuture, setShowCleaningFuture] = useState(false);
-  const now = new Date();
-  const cleaningSchedules = haccpSchedules.filter((item) => item.task_type === "cleaning");
-  const cleaningPlanned = cleaningSchedules.filter((item) => {
-    if (item.status !== "planned") return false;
-    if (showCleaningFuture) return true;
-    const startsAt = new Date(item.starts_at);
-    if (Number.isNaN(startsAt.getTime())) return false;
-    return startsAt <= now;
-  });
-  const cleaningAfterUsePlans = cleaningPlans.filter((plan) => plan.cadence === "after_use");
-  const availableAreas = haccpSectors;
-  const cleaningBySector = cleaningPlanned.reduce<Record<string, HaccpScheduleItem[]>>((acc, item) => {
-    const meta = (item.metadata || {}) as Record<string, unknown>;
-    const areaLabel = String(item.sector_label || item.area || meta.cleaning_sector_name || "-");
-    if (!acc[areaLabel]) acc[areaLabel] = [];
-    acc[areaLabel].push(item);
-    return acc;
-  }, {});
-  const cleaningSectorRows = Object.entries(cleaningBySector)
-    .map(([areaLabel, items]) => ({ areaLabel, items }))
-    .sort((a, b) => a.areaLabel.localeCompare(b.areaLabel));
   const labelProfileGroups = haccpLabelProfiles.reduce<Record<string, HaccpLabelProfile[]>>((acc, item) => {
     const key = (item.category || "").trim() || t("label.noCategory");
     if (!acc[key]) acc[key] = [];
@@ -696,261 +535,8 @@ export function HaccpWorkspace(props: Props) {
           </Panel>
         </div>
       ) : (
-        <div className="grid">
-          <Panel id="haccp.cleaning-setuptitle" t={t} title={<>{t("cleaning.setupTitle")}</>}>
-            <p className="muted">{t("cleaning.setupDesc")}</p>
-            <h4>{t("cleaning.areasTitle")}</h4>
-            <ul className="clean-list">
-              {availableAreas.length === 0 ? (
-                <li className="muted">{t("cleaning.noAreas")}</li>
-              ) : (
-                availableAreas.map((area) => (
-                  <li key={area.id}>{area.name}</li>
-                ))
-              )}
-            </ul>
-            <h4>{t("cleaning.elementsTitle")}</h4>
-            <ul className="clean-list">
-              {cleaningElements.length === 0 ? (
-                <li className="muted">{t("cleaning.noElements")}</li>
-              ) : (
-                cleaningElements.map((element) => (
-                  <li key={element.id}>
-                    <strong>{element.name}</strong>
-                    {element.category ? ` ? ${cleaningCategories.find((cat) => cat.id === element.category)?.name ?? ""}` : ""}
-                    {element.procedure ? ` ? ${cleaningProcedures.find((proc) => proc.id === element.procedure)?.name ?? ""}` : ""}
-                    <div className="muted">
-                      {t("cleaning.elementAreas")}: {element.areas.map((area) => area.sector_name).join(", ") || "-"}
-                    </div>
-                  </li>
-                ))
-              )}
-            </ul>
-            <h4>{t("cleaning.newElementTitle")}</h4>
-            <form onSubmit={(e) => void onCreateCleaningElement(e)}>
-              <label>{t("cleaning.elementName")}</label>
-              <input
-                value={newCleaningElementName}
-                onChange={(e) => setNewCleaningElementName(e.target.value)}
-                placeholder={t("cleaning.elementNamePlaceholder")}
-              />
-              <label>{t("cleaning.elementCategory")}</label>
-              <select value={newCleaningElementCategory} onChange={(e) => setNewCleaningElementCategory(e.target.value)}>
-                <option value="">{t("cleaning.noneOption")}</option>
-                {cleaningCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>{cat.name}</option>
-                ))}
-              </select>
-              <label>{t("cleaning.elementProcedure")}</label>
-              <select value={newCleaningElementProcedure} onChange={(e) => setNewCleaningElementProcedure(e.target.value)}>
-                <option value="">{t("cleaning.noneOption")}</option>
-                {cleaningProcedures.map((proc) => (
-                  <option key={proc.id} value={proc.id}>{proc.name}</option>
-                ))}
-              </select>
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={newCleaningElementIsGlobal}
-                  onChange={(e) => setNewCleaningElementIsGlobal(e.target.checked)}
-                />
-                {t("cleaning.elementGlobal")}
-              </label>
-              <label>{t("cleaning.elementAreas")}</label>
-              <div className="inline-options">
-                {availableAreas.map((area) => {
-                  const checked = newCleaningElementAreaIds.includes(area.id);
-                  return (
-                    <label key={area.id} className="inline-check">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          const next = checked
-                            ? newCleaningElementAreaIds.filter((id) => id !== area.id)
-                            : [...newCleaningElementAreaIds, area.id];
-                          setNewCleaningElementAreaIds(next);
-                        }}
-                      />
-                      {area.name}
-                    </label>
-                  );
-                })}
-              </div>
-              <button type="submit" disabled={isHaccpSaving || isCleaningLoading}>{isHaccpSaving ? t("action.loading") : t("cleaning.createElement")}</button>
-            </form>
-            <h4>{t("cleaning.categoryTitle")}</h4>
-            <form onSubmit={(e) => void onCreateCleaningCategory(e)}>
-              <label>{t("cleaning.categoryName")}</label>
-              <input
-                value={newCleaningCategoryName}
-                onChange={(e) => setNewCleaningCategoryName(e.target.value)}
-                placeholder={t("cleaning.categoryNamePlaceholder")}
-              />
-              <label>{t("cleaning.categoryDesc")}</label>
-              <input
-                value={newCleaningCategoryDescription}
-                onChange={(e) => setNewCleaningCategoryDescription(e.target.value)}
-                placeholder={t("cleaning.categoryDescPlaceholder")}
-              />
-              <button type="submit" disabled={isHaccpSaving || isCleaningLoading}>{isHaccpSaving ? t("action.loading") : t("cleaning.createCategory")}</button>
-            </form>
-            <h4>{t("cleaning.procedureTitle")}</h4>
-            <form onSubmit={(e) => void onCreateCleaningProcedure(e)}>
-              <label>{t("cleaning.procedureName")}</label>
-              <input
-                value={newCleaningProcedureName}
-                onChange={(e) => setNewCleaningProcedureName(e.target.value)}
-                placeholder={t("cleaning.procedureNamePlaceholder")}
-              />
-              <label>{t("cleaning.procedureCategory")}</label>
-              <select value={newCleaningProcedureCategory} onChange={(e) => setNewCleaningProcedureCategory(e.target.value)}>
-                <option value="">{t("cleaning.noneOption")}</option>
-                {cleaningCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>{cat.name}</option>
-                ))}
-              </select>
-              <label>{t("cleaning.procedureSteps")}</label>
-              <textarea value={newCleaningProcedureSteps} onChange={(e) => setNewCleaningProcedureSteps(e.target.value)} rows={4} placeholder={t("cleaning.procedureStepsPlaceholder")} />
-              <label>{t("cleaning.procedureNotes")}</label>
-              <input
-                value={newCleaningProcedureNotes}
-                onChange={(e) => setNewCleaningProcedureNotes(e.target.value)}
-                placeholder={t("cleaning.procedureNotesPlaceholder")}
-              />
-              <button type="submit" disabled={isHaccpSaving || isCleaningLoading}>{isHaccpSaving ? t("action.loading") : t("cleaning.createProcedure")}</button>
-            </form>
-          </Panel>
-          <Panel id="haccp.cleaning-plantitle" t={t} title={<>{t("cleaning.planTitle")}</>}>
-            <p className="muted">{t("cleaning.planDesc")}</p>
-            <form onSubmit={(e) => void onCreateCleaningPlan(e)}>
-              <label>{t("cleaning.planElement")}</label>
-              <select value={newCleaningPlanElementId} onChange={(e) => setNewCleaningPlanElementId(e.target.value)}>
-                <option value="">{t("cleaning.selectElement")}</option>
-                {cleaningElements.map((element) => (
-                  <option key={element.id} value={element.id}>{element.name}</option>
-                ))}
-              </select>
-              <label>{t("cleaning.cadence")}</label>
-              <select value={newCleaningCadence} onChange={(e) => setNewCleaningCadence(e.target.value)}>
-                <option value="after_use">{t("cleaning.cadence.after_use")}</option>
-                <option value="end_of_service">{t("cleaning.cadence.end_of_service")}</option>
-                <option value="daily">{t("cleaning.cadence.daily")}</option>
-                <option value="twice_weekly">{t("cleaning.cadence.twice_weekly")}</option>
-                <option value="weekly">{t("cleaning.cadence.weekly")}</option>
-                <option value="fortnightly">{t("cleaning.cadence.fortnightly")}</option>
-                <option value="monthly">{t("cleaning.cadence.monthly")}</option>
-                <option value="quarterly">{t("cleaning.cadence.quarterly")}</option>
-                <option value="semiannual">{t("cleaning.cadence.semiannual")}</option>
-                <option value="annual">{t("cleaning.cadence.annual")}</option>
-              </select>
-              <label>{t("cleaning.planAreas")}</label>
-              <div className="inline-options">
-                {availableAreas.map((area) => {
-                  const checked = newCleaningPlanAreaIds.includes(area.id);
-                  return (
-                    <label key={area.id} className="inline-check">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          const next = checked
-                            ? newCleaningPlanAreaIds.filter((id) => id !== area.id)
-                            : [...newCleaningPlanAreaIds, area.id];
-                          setNewCleaningPlanAreaIds(next);
-                        }}
-                      />
-                      {area.name}
-                    </label>
-                  );
-                })}
-              </div>
-              <label>{t("cleaning.planStartDate")}</label>
-              <input type="date" value={newCleaningStartDate} onChange={(e) => setNewCleaningStartDate(e.target.value)} />
-              <label>{t("cleaning.planDueTime")}</label>
-              <input type="time" value={newCleaningDueTime} onChange={(e) => setNewCleaningDueTime(e.target.value)} />
-              <button type="submit" disabled={isHaccpSaving || isCleaningLoading}>
-                {isHaccpSaving ? t("action.loading") : editingCleaningPlanId ? t("cleaning.updatePlan") : t("cleaning.createPlan")}
-              </button>
-            </form>
-            <h4>{t("cleaning.planListTitle")}</h4>
-            {cleaningPlans.length === 0 ? (
-              <p className="muted">{t("cleaning.noPlans")}</p>
-            ) : (
-              <ul className="clean-list">
-                {cleaningPlans.map((plan) => {
-                  const element = cleaningElements.find((item) => item.id === plan.element);
-                  return (
-                    <li key={plan.id}>
-                      <strong>{element?.name || plan.element}</strong> - {plan.sector_name || "-"} · {t(`cleaning.cadence.${plan.cadence}`)} · {plan.due_time}
-                      <div className="muted">
-                        {plan.is_active ? t("cleaning.planActive") : t("cleaning.planInactive")}
-                      </div>
-                      <div className="entry-actions">
-                        <button type="button" onClick={() => onEditCleaningPlan(plan.id)}>
-                          {t("action.edit")}
-                        </button>
-                        <button type="button" onClick={() => void onToggleCleaningPlanActive(plan.id, !plan.is_active)}>
-                          {plan.is_active ? t("cleaning.deactivatePlan") : t("cleaning.activatePlan")}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <h4>{t("cleaning.groupValidateTitle")}</h4>
-            <label className="inline-check" style={{ marginBottom: 12 }}>
-              <input
-                type="checkbox"
-                checked={showCleaningFuture}
-                onChange={(event) => setShowCleaningFuture(event.target.checked)}
-              />
-              {t("cleaning.showFuture")}
-            </label>
-            {cleaningPlanned.length === 0 ? (
-              <p className="muted">{t("cleaning.noPending")}</p>
-            ) : (
-              <>
-                <div className="entry-actions" style={{ marginBottom: 12 }}>
-                  <button
-                    type="button"
-                    onClick={() => void onCompleteCleaningSchedules(cleaningPlanned.map((item) => item.id))}
-                  >
-                    {t("cleaning.confirmSite")}
-                  </button>
-                </div>
-                {cleaningSectorRows.map((group) => (
-                  <div key={group.areaLabel} style={{ marginBottom: 16 }}>
-                    <strong>{group.areaLabel}</strong>
-                    <div className="muted">{t("cleaning.pendingCount", { count: group.items.length })}</div>
-                    <button
-                      type="button"
-                      onClick={() => void onCompleteCleaningSchedules(group.items.map((item) => item.id))}
-                    >
-                      {t("cleaning.confirmSection")}
-                    </button>
-                  </div>
-                ))}
-              </>
-            )}
-            <h4>{t("cleaning.afterUseTitle")}</h4>
-            {cleaningAfterUsePlans.length === 0 ? (
-              <p className="muted">{t("cleaning.noAfterUse")}</p>
-            ) : (
-              <ul className="clean-list">
-                {cleaningAfterUsePlans.map((plan) => {
-                  const element = cleaningElements.find((item) => item.id === plan.element);
-                  return (
-                    <li key={plan.id}>
-                      {element?.name || plan.element} ? {plan.sector_name || "-"}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
-        </div>
+        cleaningContent
+
       )}
     </div>
   );
