@@ -210,6 +210,11 @@ export function CleaningWorkspace({
   const [newMethodName, setNewMethodName] = useState("");
   const [newMethodSteps, setNewMethodSteps] = useState("");
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  // Category card: picking equipment to attach to the category.
+  const [pickerCategoryId, setPickerCategoryId] = useState("");
+  const [pickerSelection, setPickerSelection] = useState<string[]>([]);
+  const [pickerOnlyFree, setPickerOnlyFree] = useState(true);
+  const [onlyUncategorized, setOnlyUncategorized] = useState(false);
 
   // Library forms
   const [editingCategoryId, setEditingCategoryId] = useState("");
@@ -562,6 +567,12 @@ export function CleaningWorkspace({
     const elsewhere = elements.filter((element) => !element.areas.some((area) => known.has(area.sector_id))).sort(byName);
     return elsewhere.length ? [...groups, { key: "none", label: t("cleaning.noZone"), items: elsewhere }] : groups;
   })();
+  const uncategorizedCount = elements.filter((element) => !element.category).length;
+  const visibleByZone = onlyUncategorized
+    ? elementsByZone
+        .map((group) => ({ ...group, items: group.items.filter((element) => !element.category) }))
+        .filter((group) => group.items.length > 0)
+    : elementsByZone;
   const plansByZone = sortedPlans.reduce<Array<{ label: string; items: CleaningPlan[] }>>((acc, plan) => {
     const label = plan.sector_name || t("cleaning.noZone");
     const last = acc[acc.length - 1];
@@ -748,6 +759,74 @@ export function CleaningWorkspace({
     const message = count ? t("cleaning.confirmDeleteElementPlans", { count }) : t("cleaning.confirmDeleteElement");
     if (!window.confirm(message)) return;
     await deleteAndReload(`/haccp/cleaning/elements/${element.id}/`, "op.deleteCleaningElement", count > 0);
+  }
+
+  // Attach equipment to a category (or detach it with null): its plans follow the category's protocol.
+  async function setEquipmentCategory(ids: string[], categoryId: string | null) {
+    setIsSaving(true);
+    const total = { created: 0, updated: 0, disabled: 0 };
+    let changed = 0;
+    try {
+      for (const id of ids) {
+        const res = await apiFetch(`/haccp/cleaning/elements/${id}/`, {
+          method: "PATCH",
+          body: JSON.stringify({ category: categoryId }),
+        });
+        const body = await readBody(res);
+        if (!res.ok) {
+          notifyFailure("op.saveCleaningElement", body);
+          break;
+        }
+        changed += 1;
+        total.created += Number(body?.protocol?.created || 0);
+        total.updated += Number(body?.protocol?.updated || 0);
+        total.disabled += Number(body?.protocol?.disabled || 0);
+      }
+      if (changed) {
+        notifyOk(
+          categoryId
+            ? t("cleaning.equipmentLinked", { count: changed, plans: total.created })
+            : t("cleaning.equipmentUnlinked", { count: changed, plans: total.disabled }),
+        );
+        await loadAll();
+        if (total.created || total.updated || total.disabled) await onSchedulesChanged();
+      }
+    } catch (err) {
+      notifyCaught("op.saveCleaningElement", err);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function openPicker(categoryId: string) {
+    setPickerCategoryId(categoryId);
+    setPickerSelection([]);
+    setPickerOnlyFree(true);
+  }
+
+  async function onLinkPicked(category: CleaningCategory) {
+    const picked = elements.filter((element) => pickerSelection.includes(element.id));
+    const moved = picked.filter((element) => element.category && element.category !== category.id);
+    if (
+      moved.length &&
+      !window.confirm(
+        t("cleaning.confirmMoveEquipment", {
+          category: category.name,
+          names: moved.map((element) => `${element.name} (${categoryName_(element.category)})`).join(", "),
+        }),
+      )
+    ) {
+      return;
+    }
+    await setEquipmentCategory(picked.map((element) => element.id), category.id);
+    setPickerCategoryId("");
+    setPickerSelection([]);
+  }
+
+  async function onUnlinkEquipment(element: CleaningElement) {
+    const count = plans.filter((plan) => plan.element === element.id && plan.routine && plan.is_active).length;
+    if (!window.confirm(t("cleaning.confirmUnlinkEquipment", { name: element.name, count }))) return;
+    await setEquipmentCategory([element.id], null);
   }
 
   // ----- Library -----
@@ -1482,6 +1561,13 @@ export function CleaningWorkspace({
           </Panel>
 
           <Panel id="cleaning.elements.table" t={t} title={t("cleaning.elementsTitle")}>
+            {uncategorizedCount ? (
+              <div className="entry-actions">
+                <button type="button" onClick={() => setOnlyUncategorized((value) => !value)} aria-pressed={onlyUncategorized}>
+                  {onlyUncategorized ? t("cleaning.showAllEquipment") : t("cleaning.onlyUncategorized", { count: uncategorizedCount })}
+                </button>
+              </div>
+            ) : null}
             {elements.length === 0 ? (
               <p className="muted">{t("cleaning.noElements")}</p>
             ) : (
@@ -1495,7 +1581,7 @@ export function CleaningWorkspace({
                     <th>{t("common.action")}</th>
                   </tr>
                 </thead>
-                {elementsByZone.map((group) => (
+                {visibleByZone.map((group) => (
                 <tbody key={group.key}>
                   <tr className="cleaning-zone-row">
                     <th colSpan={5}>{group.label} <span className="muted">({group.items.length})</span></th>
@@ -1504,7 +1590,7 @@ export function CleaningWorkspace({
                     <tr key={`${group.key}-${element.id}`}>
                       <td>{element.name}</td>
                       <td>{element.areas.map((area) => area.sector_name).join(", ") || "-"}</td>
-                      <td>{categoryName_(element.category) || "-"}</td>
+                      <td>{categoryName_(element.category) || <span className="cleaning-warning">{t("cleaning.uncategorized")}</span>}</td>
                       <td>{plansCount(element.id)}</td>
                       <td>
                         <div className="entry-actions">
@@ -1555,8 +1641,19 @@ export function CleaningWorkspace({
           ) : (
             categories.map((cat) => {
               const routines = cat.routines || [];
-              const count = elements.filter((element) => element.category === cat.id).length;
+              const members = elements.filter((element) => element.category === cat.id).sort((a, b) => a.name.localeCompare(b.name));
+              const count = members.length;
+              const activeLines = routines.filter((routine) => routine.is_active !== false).length;
+              const memberIds = new Set(members.map((element) => element.id));
+              const catPlans = plans.filter((plan) => plan.routine && plan.is_active && memberIds.has(plan.element)).length;
               const isFormHere = routineCategoryId === cat.id;
+              const isPickerHere = pickerCategoryId === cat.id;
+              const pickable = elementsByZone
+                .map((group) => ({
+                  ...group,
+                  items: group.items.filter((element) => element.category !== cat.id && (!pickerOnlyFree || !element.category)),
+                }))
+                .filter((group) => group.items.length > 0);
               return (
                 <Panel
                   key={cat.id}
@@ -1584,6 +1681,81 @@ export function CleaningWorkspace({
                     </div>
                   }
                 >
+                  {count && activeLines ? (
+                    <p className="cleaning-selection">{t("cleaning.categoryStatus.ok", { count, lines: activeLines, plans: catPlans })}</p>
+                  ) : count ? (
+                    <p className="cleaning-warning">{t("cleaning.categoryStatus.noProtocol", { count })}</p>
+                  ) : activeLines ? (
+                    <p className="cleaning-warning">{t("cleaning.categoryStatus.noEquipment", { lines: activeLines })}</p>
+                  ) : (
+                    <p className="cleaning-warning">{t("cleaning.categoryStatus.empty")}</p>
+                  )}
+                  <h4>{t("cleaning.equipmentTitle")}</h4>
+                  {members.length ? (
+                    <ul className="cleaning-equipment-list">
+                      {members.map((element) => (
+                        <li key={element.id}>
+                          {element.name}
+                          {element.areas.length ? <span className="muted"> · {element.areas.map((area) => area.sector_name).join(", ")}</span> : null}
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => void onUnlinkEquipment(element)}
+                            title={t("cleaning.unlinkEquipment")}
+                            aria-label={`${t("cleaning.unlinkEquipment")}: ${element.name}`}
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">{t("cleaning.categoryNoEquipment")}</p>
+                  )}
+                  {isPickerHere ? (
+                    <div className="cleaning-picker">
+                      <label>
+                        <input type="checkbox" checked={pickerOnlyFree} onChange={(e) => setPickerOnlyFree(e.target.checked)} />
+                        {t("cleaning.pickerOnlyFree")}
+                      </label>
+                      {pickable.length === 0 ? (
+                        <p className="muted">{t("cleaning.pickerNothing")}</p>
+                      ) : (
+                        pickable.map((group) => (
+                          <div key={group.key}>
+                            <div className="cleaning-picker__zone">{group.label}</div>
+                            {group.items.map((element) => (
+                              <label key={`${group.key}-${element.id}`}>
+                                <input
+                                  type="checkbox"
+                                  checked={pickerSelection.includes(element.id)}
+                                  onChange={() =>
+                                    setPickerSelection((current) =>
+                                      current.includes(element.id) ? current.filter((id) => id !== element.id) : [...current, element.id],
+                                    )
+                                  }
+                                />
+                                {element.name}
+                                {element.category ? <span className="muted"> · {categoryName_(element.category)}</span> : null}
+                              </label>
+                            ))}
+                          </div>
+                        ))
+                      )}
+                      <div className="entry-actions">
+                        <button type="button" disabled={disabled || pickerSelection.length === 0} onClick={() => void onLinkPicked(cat)}>
+                          {t("cleaning.linkEquipmentCount", { count: pickerSelection.length })}
+                        </button>
+                        <button type="button" onClick={() => setPickerCategoryId("")}>{t("connectors.cancel")}</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="entry-actions">
+                      <button type="button" disabled={disabled} onClick={() => openPicker(cat.id)}>
+                        {t("cleaning.linkEquipment")}
+                      </button>
+                    </div>
+                  )}
                   <h4>{t("cleaning.protocol")}</h4>
                   {routines.length === 0 ? (
                     <p className="muted">{t("cleaning.noRoutines")}</p>
