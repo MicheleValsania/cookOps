@@ -76,6 +76,11 @@ const SUGGESTED_ELEMENTS = [
   "iceMachine", "shelving", "bins", "floor", "walls", "floorDrains", "handlesSwitches",
 ];
 
+// Comparison key for names: case and accents ignored ("evier", "Évier" and "EVIER" are the same).
+function nameKey(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+
 const VALIDATOR_STORAGE_KEY = "cookops_cleaning_validator_v1";
 
 function readValidatorName(): string {
@@ -178,6 +183,8 @@ export function CleaningWorkspace({
   const [elementZoneIds, setElementZoneIds] = useState<string[]>([]);
   // Names waiting to be added (create mode): from the suggestions or typed freely.
   const [pendingNames, setPendingNames] = useState<string[]>([]);
+  const [searchIndex, setSearchIndex] = useState(-1);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // Library forms
   const [editingCategoryId, setEditingCategoryId] = useState("");
@@ -458,26 +465,36 @@ export function CleaningWorkspace({
   }
 
   // ----- Elements -----
-  const existingNames = new Set(elements.map((item) => item.name.trim().toLowerCase()));
+  const existingNames = new Set(elements.map((item) => nameKey(item.name)));
   const suggestionNames = SUGGESTED_ELEMENTS.map((key) => t(`cleaning.suggest.${key}`)).filter(
-    (name) => !existingNames.has(name.trim().toLowerCase()),
+    (name) => !existingNames.has(nameKey(name)),
   );
-  const isPending = (name: string) => pendingNames.some((item) => item.toLowerCase() === name.trim().toLowerCase());
+  const isPending = (name: string) => pendingNames.some((item) => nameKey(item) === nameKey(name));
+  // What the search field proposes: common equipment not yet chosen, plus the site's own elements
+  // (shown as already there, so the person sees why a name is not offered again).
+  const query = nameKey(elementName);
+  const searchMatches = query
+    ? [
+        ...suggestionNames.filter((name) => !isPending(name) && nameKey(name).includes(query)).map((name) => ({ name, existing: false })),
+        ...elements.filter((item) => nameKey(item.name).includes(query)).map((item) => ({ name: item.name, existing: true })),
+      ].slice(0, 8)
+    : [];
   // The typed name counts too, so pressing "Add" without Enter still adds it.
   function withName(list: string[], name: string) {
     const typed = name.trim();
     // "cappa" typed by hand becomes the suggestion "Cappa": same element, same spelling.
-    const clean = suggestionNames.find((item) => item.toLowerCase() === typed.toLowerCase()) ?? typed;
-    return clean && !list.some((item) => item.toLowerCase() === clean.toLowerCase()) ? [...list, clean] : list;
+    const clean = suggestionNames.find((item) => nameKey(item) === nameKey(typed)) ?? typed;
+    return clean && !list.some((item) => nameKey(item) === nameKey(clean)) ? [...list, clean] : list;
   }
   function addPending(name: string) {
     setPendingNames((current) => withName(current, name));
     setElementName("");
+    setSearchIndex(-1);
   }
   function togglePending(name: string) {
     setPendingNames((current) =>
-      current.some((item) => item.toLowerCase() === name.toLowerCase())
-        ? current.filter((item) => item.toLowerCase() !== name.toLowerCase())
+      current.some((item) => nameKey(item) === nameKey(name))
+        ? current.filter((item) => nameKey(item) !== nameKey(name))
         : [...current, name],
     );
   }
@@ -558,8 +575,8 @@ export function CleaningWorkspace({
         }
       } else {
         // One element per name: to clean it in another zone too, edit its zones.
-        const already = names.filter((name) => existingNames.has(name.trim().toLowerCase()));
-        const fresh = names.filter((name) => !existingNames.has(name.trim().toLowerCase()));
+        const already = names.filter((name) => existingNames.has(nameKey(name)));
+        const fresh = names.filter((name) => !existingNames.has(nameKey(name)));
         for (const name of fresh) {
           const res = await apiFetch("/haccp/cleaning/elements/", {
             method: "POST",
@@ -987,35 +1004,73 @@ export function CleaningWorkspace({
               ) : (
                 <>
                   <label>{t("cleaning.elementSearch")}</label>
+                  <p className="muted cleaning-hint">{t("cleaning.elementSearchHint")}</p>
                   <div className="cleaning-add-row">
-                    <input
-                      list="cleaning-suggestions"
-                      value={elementName}
-                      maxLength={200}
-                      placeholder={t("cleaning.elementSearchPlaceholder")}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        // Picking a suggestion from the list adds it at once; typing only fills the field.
-                        const picked = (e.nativeEvent as InputEvent).inputType === "insertReplacementText" || !(e.nativeEvent as InputEvent).inputType;
-                        if (picked && suggestionNames.includes(value)) addPending(value);
-                        else setElementName(value);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          addPending(elementName);
-                        }
-                      }}
-                    />
+                    <div className="cleaning-search">
+                      <input
+                        value={elementName}
+                        maxLength={200}
+                        autoComplete="off"
+                        role="combobox"
+                        aria-expanded={isSearchOpen && searchMatches.length > 0}
+                        aria-controls="cleaning-search-list"
+                        onChange={(e) => {
+                          setElementName(e.target.value);
+                          setSearchIndex(-1);
+                          setIsSearchOpen(true);
+                        }}
+                        onFocus={() => setIsSearchOpen(true)}
+                        onBlur={() => window.setTimeout(() => setIsSearchOpen(false), 150)}
+                        onKeyDown={(e) => {
+                          const choosable = searchMatches.filter((item) => !item.existing);
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setSearchIndex((index) => Math.min(index + 1, choosable.length - 1));
+                          } else if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setSearchIndex((index) => Math.max(index - 1, -1));
+                          } else if (e.key === "Escape") {
+                            setIsSearchOpen(false);
+                          } else if (e.key === "Enter") {
+                            e.preventDefault();
+                            addPending(searchIndex >= 0 && choosable[searchIndex] ? choosable[searchIndex].name : elementName);
+                          }
+                        }}
+                      />
+                      {isSearchOpen && searchMatches.length > 0 ? (
+                        <ul className="cleaning-search__list" id="cleaning-search-list" role="listbox">
+                          {searchMatches.map((item) => {
+                            const choosableIndex = searchMatches.filter((match) => !match.existing).indexOf(item);
+                            return (
+                              <li
+                                key={`${item.existing ? "e" : "s"}-${item.name}`}
+                                role="option"
+                                aria-selected={!item.existing && choosableIndex === searchIndex}
+                                aria-disabled={item.existing}
+                                className={
+                                  item.existing
+                                    ? "cleaning-search__item cleaning-search__item--existing"
+                                    : choosableIndex === searchIndex
+                                      ? "cleaning-search__item cleaning-search__item--active"
+                                      : "cleaning-search__item"
+                                }
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  if (!item.existing) addPending(item.name);
+                                }}
+                              >
+                                {item.name}
+                                {item.existing ? <span className="muted"> · {t("cleaning.alreadyThere")}</span> : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+                    </div>
                     <button type="button" onClick={() => addPending(elementName)} disabled={!elementName.trim()}>
                       {t("cleaning.addToList")}
                     </button>
                   </div>
-                  <datalist id="cleaning-suggestions">
-                    {suggestionNames.filter((name) => !isPending(name)).map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
                   {pendingNames.length > 0 ? (
                     <div className="cleaning-selection">
                       <strong>{t("cleaning.toAdd")}</strong>

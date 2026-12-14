@@ -3264,3 +3264,47 @@ body.has-full-page-panel::after {
 .cleaning-selection .cleaning-chips {
   margin-bottom: 0;
 }
+
+.cleaning-hint {
+  margin: 0 0 4px;
+}
+
+.cleaning-search {
+  position: relative;
+  flex: 1;
+}
+
+.cleaning-search__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.cleaning-search__item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cleaning-search__item:hover,
+.cleaning-search__item--active {
+  background: var(--accent-soft);
+}
+
+.cleaning-search__item--existing {
+  cursor: default;
+  color: var(--muted);
+}
+
+.cleaning-search__item--existing:hover {
+  background: transparent;
+}
