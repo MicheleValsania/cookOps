@@ -415,6 +415,36 @@ const NAV_ITEMS: Array<{ key: NavKey; labelKey: string; helpKey: string }> = [
   { key: "report", labelKey: "nav.reports", helpKey: "nav.reportsHelp" },
 ];
 
+// The menu groups the pages in the five areas of the kitchen's work; the dashboard stays on top.
+const NAV_AREAS: Array<{ key: string; labelKey: string; items: NavKey[] }> = [
+  { key: "purchasing", labelKey: "nav.area.purchasing", items: ["comande", "acquisti", "riconciliazioni", "fornitori"] },
+  { key: "storage", labelKey: "nav.area.storage", items: ["inventario", "inventari"] },
+  { key: "production", labelKey: "nav.area.production", items: ["ricette"] },
+  { key: "haccp", labelKey: "nav.area.haccp", items: ["haccp", "tracciabilita"] },
+  { key: "reports", labelKey: "nav.area.reports", items: ["report"] },
+];
+
+// Each page has its own address, so it can be bookmarked, reloaded and reached with the browser's back button.
+const NAV_PATHS: Record<NavKey, string> = {
+  dashboard: "/",
+  comande: "/orders",
+  acquisti: "/purchases",
+  riconciliazioni: "/reconciliations",
+  fornitori: "/suppliers",
+  inventario: "/stock",
+  inventari: "/inventories",
+  ricette: "/recipes",
+  haccp: "/haccp",
+  tracciabilita: "/traceability",
+  report: "/reports",
+};
+
+function navFromPath(pathname: string): NavKey {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  const found = (Object.keys(NAV_PATHS) as NavKey[]).find((key) => NAV_PATHS[key] === path);
+  return found ?? "dashboard";
+}
+
 const MENU_SPACES_STORAGE_KEY = "cookops_menu_spaces_v1";
 const MENU_SPACES_CACHE_STORAGE_KEY = "cookops_menu_spaces_cache_v1";
 const MENU_ADVANCED_STORAGE_KEY = "cookops_menu_advanced_v1";
@@ -1047,7 +1077,14 @@ function normalizeHaccpReconciliationOverview(body: unknown, context?: { siteId?
 function App() {
   const [lang, setLang] = useState<Lang>(() => getInitialLang());
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getAccessToken()));
-  const [nav, setNav] = useState<NavKey>("dashboard");
+  const [nav, setNavState] = useState<NavKey>(() => navFromPath(window.location.pathname));
+  const setNav = useCallback((next: NavKey) => {
+    setNavState(next);
+    const path = NAV_PATHS[next];
+    if (window.location.pathname !== path) {
+      window.history.pushState({ nav: next }, "", path);
+    }
+  }, []);
   const [isTraceabilityReconciliationPage, setIsTraceabilityReconciliationPage] = useState(
     () => parseTraceabilityReconciliationHash(window.location.hash).active
   );
@@ -1331,6 +1368,17 @@ function App() {
   useEffect(() => {
     localStorage.setItem(LANG_STORAGE_KEY, lang);
   }, [lang]);
+
+  useEffect(() => {
+    const syncNavFromPath = () => setNavState(navFromPath(window.location.pathname));
+    window.addEventListener("popstate", syncNavFromPath);
+    return () => window.removeEventListener("popstate", syncNavFromPath);
+  }, []);
+
+  useEffect(() => {
+    const label = NAV_ITEMS.find((item) => item.key === nav)?.labelKey;
+    document.title = label ? `${translate(lang, label)} · CookOps` : "CookOps";
+  }, [nav, lang]);
 
   useEffect(() => {
     const syncHashState = () => {
@@ -5387,6 +5435,26 @@ function App() {
     setNormalizedPayload(JSON.stringify(nextPayload, null, 2));
   }
 
+  function renderNavButton(key: NavKey) {
+    const item = NAV_ITEMS.find((entry) => entry.key === key);
+    if (!item) return null;
+    return (
+      <button
+        key={key}
+        type="button"
+        className={`side-btn ${nav === key ? "side-btn--active" : ""}`}
+        title={t(item.helpKey)}
+        aria-current={nav === key ? "page" : undefined}
+        onClick={() => {
+          setNav(key);
+          setIsSidebarOpenMobile(false);
+        }}
+      >
+        <span>{t(item.labelKey)}</span>
+      </button>
+    );
+  }
+
   function closeTraceabilityReconciliationPage() {
     window.location.hash = "";
     setIsTraceabilityReconciliationPage(false);
@@ -5801,19 +5869,12 @@ function App() {
           >
             {isSidebarCollapsed ? ">>" : "<<"}
           </button>
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`side-btn ${nav === item.key ? "side-btn--active" : ""}`}
-              onClick={() => {
-                setNav(item.key);
-                setIsSidebarOpenMobile(false);
-              }}
-            >
-              <span>{t(item.labelKey)}</span>
-              <small>{t(item.helpKey)}</small>
-            </button>
+          {renderNavButton("dashboard")}
+          {NAV_AREAS.map((area) => (
+            <div key={area.key} className="side-area">
+              <div className="side-area__title">{t(area.labelKey)}</div>
+              {area.items.map((key) => renderNavButton(key))}
+            </div>
           ))}
           {FICHES_RECETTES_URL ? (
             <a
