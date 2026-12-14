@@ -36,6 +36,29 @@ def _validate_tenant_site(request, site_id):
     return get_tenant_site(request, pk=site_id)
 
 
+def _validate_sync_sites(request, items_key):
+    """Collect every site referenced by a Traccia sync payload and check each belongs to the tenant.
+
+    Traccia's sync endpoints carry the site on each item; a top-level ``site`` is optional.
+    Returns an error Response, or None when all sites are valid.
+    """
+    items = request.data.get(items_key)
+    if not isinstance(items, list) or not items:
+        return Response({"detail": f"{items_key} is required."}, status=status.HTTP_400_BAD_REQUEST)
+    site_ids = set()
+    top_level = str(request.data.get("site") or "").strip()
+    if top_level:
+        site_ids.add(top_level)
+    for item in items:
+        item_site = str(item.get("site") or "").strip() if isinstance(item, dict) else ""
+        if not item_site:
+            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
+        site_ids.add(item_site)
+    for site_id in site_ids:
+        _validate_tenant_site(request, site_id)
+    return None
+
+
 def _payload_results(payload):
     if isinstance(payload, list):
         return payload
@@ -620,10 +643,9 @@ class HaccpTemperatureReadingListView(APIView):
 
 class HaccpSectorSyncView(APIView):
     def post(self, request):
-        site_id = str(request.data.get("site") or "").strip()
-        if not site_id:
-            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
-        _validate_tenant_site(request, site_id)
+        error = _validate_sync_sites(request, "sectors")
+        if error:
+            return error
         try:
             client = TracciaClient()
             code, payload = client.request_json(
@@ -639,10 +661,9 @@ class HaccpSectorSyncView(APIView):
 
 class HaccpColdPointSyncView(APIView):
     def post(self, request):
-        site_id = str(request.data.get("site") or "").strip()
-        if not site_id:
-            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
-        _validate_tenant_site(request, site_id)
+        error = _validate_sync_sites(request, "cold_points")
+        if error:
+            return error
         try:
             client = TracciaClient()
             code, payload = client.request_json(
