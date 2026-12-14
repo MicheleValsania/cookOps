@@ -1056,6 +1056,8 @@ function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [siteId, setSiteId] = useState(() => localStorage.getItem(SELECTED_SITE_STORAGE_KEY) ?? "");
   const [sites, setSites] = useState<SiteItem[]>([]);
+  // Acquisti: original document and its reading side by side on the whole screen, to check an invoice.
+  const [purchaseReviewFull, setPurchaseReviewFull] = useState(false);
   const [newSiteName, setNewSiteName] = useState("");
   const [newSiteCode, setNewSiteCode] = useState("");
   const [siteToDelete, setSiteToDelete] = useState<SiteItem | null>(null);
@@ -2049,6 +2051,23 @@ function App() {
     );
     setNewSectionName("");
   }
+
+  useEffect(() => {
+    if (!purchaseReviewFull) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPurchaseReviewFull(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.classList.add("has-full-page-panel");
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("has-full-page-panel");
+    };
+  }, [purchaseReviewFull]);
+
+  useEffect(() => {
+    if (nav !== "acquisti") setPurchaseReviewFull(false);
+  }, [nav]);
 
   async function loadSites() {
     try {
@@ -6896,8 +6915,8 @@ function App() {
                 </div>
               </section>
 
-              <div className="grid grid-2">
-                <Panel id="purchases.original" t={t} title={t("purchases.originalDoc")} canFold={false} className="purchase-doc-panel">
+              <div className={`grid grid-2 purchase-review${purchaseReviewFull ? " purchase-review--full" : ""}`} role={purchaseReviewFull ? "dialog" : undefined}>
+                <Panel id="purchases.original" t={t} title={t("purchases.originalDoc")} canFold={false} canExpand={false} className="purchase-doc-panel">
                   {originalDocumentUrl ? (
                     <div className="doc-frame-wrap">
                       {isOriginalDocumentLoading ? <p className="muted doc-loading">{t("purchases.processing")}</p> : null}
@@ -6926,10 +6945,16 @@ function App() {
                   t={t}
                   title={t("purchases.previewTitle")}
                   canFold={false}
+                  canExpand={false}
                   actions={
-                    <button type="button" onClick={() => onExtractWithClaude()} disabled={!selectedDocId || isClaudeExtracting}>
-                      {isClaudeExtracting ? t("purchases.extractClaudeLoading") : t("purchases.extractClaude")}
-                    </button>
+                    <>
+                      <button type="button" onClick={() => onExtractWithClaude()} disabled={!selectedDocId || isClaudeExtracting}>
+                        {isClaudeExtracting ? t("purchases.extractClaudeLoading") : t("purchases.extractClaude")}
+                      </button>
+                      <button type="button" className="ui-panel__expand" onClick={() => setPurchaseReviewFull((value) => !value)}>
+                        {t(purchaseReviewFull ? "purchases.closeSideBySide" : "purchases.sideBySide")}
+                      </button>
+                    </>
                   }
                 >
                   {selectedDocumentDuplicateCount > 1 ? (
@@ -7391,10 +7416,12 @@ function App() {
           )}
 
           {nav === "inventario" && (
-            <section className="panel">
-                <div className="doc-preview__head">
-                  <h2>Stock - resultats entrees/sorties</h2>
-                  <div className="entry-actions">
+            <Panel
+              id="stock.stock-resultats-entrees-sorties"
+              t={t}
+              title={<>Stock - resultats entrees/sorties</>}
+              actions={
+                <>
                   <button type="button" onClick={printStockSummaryPdf} disabled={!filteredStockRows.length}>
                     {t("action.pdf")}
                   </button>
@@ -7407,8 +7434,9 @@ function App() {
                   <button type="button" onClick={loadStockSummary} disabled={!siteId || isInventoryLoading}>
                     {isInventoryLoading ? t("purchases.processing") : t("suppliers.refreshList")}
                   </button>
-                </div>
-              </div>
+                </>
+              }
+            >
               <div className="sheet-toolbar">
                 <input
                   value={stockSearch}
@@ -7466,7 +7494,7 @@ function App() {
                 </table>
                 </div>
               )}
-            </section>
+            </Panel>
           )}
 
           {nav === "inventari" && (

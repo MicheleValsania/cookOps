@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Panel } from "./Panel";
 
 type HaccpOcrQueueItem = {
   document_id: string;
@@ -539,8 +540,6 @@ export function HaccpWorkspace(props: Props) {
             return item ? t(item.descKey) : "";
           })()}
         </p>
-        <p className="muted">La gestione foto, OCR e dati estratti e stata spostata nella sezione Tracciabilita.</p>
-        <p className="muted">Structure cible: site -&gt; secteur -&gt; point froid, avec planning saisi ici et execute dans Traccia.</p>
       </section>
 
       {!siteId ? (
@@ -549,11 +548,16 @@ export function HaccpWorkspace(props: Props) {
         </section>
       ) : haccpView === "reports" ? (
         <div className="grid">
-          <section className="panel">
-            <div className="doc-preview__head">
-              <h2>1. Report estrazione dati</h2>
+          <Panel
+            id="haccp.report-estrazione-dati"
+            t={t}
+            title={<>Report estrazione dati</>}
+            actions={
+              <>
               <button type="button" className="no-print" onClick={() => window.print()}>Stampa</button>
-            </div>
+              </>
+            }
+          >
             <p className="muted">Vue operative live delle foto importate da Traccia, delle estrazioni centrali e del loro stato.</p>
             {haccpOcrQueue.length === 0 ? (
               <p className="muted">Nessun documento label_capture importato per il sito.</p>
@@ -588,12 +592,17 @@ export function HaccpWorkspace(props: Props) {
                 </tbody>
               </table>
             )}
-          </section>
-          <section className="panel">
-            <div className="doc-preview__head">
-              <h2>1. Report temperature</h2>
+          </Panel>
+          <Panel
+            id="haccp.report-temperature"
+            t={t}
+            title={<>Report temperature</>}
+            actions={
+              <>
               <button type="button" className="no-print" onClick={() => window.print()}>Stampa</button>
-            </div>
+              </>
+            }
+          >
             <p className="muted">Vue operative live delle letture temperatura registrate in Traccia.</p>
             {haccpTemperatureReadings.length === 0 ? (
               <p className="muted">Nessuna lettura temperatura trovata per il sito.</p>
@@ -623,12 +632,11 @@ export function HaccpWorkspace(props: Props) {
                 </tbody>
               </table>
             )}
-          </section>
+          </Panel>
         </div>
       ) : haccpView === "validation" ? (
         <div className="grid">
-          <section className="panel">
-            <h2>2. Visualizzazione foto e dati estratti</h2>
+          <Panel id="haccp.visualizzazione-foto-e-dati-estratti" t={t} title={<>Visualizzazione foto e dati estratti</>}>
             <p className="muted">Seleziona il documento importato da Traccia, lancia OCR centrale e confronta file originale con dati estratti.</p>
             {haccpOcrQueue.length === 0 ? (
               <p className="muted">Nessun documento disponibile per la convalida.</p>
@@ -671,9 +679,8 @@ export function HaccpWorkspace(props: Props) {
                 </table>
               </>
             )}
-          </section>
-          <section className="panel">
-            <h2>Documento e dati estratti</h2>
+          </Panel>
+          <Panel id="haccp.documento-e-dati-estratti" t={t} title={<>Documento e dati estratti</>}>
             {!selectedHaccpQueueItem ? (
               <p className="muted">Seleziona un documento.</p>
             ) : (
@@ -704,12 +711,11 @@ export function HaccpWorkspace(props: Props) {
                 <pre>{JSON.stringify(selectedHaccpQueueItem.extraction?.normalized_payload ?? {}, null, 2)}</pre>
               </>
             )}
-          </section>
+          </Panel>
         </div>
       ) : haccpView === "temperature" ? (
         <div className="grid">
-          <section className="panel">
-            <h2>3. Programmazione rilevamento temperature</h2>
+          <Panel id="haccp.programmazione-rilevamento-temperature" t={t} title={<>Programmazione rilevamento temperature</>}>
             <p className="muted">Programmazione misure per settore e punto freddo, allineata alla logica operativa Traccia.</p>
             <h4>Settori</h4>
             <ul className="clean-list">
@@ -773,9 +779,8 @@ export function HaccpWorkspace(props: Props) {
                   </li>
                 ))}
             </ul>
-          </section>
-          <section className="panel">
-            <h2>Nuovo rilevamento temperature</h2>
+          </Panel>
+          <Panel id="haccp.nuovo-rilevamento-temperature" t={t} canExpand={false} title={<>Nuovo rilevamento temperature</>}>
             <form onSubmit={(e) => void onCreateHaccpSchedule(e, "temperature_register")}>
               <label>Titolo</label>
               <input value={newHaccpTitle} onChange={(e) => setNewHaccpTitle(e.target.value)} placeholder="Es. Controllo celle mattino" />
@@ -799,12 +804,11 @@ export function HaccpWorkspace(props: Props) {
               <input type="datetime-local" value={newHaccpEndsAt} onChange={(e) => setNewHaccpEndsAt(e.target.value)} />
               <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : "Pianifica rilevamento"}</button>
             </form>
-          </section>
+          </Panel>
         </div>
       ) : haccpView === "labels" ? (
         <div className="grid">
-          <section className="panel">
-            <h2>4. Profili etichette</h2>
+          <Panel id="haccp.profili-etichette" t={t} title={<>Profili etichette</>}>
             <p className="muted">Configurazione centralizzata dei template etichetta, indipendente dalla singola stampa.</p>
             {labelProfileCategories.length === 0 ? (
               <p className="muted">Nessun profilo etichetta disponibile.</p>
@@ -849,9 +853,8 @@ export function HaccpWorkspace(props: Props) {
                 <li key={item.document_id}>{item.filename}</li>
               ))}
             </ul>
-          </section>
-          <section className="panel">
-            <h2>{editingLabelProfileId ? "Modifica profilo etichetta" : "Nuovo profilo etichetta"}</h2>
+          </Panel>
+          <Panel id="haccp.label-profile-form" t={t} canExpand={false} title={<>{editingLabelProfileId ? "Modifica profilo etichetta" : "Nuovo profilo etichetta"}</>}>
             <form onSubmit={(e) => void onCreateHaccpLabelProfile(e)}>
               <label>Nome profilo</label>
               <input value={newLabelProfileName} onChange={(e) => setNewLabelProfileName(e.target.value)} placeholder="Es. Supreme poulet" />
@@ -884,9 +887,8 @@ export function HaccpWorkspace(props: Props) {
               <input value={newLabelAllergensText} onChange={(e) => setNewLabelAllergensText(e.target.value)} placeholder="Es. Poisson, lait" />
               <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : editingLabelProfileId ? "Salva modifiche profilo" : "Crea profilo etichetta"}</button>
             </form>
-          </section>
-          <section className="panel">
-            <h2>Sessioni di stampa</h2>
+          </Panel>
+          <Panel id="haccp.sessioni-di-stampa" t={t} title={<>Sessioni di stampa</>}>
             <p className="muted">Pianificazione operativa delle stampe da eseguire in Traccia.</p>
             <ul className="clean-list">
               {haccpLabelSessions.slice(0, 12).map((item) => (
@@ -898,9 +900,8 @@ export function HaccpWorkspace(props: Props) {
                 </li>
               ))}
             </ul>
-          </section>
-          <section className="panel">
-            <h2>Nuova sessione etichette</h2>
+          </Panel>
+          <Panel id="haccp.nuova-sessione-etichette" t={t} canExpand={false} title={<>Nuova sessione etichette</>}>
             <form onSubmit={(e) => void onCreateHaccpLabelSession(e)}>
               <label>Profilo</label>
               <select value={selectedLabelProfileId} onChange={(e) => setSelectedLabelProfileId(e.target.value)}>
@@ -925,12 +926,11 @@ export function HaccpWorkspace(props: Props) {
               <input value={newLabelSessionSourceLotCode} onChange={(e) => setNewLabelSessionSourceLotCode(e.target.value)} placeholder="Es. LOT-20260312-01" />
               <button type="submit" disabled={isHaccpSaving}>{isHaccpSaving ? t("action.loading") : "Pianifica sessione etichette"}</button>
             </form>
-          </section>
+          </Panel>
         </div>
       ) : haccpView === "lifecycle" ? (
         <div className="grid">
-          <section className="panel">
-            <h2>5. Gestione lifecycle</h2>
+          <Panel id="haccp.gestione-lifecycle" t={t} title={<>Gestione lifecycle</>}>
             <p className="muted">{t("haccp.lifecycleDesc")}</p>
             {haccpLifecycleEvents.length === 0 ? (
               <p className="muted">Nessun evento lifecycle disponibile.</p>
@@ -958,9 +958,8 @@ export function HaccpWorkspace(props: Props) {
                 </tbody>
               </table>
             )}
-          </section>
-          <section className="panel">
-            <h2>Traccia vs CookOps</h2>
+          </Panel>
+          <Panel id="haccp.traccia-vs-cookops" t={t} title={<>Traccia vs CookOps</>}>
             <p className="muted">Confronto tra lifecycle Traccia, programmazione etichette e documenti locali di acquisto.</p>
             {!haccpReconciliationOverview ? (
               <p className="muted">Overview di riconciliazione non disponibile.</p>
@@ -1018,12 +1017,11 @@ export function HaccpWorkspace(props: Props) {
                 )}
               </>
             )}
-          </section>
+          </Panel>
         </div>
       ) : haccpView === "anomalies" ? (
         <div className="grid">
-          <section className="panel">
-            <h2>6. Registro anomalie</h2>
+          <Panel id="haccp.registro-anomalie" t={t} title={<>Registro anomalie</>}>
             <p className="muted">Prodotti non conformi, scostamenti lifecycle, temperature e attivita non validate.</p>
             {haccpAnomalyRows.length === 0 ? (
               <p className="muted">Nessuna anomalia aperta.</p>
@@ -1051,21 +1049,19 @@ export function HaccpWorkspace(props: Props) {
                 </tbody>
               </table>
             )}
-          </section>
-          <section className="panel">
-            <h2>Fonti monitorate</h2>
+          </Panel>
+          <Panel id="haccp.fonti-monitorate" t={t} title={<>Fonti monitorate</>}>
             <ul className="clean-list">
               <li>Documenti OCR rifiutati o da rivedere.</li>
               <li>Eventi lifecycle senza collegamento a bolla o fattura.</li>
               <li>Rilevamenti temperature pianificati ma non chiusi.</li>
               <li>Pulizie e sessioni etichette in ritardo.</li>
             </ul>
-          </section>
+          </Panel>
         </div>
       ) : (
         <div className="grid">
-          <section className="panel">
-            <h2>{t("cleaning.setupTitle")}</h2>
+          <Panel id="haccp.cleaning-setuptitle" t={t} title={<>{t("cleaning.setupTitle")}</>}>
             <p className="muted">{t("cleaning.setupDesc")}</p>
             <h4>{t("cleaning.areasTitle")}</h4>
             <ul className="clean-list">
@@ -1188,9 +1184,8 @@ export function HaccpWorkspace(props: Props) {
               />
               <button type="submit" disabled={isHaccpSaving || isCleaningLoading}>{isHaccpSaving ? t("action.loading") : t("cleaning.createProcedure")}</button>
             </form>
-          </section>
-          <section className="panel">
-            <h2>{t("cleaning.planTitle")}</h2>
+          </Panel>
+          <Panel id="haccp.cleaning-plantitle" t={t} title={<>{t("cleaning.planTitle")}</>}>
             <p className="muted">{t("cleaning.planDesc")}</p>
             <form onSubmit={(e) => void onCreateCleaningPlan(e)}>
               <label>{t("cleaning.planElement")}</label>
@@ -1318,7 +1313,7 @@ export function HaccpWorkspace(props: Props) {
                 })}
               </ul>
             )}
-          </section>
+          </Panel>
         </div>
       )}
     </div>
