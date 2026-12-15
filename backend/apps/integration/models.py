@@ -299,6 +299,15 @@ class CleaningCadence(models.TextChoices):
     ANNUAL = "annual", "annual"
 
 
+class CleaningProductHabit(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE)
+    usage = models.CharField(max_length=160)
+    product = models.CharField(max_length=200)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "usage"], name="uq_cleaning_product_habit_site_usage")]
+
+
 class CleaningCategory(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(

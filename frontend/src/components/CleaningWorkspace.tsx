@@ -1066,6 +1066,7 @@ export function CleaningWorkspace({
     return (
       <div className="cleaning-workspace">
         <CleaningSetupWizard
+          key={siteId}
           t={t}
           lang={lang}
           siteId={siteId}
