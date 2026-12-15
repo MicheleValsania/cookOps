@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -25,6 +25,7 @@ from apps.integration.models import (
     CleaningElement,
     CleaningPlan,
     CleaningProcedure,
+    CleaningProductHabit,
     CleaningRoutine,
 )
 from apps.integration.services.cleaning_protocol import (
@@ -69,6 +70,31 @@ def _retire_plans(plans) -> None:
         plan.is_active = False
         _sync_after_change(plan)
         plan.delete()
+
+
+class CleaningProductHabitSerializer(serializers.Serializer):
+    usage = serializers.CharField(max_length=160)
+    product = serializers.CharField(max_length=200)
+
+    def validate_usage(self, value):
+        return value.lower()
+
+
+class CleaningProductHabitView(APIView):
+    def get(self, request, site_id):
+        site = get_tenant_site(request, pk=site_id)
+        return Response(dict(CleaningProductHabit.objects.filter(site=site).values_list("usage", "product")))
+
+    def patch(self, request, site_id):
+        site = get_tenant_site(request, pk=site_id)
+        serializer = CleaningProductHabitSerializer(data=request.data, many=True, max_length=100)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            for entry in sorted(serializer.validated_data, key=lambda row: row["usage"]):
+                CleaningProductHabit.objects.update_or_create(
+                    site=site, usage=entry["usage"], defaults={"product": entry["product"]}
+                )
+        return self.get(request, site_id)
 
 
 class CleaningCategoryListCreateView(APIView):

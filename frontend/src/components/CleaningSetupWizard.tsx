@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
+import { GuidedCleaningOperation, formatCleaningPhase, type CleaningOperation } from "./GuidedCleaningOperation";
 import {
   EQUIPMENT_TYPE,
   GUIDE_METHODS,
@@ -19,7 +20,7 @@ import {
 // It only uses the normal API, so everything it creates can be changed afterwards in the tabs.
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
-type Routine = { id: string; procedure?: string | null; cadence: string; due_time: string; is_active?: boolean };
+type Routine = { id: string; procedure?: string | null; cadence: string; due_time: string; sort_order?: number; is_active?: boolean };
 type Category = { id: string; name: string; routines?: Routine[] };
 type Procedure = { id: string; name: string };
 type Element = { id: string; name: string; areas: Array<{ sector_id: string }> };
@@ -68,6 +69,7 @@ export function CleaningSetupWizard({
   onClose,
   notifyFailure,
   notifyCaught,
+  notifyWarn,
 }: Props) {
   const gl = guideLang(lang);
   const [step, setStep] = useState<Step>("zones");
@@ -77,8 +79,25 @@ export function CleaningSetupWizard({
   const [equipment, setEquipment] = useState<Record<string, Record<string, number>>>({});
   // group key → category choice
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [operations, setOperations] = useState<Record<string, CleaningOperation[]>>({});
+  const [skipGuide, setSkipGuide] = useState<Record<string, boolean>>({});
+  const [editor, setEditor] = useState<{ groupKey: string; operation?: CleaningOperation } | null>(null);
+  const [siteHabits, setSiteHabits] = useState<Record<string, string>>({});
+  const saved = useRef(new Map<string, { id?: string; plans?: number }>());
   const [isBusy, setIsBusy] = useState(false);
   const [result, setResult] = useState<{ categories: number; elements: number; plans: number; empty: string[] } | null>(null);
+  const habitsPath = `/haccp/cleaning/sites/${siteId}/product-habits/`;
+
+  useEffect(() => {
+    let active = true;
+    if (siteId) void apiFetch(habitsPath).then(async (response) => {
+      if (response.ok && active) {
+        const body = await readBody(response);
+        if (active && body) setSiteHabits(body);
+      }
+    }).catch(() => { /* Suggestions are optional. */ });
+    return () => { active = false; };
+  }, [habitsPath, siteId]);
 
   const stepIndex = STEPS.indexOf(step);
   const methodName = (key: string) => GUIDE_METHODS.find((method) => method.key === key)?.name[gl] || key;
@@ -114,8 +133,21 @@ export function CleaningSetupWizard({
     return existingType(group.type)?.id || NEW;
   }
 
-  function protocolLine(type: GuideType) {
-    return type.routines
+  function protocolKey(group: Group) {
+    const choice = choiceOf(group);
+    return choice === NEW ? group.key : choice;
+  }
+
+  function operationsFor(group: Group) {
+    return operations[protocolKey(group)] || [];
+  }
+
+  function guideRoutines(group: Group) {
+    return skipGuide[group.key] ? [] : group.type?.routines || [];
+  }
+
+  function protocolLine(group: Group) {
+    return guideRoutines(group)
       .map((routine) => {
         const when =
           routine.cadence === "after_use" ? t(`cleaning.cadence.${routine.cadence}`) : `${t(`cleaning.cadence.${routine.cadence}`)} ${routine.time}`;
@@ -137,12 +169,16 @@ export function CleaningSetupWizard({
   // What a group will get: its category's label, protocol text and number of lines.
   function outcome(group: Group) {
     const choice = choiceOf(group);
+    const extra = operationsFor(group);
+    const description = extra.map((operation) =>
+      `${t(`cleaning.cadence.${operation.cadence}`)}${operation.cadence === "after_use" ? "" : ` ${operation.time}`} — ${operation.name}: ${operation.phases.map((phase) => formatCleaningPhase(phase, t)).join(" → ")}`,
+    );
     if (choice === NEW && group.type) {
-      return { label: group.type.name[gl], isNew: true, protocol: protocolLine(group.type), lines: group.type.routines.length };
+      return { label: group.type.name[gl], isNew: true, protocol: [protocolLine(group), ...description].filter(Boolean).join(" · "), lines: guideRoutines(group).length + extra.length };
     }
     const cat = choice ? categoryOf(choice) : undefined;
     if (!cat) return { label: "", isNew: false, protocol: "", lines: 0 };
-    return { label: cat.name, isNew: false, protocol: categoryProtocol(cat), lines: activeRoutines(cat).length };
+    return { label: cat.name, isNew: false, protocol: [categoryProtocol(cat), ...description].filter(Boolean).join(" · "), lines: activeRoutines(cat).length + extra.length };
   }
 
   // The names to create in a zone: numbered units continue after the ones already there.
@@ -184,14 +220,34 @@ export function CleaningSetupWizard({
     (sum, zone) => sum + zone.items.reduce((acc, item) => acc + item.names.length * (item.outcome?.lines || 0), 0),
     0,
   );
+  const existingCategoriesWithChanges = categories.filter((category) =>
+    groups.some((group) => choiceOf(group) === category.id && operationsFor(group).length > 0),
+  );
   const withoutCategory = groups.filter((group) => !outcome(group).label);
   const withoutProtocol = groups.filter((group) => outcome(group).label && outcome(group).lines === 0);
+  const rememberedProducts = Object.fromEntries(groups.flatMap((group) => operationsFor(group)).flatMap((operation) =>
+    operation.phases.filter((phase) => phase.remember).map((phase) => [phase.use.trim().toLowerCase(), phase.product.trim()]),
+  ));
 
   async function createAll() {
     setIsBusy(true);
     let categoriesCreated = 0;
     let elementsCreated = 0;
     let plansCreated = 0;
+    let opKey = "op.saveCleaningCategory";
+    async function createOnce(key: string, path: string, payload: object) {
+      const previous = saved.current.get(key);
+      if (previous) return previous;
+      const response = await apiFetch(path, { method: "POST", body: JSON.stringify(payload) });
+      const body = await readBody(response);
+      if (!response.ok) {
+        notifyFailure(opKey, body);
+        return null;
+      }
+      const result = { id: body?.id as string | undefined, plans: Number(body?.protocol?.created || 0) };
+      saved.current.set(key, result);
+      return result;
+    }
     try {
       // Methods are reused by name, so running the guide twice does not duplicate them.
       const methodIds: Record<string, string> = {};
@@ -207,79 +263,87 @@ export function CleaningSetupWizard({
           continue;
         }
         const type = group.type;
-        for (const routine of type.routines) {
+        for (const routine of guideRoutines(group)) {
           if (methodIds[routine.method]) continue;
           const method = GUIDE_METHODS.find((item) => item.key === routine.method);
           if (!method) continue;
-          const res = await apiFetch("/haccp/cleaning/procedures/", {
-            method: "POST",
-            body: JSON.stringify({ name: method.name[gl], steps: method.steps[gl], is_active: true }),
+          opKey = "op.saveCleaningProcedure";
+          const methodResult = await createOnce(`guide-method:${method.key}`, "/haccp/cleaning/procedures/", {
+            name: method.name[gl], steps: method.steps[gl], is_active: true,
           });
-          const body = await readBody(res);
-          if (!res.ok) {
-            notifyFailure("op.saveCleaningProcedure", body);
-            return;
-          }
-          methodIds[routine.method] = body.id;
+          if (!methodResult?.id) return;
+          methodIds[routine.method] = methodResult.id;
         }
-        const catRes = await apiFetch("/haccp/cleaning/categories/", {
-          method: "POST",
-          body: JSON.stringify({
-            name: type.name[gl],
-            description: type.analogy ? t("cleaning.wizard.analogyNote") : null,
-            is_active: true,
-          }),
+        opKey = "op.saveCleaningCategory";
+        const category = await createOnce(`category:${group.key}`, "/haccp/cleaning/categories/", {
+          name: type.name[gl],
+          description: type.analogy ? t("cleaning.wizard.analogyNote") : null,
+          is_active: true,
         });
-        const category = await readBody(catRes);
-        if (!catRes.ok) {
-          notifyFailure("op.saveCleaningCategory", category);
-          return;
-        }
+        if (!category?.id) return;
         categoryIds[group.key] = category.id;
         categoriesCreated += 1;
-        for (const [index, routine] of type.routines.entries()) {
-          const res = await apiFetch("/haccp/cleaning/routines/", {
-            method: "POST",
-            body: JSON.stringify({
-              category: category.id,
-              procedure: methodIds[routine.method],
-              cadence: routine.cadence,
-              due_time: routine.time,
-              executed_by: executedBy.trim(),
-              checked_by: checkedBy.trim(),
-              source_note: routine.source,
-              sort_order: index,
-              is_active: true,
-            }),
+        for (const [index, routine] of guideRoutines(group).entries()) {
+          opKey = "op.saveCleaningRoutine";
+          const routineResult = await createOnce(`guide-routine:${group.key}:${index}`, "/haccp/cleaning/routines/", {
+            category: category.id,
+            procedure: methodIds[routine.method],
+            cadence: routine.cadence,
+            due_time: routine.time,
+            executed_by: executedBy.trim(),
+            checked_by: checkedBy.trim(),
+            source_note: routine.source,
+            sort_order: index,
+            is_active: true,
           });
-          if (!res.ok) {
-            notifyFailure("op.saveCleaningRoutine", await readBody(res));
-            return;
-          }
+          if (!routineResult) return;
+        }
+      }
+      const handledCategories = new Set<string>();
+      for (const group of groups) {
+        const category = categoryIds[group.key];
+        if (!category || handledCategories.has(category)) continue;
+        handledCategories.add(category);
+        const existing = categoryOf(category)?.routines || [];
+        const firstOrder = choiceOf(group) === NEW ? guideRoutines(group).length : Math.max(-1, ...existing.map((routine) => routine.sort_order || 0)) + 1;
+        for (const [index, operation] of operationsFor(group).entries()) {
+          opKey = "op.saveCleaningProcedure";
+          const procedure = await createOnce(`method:${operation.id}`, "/haccp/cleaning/procedures/", {
+            name: operation.name,
+            steps: operation.phases.map((phase) => formatCleaningPhase(phase, t)),
+            is_active: true,
+          });
+          if (!procedure?.id) return;
+          opKey = "op.saveCleaningRoutine";
+          const routine = await createOnce(`routine:${operation.id}`, "/haccp/cleaning/routines/", {
+            category, procedure: procedure.id, cadence: operation.cadence, due_time: operation.time || "22:00",
+            executed_by: executedBy.trim(), checked_by: checkedBy.trim(), sort_order: firstOrder + index, is_active: true,
+          });
+          if (!routine) return;
+          plansCreated += routine.plans || 0;
         }
       }
       for (const zone of preview) {
         for (const item of zone.items) {
           for (const name of item.names) {
-            const res = await apiFetch("/haccp/cleaning/elements/", {
-              method: "POST",
-              body: JSON.stringify({
-                site: siteId,
-                name,
-                category: categoryIds[groupOf(item.key)] || null,
-                is_active: true,
-                areas: [{ sector_id: zone.sector.id, sector_name: zone.sector.name, sort_order: 0 }],
-              }),
+            opKey = "op.saveCleaningElement";
+            const element = await createOnce(JSON.stringify([zone.sector.id, name]), "/haccp/cleaning/elements/", {
+              site: siteId,
+              name,
+              category: categoryIds[groupOf(item.key)] || null,
+              is_active: true,
+              areas: [{ sector_id: zone.sector.id, sector_name: zone.sector.name, sort_order: 0 }],
             });
-            const body = await readBody(res);
-            if (!res.ok) {
-              notifyFailure("op.saveCleaningElement", body);
-              return;
-            }
+            if (!element) return;
             elementsCreated += 1;
-            plansCreated += Number(body?.protocol?.created || 0);
+            plansCreated += element.plans || 0;
           }
         }
+      }
+      const habits = Object.entries(rememberedProducts).map(([usage, product]) => ({ usage, product }));
+      if (habits.length) {
+        const response = await apiFetch(habitsPath, { method: "PATCH", body: JSON.stringify(habits) }).catch(() => null);
+        if (!response?.ok) notifyWarn(t("cleaning.wizard.habitsNotSaved"));
       }
       setResult({
         categories: categoriesCreated,
@@ -289,12 +353,11 @@ export function CleaningSetupWizard({
       });
       setEquipment({});
       setChoices({});
+      await onChanged();
     } catch (err) {
-      notifyCaught("op.saveCleaningElement", err);
+      notifyCaught(opKey, err);
     } finally {
       setIsBusy(false);
-      // Whatever was created, even if a later call failed, is shown in the tabs.
-      if (categoriesCreated || elementsCreated) await onChanged();
     }
   }
 
@@ -308,7 +371,7 @@ export function CleaningSetupWizard({
             index === stepIndex ? "cleaning-wizard__step cleaning-wizard__step--active" : index < stepIndex ? "cleaning-wizard__step cleaning-wizard__step--done" : "cleaning-wizard__step"
           }
         >
-          <button type="button" onClick={() => setStep(item)} disabled={isBusy || index > stepIndex || Boolean(result)}>
+          <button type="button" onClick={() => setStep(item)} disabled={isBusy || Boolean(editor) || saved.current.size > 0 || index > stepIndex || Boolean(result)}>
             {index + 1}. {t(`cleaning.wizard.step.${item}`)}
           </button>
         </li>
@@ -319,7 +382,7 @@ export function CleaningSetupWizard({
   const nav = (next?: () => void, nextLabel?: string, nextDisabled?: boolean) => (
     <div className="entry-actions cleaning-wizard__nav">
       {stepIndex > 0 ? (
-        <button type="button" onClick={() => setStep(STEPS[stepIndex - 1])} disabled={isBusy}>
+        <button type="button" onClick={() => setStep(STEPS[stepIndex - 1])} disabled={isBusy || Boolean(editor) || saved.current.size > 0}>
           {t("cleaning.wizard.back")}
         </button>
       ) : null}
@@ -328,7 +391,10 @@ export function CleaningSetupWizard({
           {isBusy ? t("common.saving") : nextLabel || t("cleaning.wizard.next")}
         </button>
       ) : null}
-      <button type="button" onClick={() => onClose()} disabled={isBusy}>
+      <button type="button" onClick={() => {
+        if (saved.current.size) void onChanged();
+        onClose();
+      }} disabled={isBusy}>
         {t("cleaning.wizard.close")}
       </button>
     </div>
@@ -448,12 +514,17 @@ export function CleaningSetupWizard({
                 const choice = choiceOf(group);
                 const result_ = outcome(group);
                 return (
-                  <tr key={group.key}>
+                  <Fragment key={group.key}>
+                  <tr>
                     <td>{group.equipment.map((key) => t(`cleaning.suggest.${key}`)).join(", ")}</td>
                     <td>
                       <select
                         value={choice}
-                        onChange={(e) => setChoices((current) => ({ ...current, [group.key]: e.target.value }))}
+                        onChange={(e) => {
+                          setEditor(null);
+                          setChoices((current) => ({ ...current, [group.key]: e.target.value }));
+                        }}
+                        disabled={Boolean(editor)}
                         aria-label={t("cleaning.elementCategory")}
                       >
                         {group.type && !existingType(group.type) ? (
@@ -472,7 +543,7 @@ export function CleaningSetupWizard({
                         <>
                           {result_.protocol}
                           {result_.isNew && group.type ? (
-                            <div className="muted">{Array.from(new Set(group.type.routines.map((routine) => routine.source))).join(" · ")}</div>
+                            <div className="muted">{Array.from(new Set(guideRoutines(group).map((routine) => routine.source))).join(" · ")}</div>
                           ) : null}
                         </>
                       ) : (
@@ -480,14 +551,56 @@ export function CleaningSetupWizard({
                           {result_.isNew ? t("cleaning.wizard.noGuideValue") : t("cleaning.wizard.emptyProtocol")}
                         </span>
                       )}
+                      {choice === NEW && group.type?.routines.length ? (
+                        <div><label><input type="checkbox" checked={!skipGuide[group.key]} onChange={(event) => setSkipGuide((current) => ({ ...current, [group.key]: !event.target.checked }))} /> {t("cleaning.wizard.keepGuideRoutines")}</label></div>
+                      ) : null}
+                      {choice ? (
+                        <>
+                          {operationsFor(group).map((operation) => (
+                            <div key={operation.id} className="entry-actions">
+                              <span>{operation.name}</span>
+                              <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key, operation })}>{t("cleaning.wizard.editOperation")}</button>
+                              <button type="button" disabled={Boolean(editor)} onClick={() => setOperations((current) => ({
+                                ...current, [protocolKey(group)]: operationsFor(group).filter((item) => item.id !== operation.id),
+                              }))}>{t("cleaning.wizard.removeOperation")}</button>
+                            </div>
+                          ))}
+                          <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key })}>{t("cleaning.wizard.addOperation")}</button>
+                        </>
+                      ) : null}
                     </td>
                   </tr>
+                  {editor?.groupKey === group.key ? (
+                    <tr>
+                      <td colSpan={3}>
+                        {choice !== NEW ? <p className="cleaning-warning">{t("cleaning.wizard.sharedProtocol")}</p> : null}
+                        <GuidedCleaningOperation
+                          t={t}
+                          habits={{ ...siteHabits, ...rememberedProducts }}
+                          operation={editor.operation}
+                          onCancel={() => setEditor(null)}
+                          onSave={(operation) => {
+                            const key = protocolKey(group);
+                            setOperations((current) => {
+                              const previous = current[key] || [];
+                              const next = editor.operation
+                                ? previous.map((item) => item.id === operation.id ? operation : item)
+                                : [...previous, operation];
+                              return { ...current, [key]: next };
+                            });
+                            setEditor(null);
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
           <p className="muted cleaning-hint">{t("cleaning.wizard.typesDisclaimer")}</p>
-          {nav(() => setStep("summary"))}
+          {nav(() => setStep("summary"), undefined, Boolean(editor))}
         </>
       ) : null}
 
@@ -535,7 +648,10 @@ export function CleaningSetupWizard({
               })}
             </p>
           ) : null}
-          {nav(() => void createAll(), t("cleaning.wizard.createPlan"), equipmentCount === 0)}
+          {existingCategoriesWithChanges.length ? (
+            <p className="cleaning-warning">{t("cleaning.wizard.sharedProtocol")} {existingCategoriesWithChanges.map((category) => category.name).join(", ")}</p>
+          ) : null}
+          {nav(() => void createAll(), t(withoutCategory.length || withoutProtocol.length ? "cleaning.wizard.createPartialPlan" : "cleaning.wizard.createPlan"), equipmentCount === 0)}
         </>
       ) : null}
     </Panel>

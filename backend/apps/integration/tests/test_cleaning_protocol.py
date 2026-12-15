@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from rest_framework.test import APITestCase
 
-from apps.core.models import Site
+from apps.core.models import Organization, Site
 from apps.integration.models import CleaningCategory, CleaningElement, CleaningPlan, CleaningProcedure, CleaningRoutine
 from apps.integration.tests.test_cleaning_schedules import FakeTraccia
 
@@ -48,6 +48,38 @@ class CategoryProtocolTests(APITestCase):
 
     def plans(self, **filters):
         return CleaningPlan.objects.filter(routine__isnull=False, **filters)
+
+    def test_operation_steps_reach_traccia_and_site_product_suggestion_does_not_change_them(self):
+        steps = ["Retrait des résidus — Raclette", "Lavage — Produit A — Consigne du site", "Rinçage"]
+        procedure = self.client.post(
+            "/api/v1/haccp/cleaning/procedures/", {"name": "Entretien du grill", "steps": steps}, format="json"
+        )
+        self.assertEqual(procedure.status_code, 201, procedure.content)
+        method = CleaningProcedure.objects.get(pk=procedure.json()["id"])
+        self.assertEqual(self.add_routine(method, "daily", "19:00").status_code, 201)
+        self.assertEqual(self.add_element("Grill", [(self.kitchen, "Cuisine")]).status_code, 201)
+
+        habits_url = f"/api/v1/haccp/cleaning/sites/{self.site.id}/product-habits/"
+        for product in ("Produit A", "Produit B"):
+            response = self.client.patch(habits_url, [{"usage": "  Surfaces  ", "product": product}], format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json(), {"surfaces": product})
+        self.assertEqual(self.client.get(habits_url).json(), {"surfaces": "Produit B"})
+        self.assertTrue(self.traccia.rows)
+        self.assertTrue(all(row["metadata"]["cleaning_steps"] == steps for row in self.traccia.rows))
+        method.refresh_from_db()
+        self.assertEqual(method.steps, steps)
+
+    def test_product_suggestions_are_isolated_by_site_and_organization(self):
+        neighbor = Site.objects.create(name="Neighbor", code="NEIGHBOR")
+        foreign = Site.objects.create(name="Other", code="OTHER", organization=Organization.objects.create(name="Other", slug="other"))
+        payload = [{"usage": "Worktop", "product": "Product A"}]
+        base = "/api/v1/haccp/cleaning/sites"
+        self.assertEqual(self.client.patch(f"{base}/{self.site.id}/product-habits/", payload, format="json").status_code, 200)
+        self.assertEqual(self.client.get(f"{base}/{neighbor.id}/product-habits/").json(), {})
+        foreign_url = f"{base}/{foreign.id}/product-habits/"
+        self.assertEqual(self.client.get(foreign_url).status_code, 404)
+        self.assertEqual(self.client.patch(foreign_url, payload, format="json").status_code, 404)
 
     def test_an_element_gets_one_plan_per_routine_and_zone(self):
         self.add_routine(self.wipe, "daily")
