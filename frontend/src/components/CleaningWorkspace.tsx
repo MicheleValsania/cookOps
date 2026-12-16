@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
-import { CleaningStepsEditor, CleaningStepsList } from "./CleaningStepsEditor";
-import { cleanSteps, toSteps, type CleaningStep } from "../data/cleaningProducts";
+import { CleaningStepsEditor, CleaningStepsList, productLabel } from "./CleaningStepsEditor";
+import { CADENCES, CleaningFicheEditor, CleaningFicheView, sameSteps, type FicheDraft, type FicheScope } from "./CleaningFicheEditor";
+import { PRODUCT_TYPES, cleanSteps, toSteps, type CleaningStep } from "../data/cleaningProducts";
 import { CleaningSetupWizard } from "./CleaningSetupWizard";
 import { SUGGESTED_ELEMENTS, nameKey } from "../data/cleaningGuide";
 
@@ -76,18 +77,6 @@ type Props = {
 
 type TabKey = "today" | "plan" | "elements" | "categories" | "procedures";
 
-const CADENCES = [
-  "after_use",
-  "end_of_service",
-  "daily",
-  "twice_weekly",
-  "weekly",
-  "fortnightly",
-  "monthly",
-  "quarterly",
-  "semiannual",
-  "annual",
-];
 
 
 
@@ -198,19 +187,11 @@ export function CleaningWorkspace({
   const [elementQuantity, setElementQuantity] = useState(1);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-  // Category protocol (routine) form
-  const [routineCategoryId, setRoutineCategoryId] = useState("");
-  const [editingRoutineId, setEditingRoutineId] = useState("");
-  const [routineProcedure, setRoutineProcedure] = useState("");
-  const [routineCadence, setRoutineCadence] = useState("daily");
-  const [routineTime, setRoutineTime] = useState("22:00");
-  const [routineExecutedBy, setRoutineExecutedBy] = useState("");
-  const [routineCheckedBy, setRoutineCheckedBy] = useState("");
-  const [routineSource, setRoutineSource] = useState("");
-  // A method created from the protocol form, without leaving it.
-  const [isNewMethodOpen, setIsNewMethodOpen] = useState(false);
-  const [newMethodName, setNewMethodName] = useState("");
-  const [newMethodSteps, setNewMethodSteps] = useState<CleaningStep[]>([]);
+  // Cleaning sheet ("fiche") being written in a category card: a new one (routine null) or an existing one.
+  const [ficheTarget, setFicheTarget] = useState<{ categoryId: string; routine: CleaningRoutine | null } | null>(null);
+  // Commercial product the site uses for each kind of product (kind → name).
+  const [siteProducts, setSiteProducts] = useState<Record<string, string>>({});
+  const [productDrafts, setProductDrafts] = useState<Record<string, string>>({});
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   // Category card: picking equipment to attach to the category.
   const [pickerCategoryId, setPickerCategoryId] = useState("");
@@ -252,6 +233,13 @@ export function CleaningWorkspace({
       if (proceduresRes.ok) setProcedures(Array.isArray(proceduresBody) ? proceduresBody : []);
       if (elementsRes.ok) setElements(Array.isArray(elementsBody) ? elementsBody : []);
       if (plansRes.ok) setPlans(Array.isArray(plansBody) ? plansBody : []);
+      // The site's commercial products are a convenience: the page works without them.
+      const productsRes = await apiFetch(`/haccp/cleaning/sites/${encodeURIComponent(siteId)}/product-habits/`).catch(() => null);
+      if (productsRes?.ok) {
+        const productsBody = (await readBody(productsRes)) || {};
+        setSiteProducts(productsBody);
+        setProductDrafts(productsBody);
+      }
     } catch (err) {
       notifyCaught("op.loadCleaning", err);
     } finally {
@@ -832,23 +820,30 @@ export function CleaningWorkspace({
   }
 
   // ----- Library -----
-  function openRoutineForm(categoryId: string, routine: CleaningRoutine | null) {
-    setRoutineCategoryId(categoryId);
-    setEditingRoutineId(routine?.id || "");
-    setRoutineProcedure(routine?.procedure || "");
-    setRoutineCadence(routine?.cadence || "daily");
-    setRoutineTime((routine?.due_time || "22:00").slice(0, 5));
-    // A new line starts from the roles already used in this category.
+  // The sheet as the editor shows it: from an existing routine and its procedure, or a new one that
+  // starts from the roles already used in the category.
+  function ficheDraftOf(categoryId: string, routine: CleaningRoutine | null): FicheDraft {
+    const proc = routine ? procedureOf(routine.procedure) : null;
     const sibling = categories.find((item) => item.id === categoryId)?.routines?.find((item) => item.executed_by || item.checked_by);
-    setRoutineExecutedBy(routine ? routine.executed_by || "" : sibling?.executed_by || "");
-    setRoutineCheckedBy(routine ? routine.checked_by || "" : sibling?.checked_by || "");
-    setRoutineSource(routine?.source_note || "");
-    setIsNewMethodOpen(false);
+    return {
+      key: routine?.id || "new",
+      procedureId: proc?.id || null,
+      name: proc?.name || "",
+      cadence: routine?.cadence || "daily",
+      time: (routine?.due_time || "22:00").slice(0, 5),
+      steps: toSteps(proc?.steps),
+      executed_by: routine ? routine.executed_by || "" : sibling?.executed_by || "",
+      checked_by: routine ? routine.checked_by || "" : sibling?.checked_by || "",
+      source_note: routine?.source_note || "",
+    };
   }
 
-  function closeRoutineForm() {
-    setRoutineCategoryId("");
-    setEditingRoutineId("");
+  // Other categories whose sheets use this procedure: changing its steps there changes them too.
+  function categoriesUsing(procedureId: string | null, exceptRoutineId?: string) {
+    if (!procedureId) return [];
+    return categories
+      .filter((cat) => (cat.routines || []).some((routine) => routine.procedure === procedureId && routine.id !== exceptRoutineId))
+      .map((cat) => cat.name);
   }
 
   function previewText(summary: ProtocolSummary) {
@@ -861,40 +856,63 @@ export function CleaningWorkspace({
   }
 
   // Changing a protocol changes plans: first ask the server what would change, then confirm.
-  async function onSaveRoutine(e: FormEvent) {
-    e.preventDefault();
-    if (!routineCategoryId || !routineProcedure) return;
-    const path = editingRoutineId ? `/haccp/cleaning/routines/${editingRoutineId}/` : "/haccp/cleaning/routines/";
-    const method = editingRoutineId ? "PATCH" : "POST";
-    const payload = JSON.stringify({
-      category: routineCategoryId,
-      procedure: routineProcedure,
-      cadence: routineCadence,
-      due_time: routineTime,
-      executed_by: routineExecutedBy.trim(),
-      checked_by: routineCheckedBy.trim(),
-      // Values changed by the chef are no longer the guide's: drop the reference unless untouched.
-      source_note: routineSource,
+  // Save a sheet: first its procedure (reused, changed for every category, or copied for this one),
+  // then the routine. The plans it changes are shown before anything is written.
+  async function onSaveFiche(categoryId: string, routine: CleaningRoutine | null, draft: FicheDraft, scope: FicheScope) {
+    const source = procedureOf(draft.procedureId);
+    const unchanged = Boolean(source) && source!.name === draft.name && sameSteps(toSteps(source!.steps), draft.steps);
+    const shared = categoriesUsing(draft.procedureId, routine?.id).length > 0;
+    const path = routine ? `/haccp/cleaning/routines/${routine.id}/` : "/haccp/cleaning/routines/";
+    const method = routine ? "PATCH" : "POST";
+    const routineFields = {
+      category: categoryId,
+      cadence: draft.cadence,
+      due_time: draft.time || "22:00",
+      executed_by: draft.executed_by.trim(),
+      checked_by: draft.checked_by.trim(),
+      // Frequency changed by the chef: no longer the guide's value.
+      source_note: draft.source_note,
       is_active: true,
-    });
+    };
     setIsSaving(true);
     try {
-      const previewRes = await apiFetch(`${path}?dry_run=1`, { method, body: payload });
-      const previewBody = await readBody(previewRes);
-      if (!previewRes.ok) {
-        notifyFailure("op.saveCleaningRoutine", previewBody);
-        return;
+      {
+        // The preview counts plans: the procedure does not change them, so the current one is used.
+        const previewProcedure = routine ? routine.procedure || null : unchanged ? draft.procedureId : null;
+        const previewRes = await apiFetch(`${path}?dry_run=1`, { method, body: JSON.stringify({ ...routineFields, procedure: previewProcedure }) });
+        const previewBody = await readBody(previewRes);
+        if (!previewRes.ok) {
+          notifyFailure("op.saveCleaningRoutine", previewBody);
+          return;
+        }
+        const summary: ProtocolSummary = previewBody?.preview || {};
+        if (summary.plans && !window.confirm(previewText(summary))) return;
       }
-      const summary: ProtocolSummary = previewBody?.preview || {};
-      if (summary.plans && !window.confirm(previewText(summary))) return;
-      const res = await apiFetch(path, { method, body: payload });
+      let procedureId = draft.procedureId;
+      if (!procedureId || !unchanged) {
+        // A procedure used only by this sheet, or one the chef chose to change everywhere, is edited;
+        // otherwise a new one is created so the other categories keep theirs.
+        const editInPlace = Boolean(routine && source && routine.procedure === source.id && (!shared || scope === "all"));
+        const res = await apiFetch(editInPlace ? `/haccp/cleaning/procedures/${source!.id}/` : "/haccp/cleaning/procedures/", {
+          method: editInPlace ? "PATCH" : "POST",
+          body: JSON.stringify({ name: draft.name, steps: cleanSteps(draft.steps), is_active: true }),
+        });
+        const body = await readBody(res);
+        if (!res.ok) {
+          notifyFailure("op.saveCleaningProcedure", body);
+          return;
+        }
+        procedureId = body.id;
+      }
+      const res = await apiFetch(path, { method, body: JSON.stringify({ ...routineFields, procedure: procedureId }) });
       const body = await readBody(res);
       if (!res.ok) {
         notifyFailure("op.saveCleaningRoutine", body);
+        await loadAll();
         return;
       }
       protocolNotice(body?.protocol);
-      closeRoutineForm();
+      setFicheTarget(null);
       await loadAll();
       if (body?.protocol?.plans) await onSchedulesChanged();
     } catch (err) {
@@ -904,27 +922,27 @@ export function CleaningWorkspace({
     }
   }
 
-  async function onCreateMethodInline() {
-    const name = newMethodName.trim();
-    if (!name) return;
+  async function onSaveSiteProducts() {
+    const rows = Object.entries(productDrafts)
+      .map(([usage, product]) => ({ usage, product: product.trim() }))
+      .filter((row) => row.product && row.product !== siteProducts[row.usage]);
+    if (!rows.length) return;
     setIsSaving(true);
     try {
-      const res = await apiFetch("/haccp/cleaning/procedures/", {
-        method: "POST",
-        body: JSON.stringify({ name, steps: cleanSteps(newMethodSteps), is_active: true }),
+      const res = await apiFetch(`/haccp/cleaning/sites/${encodeURIComponent(siteId)}/product-habits/`, {
+        method: "PATCH",
+        body: JSON.stringify(rows),
       });
       const body = await readBody(res);
       if (!res.ok) {
-        notifyFailure("op.saveCleaningProcedure", body);
+        notifyFailure("op.saveSiteProducts", body);
         return;
       }
-      setProcedures((current) => [...current, body]);
-      setRoutineProcedure(body.id);
-      setNewMethodName("");
-      setNewMethodSteps([]);
-      setIsNewMethodOpen(false);
+      setSiteProducts(body || {});
+      setProductDrafts(body || {});
+      notifyOk(t("cleaning.siteProducts.saved"));
     } catch (err) {
-      notifyCaught("op.saveCleaningProcedure", err);
+      notifyCaught("op.saveSiteProducts", err);
     } finally {
       setIsSaving(false);
     }
@@ -1649,7 +1667,7 @@ export function CleaningWorkspace({
               const activeLines = routines.filter((routine) => routine.is_active !== false).length;
               const memberIds = new Set(members.map((element) => element.id));
               const catPlans = plans.filter((plan) => plan.routine && plan.is_active && memberIds.has(plan.element)).length;
-              const isFormHere = routineCategoryId === cat.id;
+              const isFormHere = ficheTarget?.categoryId === cat.id;
               const isPickerHere = pickerCategoryId === cat.id;
               const pickable = elementsByZone
                 .map((group) => ({
@@ -1759,97 +1777,51 @@ export function CleaningWorkspace({
                       </button>
                     </div>
                   )}
-                  <h4>{t("cleaning.protocol")}</h4>
+                  <h4>{t("cleaning.fiche.title")}</h4>
                   {routines.length === 0 ? (
                     <p className="muted">{t("cleaning.noRoutines")}</p>
                   ) : (
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>{t("cleaning.elementProcedure")}</th>
-                          <th>{t("cleaning.cadence")}</th>
-                          <th>{t("cleaning.planDueTime")}</th>
-                          <th>{t("cleaning.col.roles")}</th>
-                          <th>{t("cleaning.col.reference")}</th>
-                          <th>{t("common.action")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {routines.map((routine) => (
-                          <tr key={routine.id}>
-                            <td>{procedureOf(routine.procedure)?.name || "-"}</td>
-                            <td>{t(`cleaning.cadence.${routine.cadence}`)}</td>
-                            <td>{routine.cadence === "after_use" ? "-" : routine.due_time.slice(0, 5)}</td>
-                            <td>{[routine.executed_by, routine.checked_by].filter(Boolean).join(" / ") || "-"}</td>
-                            <td className="muted">{routine.source_note || t("cleaning.source.chef")}</td>
-                            <td>
-                              <div className="entry-actions">
-                                <button type="button" disabled={disabled} onClick={() => openRoutineForm(cat.id, routine)}>{t("action.edit")}</button>
-                                <button type="button" className="danger-btn" disabled={disabled} onClick={() => void onDeleteRoutine(routine)}>
-                                  {t("action.delete")}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {isFormHere ? (
-                    <form onSubmit={(e) => void onSaveRoutine(e)} className="cleaning-form cleaning-routine-form">
-                      <label>{t("cleaning.elementProcedure")}</label>
-                      <select value={routineProcedure} onChange={(e) => setRoutineProcedure(e.target.value)} required>
-                        <option value="">{t("action.select")}</option>
-                        {procedures.map((proc) => (
-                          <option key={proc.id} value={proc.id}>{proc.name}</option>
-                        ))}
-                      </select>
-                      {isNewMethodOpen ? (
-                        <div className="cleaning-selection cleaning-new-method">
-                          <label>{t("cleaning.procedureName")}</label>
-                          <input value={newMethodName} onChange={(e) => setNewMethodName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
-                          <label>{t("cleaning.procedureSteps")}</label>
-                          <CleaningStepsEditor t={t} steps={newMethodSteps} onChange={setNewMethodSteps} />
+                    routines.map((routine) => {
+                      const proc = procedureOf(routine.procedure);
+                      if (isFormHere && ficheTarget?.routine?.id === routine.id) return null;
+                      return (
+                        <div key={routine.id} className={routine.is_active === false ? "cleaning-fiche-row cleaning-fiche-row--off" : "cleaning-fiche-row"}>
+                          <CleaningFicheView
+                            t={t}
+                            name={proc?.name || "-"}
+                            cadence={routine.cadence}
+                            time={routine.due_time}
+                            steps={toSteps(proc?.steps)}
+                            executedBy={routine.executed_by}
+                            checkedBy={routine.checked_by}
+                            sourceNote={routine.source_note || ""}
+                            siteProducts={siteProducts}
+                          />
                           <div className="entry-actions">
-                            <button type="button" disabled={disabled || !newMethodName.trim()} onClick={() => void onCreateMethodInline()}>
-                              {t("cleaning.createProcedure")}
+                            <button type="button" disabled={disabled || Boolean(ficheTarget)} onClick={() => setFicheTarget({ categoryId: cat.id, routine })}>{t("action.edit")}</button>
+                            <button type="button" className="danger-btn" disabled={disabled || Boolean(ficheTarget)} onClick={() => void onDeleteRoutine(routine)}>
+                              {t("action.delete")}
                             </button>
-                            <button type="button" onClick={() => setIsNewMethodOpen(false)}>{t("connectors.cancel")}</button>
                           </div>
                         </div>
-                      ) : (
-                        <button type="button" className="cleaning-link-btn" onClick={() => setIsNewMethodOpen(true)}>
-                          {t("cleaning.newMethodInline")}
-                        </button>
-                      )}
-                      <label>{t("cleaning.cadence")}</label>
-                      <select value={routineCadence} onChange={(e) => { setRoutineCadence(e.target.value); setRoutineSource(""); }}>
-                        {CADENCES.map((cadence) => (
-                          <option key={cadence} value={cadence}>{t(`cleaning.cadence.${cadence}`)}</option>
-                        ))}
-                      </select>
-                      {routineCadence !== "after_use" ? (
-                        <>
-                          <label>{t("cleaning.planDueTime")}</label>
-                          <input type="time" value={routineTime} onChange={(e) => { setRoutineTime(e.target.value); setRoutineSource(""); }} />
-                        </>
-                      ) : null}
-                      <label>{t("cleaning.executedBy")}</label>
-                      <input value={routineExecutedBy} onChange={(e) => setRoutineExecutedBy(e.target.value)} maxLength={120} placeholder={t("cleaning.wizard.defaultExecutedBy")} />
-                      <label>{t("cleaning.checkedBy")}</label>
-                      <input value={routineCheckedBy} onChange={(e) => setRoutineCheckedBy(e.target.value)} maxLength={120} placeholder={t("cleaning.wizard.defaultCheckedBy")} />
-                      {routineSource ? <p className="muted cleaning-hint">{t("cleaning.sourceNote", { source: routineSource })}</p> : null}
-                      <div className="entry-actions">
-                        <button type="submit" disabled={disabled || !routineProcedure}>
-                          {editingRoutineId ? t("connectors.save") : t("cleaning.addRoutine")}
-                        </button>
-                        <button type="button" onClick={closeRoutineForm}>{t("connectors.cancel")}</button>
-                      </div>
-                    </form>
+                      );
+                    })
+                  )}
+                  {isFormHere && ficheTarget ? (
+                    <CleaningFicheEditor
+                      key={ficheTarget.routine?.id || "new"}
+                      t={t}
+                      initial={ficheDraftOf(cat.id, ficheTarget.routine)}
+                      library={procedures}
+                      sharedWith={ficheTarget.routine ? categoriesUsing(ficheTarget.routine.procedure || null, ficheTarget.routine.id) : []}
+                      busy={disabled}
+                      onCancel={() => setFicheTarget(null)}
+                      onSave={(draft, scope) => void onSaveFiche(cat.id, ficheTarget.routine, draft, scope)}
+                    />
                   ) : (
                     <div className="entry-actions">
-                      <button type="button" disabled={disabled} onClick={() => openRoutineForm(cat.id, null)}>
-                        {t("cleaning.addRoutine")}
+                      <button type="button" disabled={disabled || Boolean(ficheTarget)} onClick={() => setFicheTarget({ categoryId: cat.id, routine: null })}>
+                        {t("cleaning.fiche.add")}
                       </button>
                     </div>
                   )}
@@ -1862,6 +1834,36 @@ export function CleaningWorkspace({
 
       {tab === "procedures" ? (
         <div className="grid grid-single">
+          <Panel id="cleaning.siteProducts" t={t} title={t("cleaning.siteProducts.title")}>
+            <p className="muted">{t("cleaning.siteProducts.hint")}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>{t("cleaning.siteProducts.type")}</th>
+                  <th>{t("cleaning.siteProducts.product")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PRODUCT_TYPES.map((type) => (
+                  <tr key={type}>
+                    <td>{productLabel(t, type)}</td>
+                    <td>
+                      <input
+                        value={productDrafts[type] || ""}
+                        maxLength={200}
+                        onChange={(e) => setProductDrafts((current) => ({ ...current, [type]: e.target.value }))}
+                        placeholder={t("cleaning.siteProducts.placeholder")}
+                        aria-label={`${t("cleaning.siteProducts.product")}: ${productLabel(t, type)}`}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="entry-actions">
+              <button type="button" disabled={disabled || !siteId} onClick={() => void onSaveSiteProducts()}>{t("connectors.save")}</button>
+            </div>
+          </Panel>
           <Panel id="cleaning.library.procedures" t={t} title={t("cleaning.procedureTitle")}>
             <p className="muted">{t("cleaning.library.proceduresHint")}</p>
             <form onSubmit={(e) => void onSaveProcedure(e)} className="cleaning-form">
@@ -1885,8 +1887,13 @@ export function CleaningWorkspace({
                 {procedures.map((proc) => (
                   <li key={proc.id}>
                     <strong>{proc.name}</strong>
-                    <CleaningStepsList t={t} steps={toSteps(proc.steps)} />
+                    <CleaningStepsList t={t} steps={toSteps(proc.steps)} siteProducts={siteProducts} />
                     {proc.notes ? <div className="muted">{proc.notes}</div> : null}
+                    <div className="muted">
+                      {categoriesUsing(proc.id).length
+                        ? t("cleaning.fiche.usedBy", { names: categoriesUsing(proc.id).join(", ") })
+                        : t("cleaning.fiche.unused")}
+                    </div>
                     <div className="entry-actions">
                       <button
                         type="button"
