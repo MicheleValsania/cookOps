@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
-import { GuidedCleaningOperation, formatCleaningPhase, type CleaningOperation } from "./GuidedCleaningOperation";
+import { GuidedCleaningOperation, formatCleaningPhase, phaseToStep, type CleaningOperation } from "./GuidedCleaningOperation";
 import {
   EQUIPMENT_TYPE,
   GUIDE_METHODS,
   GUIDE_TYPES,
   SUGGESTED_ELEMENTS,
   guideLang,
+  guideSteps,
   nameKey,
   type GuideType,
 } from "../data/cleaningGuide";
@@ -226,7 +227,7 @@ export function CleaningSetupWizard({
   const withoutCategory = groups.filter((group) => !outcome(group).label);
   const withoutProtocol = groups.filter((group) => outcome(group).label && outcome(group).lines === 0);
   const rememberedProducts = Object.fromEntries(groups.flatMap((group) => operationsFor(group)).flatMap((operation) =>
-    operation.phases.filter((phase) => phase.remember).map((phase) => [phase.use.trim().toLowerCase(), phase.product.trim()]),
+    operation.phases.filter((phase) => phase.remember && phase.product_type).map((phase) => [phase.product_type as string, phase.product.trim()]),
   ));
 
   async function createAll() {
@@ -269,7 +270,7 @@ export function CleaningSetupWizard({
           if (!method) continue;
           opKey = "op.saveCleaningProcedure";
           const methodResult = await createOnce(`guide-method:${method.key}`, "/haccp/cleaning/procedures/", {
-            name: method.name[gl], steps: method.steps[gl], is_active: true,
+            name: method.name[gl], steps: guideSteps(method, gl), is_active: true,
           });
           if (!methodResult?.id) return;
           methodIds[routine.method] = methodResult.id;
@@ -310,7 +311,7 @@ export function CleaningSetupWizard({
           opKey = "op.saveCleaningProcedure";
           const procedure = await createOnce(`method:${operation.id}`, "/haccp/cleaning/procedures/", {
             name: operation.name,
-            steps: operation.phases.map((phase) => formatCleaningPhase(phase, t)),
+            steps: operation.phases.map((phase) => phaseToStep(phase, t)),
             is_active: true,
           });
           if (!procedure?.id) return;

@@ -3233,6 +3233,38 @@ body.has-full-page-panel::after {
   background: var(--accent-soft);
 }
 
+.cleaning-steps-editor {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.cleaning-steps-editor > button {
+  width: auto;
+}
+
+.cleaning-step-row {
+  display: grid;
+  grid-template-columns: 2em minmax(16em, 1fr) minmax(12em, 18em) auto auto;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+
+.cleaning-step-row__number {
+  text-align: right;
+  color: var(--muted, #6b7280);
+}
+
+.cleaning-product-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 0.85em;
+}
+
 .cleaning-warning {
   color: #9a3412;
 }

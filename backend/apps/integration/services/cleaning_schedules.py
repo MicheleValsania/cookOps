@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from apps.integration.services.cleaning_steps import product_types_of, step_texts
 from apps.integration.models import CleaningCadence, CleaningPlan
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
 
@@ -137,7 +138,8 @@ def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
             "cleaning_element_name": element.name,
             "cleaning_category": element.category.name if element.category_id else None,
             "cleaning_procedure": procedure.name if procedure else None,
-            "cleaning_steps": procedure.steps if procedure else [],
+            "cleaning_steps": step_texts(procedure.steps) if procedure else [],
+            "cleaning_products": product_types_of(procedure.steps) if procedure else [],
             "cleaning_routine_id": str(plan.routine_id) if plan.routine_id else None,
             "cleaning_executed_by": plan.routine.executed_by if plan.routine_id else "",
             "cleaning_checked_by": plan.routine.checked_by if plan.routine_id else "",
