@@ -1078,7 +1078,6 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.tracciaNotUpdated": "Piano salvato, ma Traccia non è stato aggiornato: verrà ritentato stanotte.",
     "cleaning.confirmDeletePlan": "Eliminare questo piano? I compiti futuri in Traccia vengono annullati, quelli passati restano nel registro.",
     "cleaning.addElements": "Aggiungi attrezzature",
-    "cleaning.editElement": "Modifica attrezzatura",
     "cleaning.suggestions": "Attrezzature frequenti",
     "cleaning.suggestionsHint": "Per una cucina nuova: tocca quelle che hai, finiscono nella lista da aggiungere.",
     "cleaning.elementZones": "Zone",
@@ -1325,6 +1324,8 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.pnd.productMissing": "Da indicare in «Prodotti del sito»",
     "cleaning.wizard.createdAtSummary": "Sarà creata con il pulsante «Crea il piano» nel riepilogo.",
     "cleaning.wizard.nextSummary": "Avanti: riepilogo",
+    "cleaning.editingInList": "Modifica in corso nella lista qui sotto.",
+    "cleaning.pickerHidden": "{count} attrezzature già in un'altra categoria sono nascoste: togli la spunta qui sopra per vederle e spostarle.",
   },
   fr: {
     "connectors.addInbound": "Ajouter une adresse dédiée",
@@ -2399,7 +2400,6 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.tracciaNotUpdated": "Plan enregistré, mais Traccia n'a pas été mis à jour : nouvel essai cette nuit.",
     "cleaning.confirmDeletePlan": "Supprimer ce plan ? Les tâches futures dans Traccia sont annulées, les passées restent au registre.",
     "cleaning.addElements": "Ajouter des équipements",
-    "cleaning.editElement": "Modifier l'équipement",
     "cleaning.suggestions": "Équipements courants",
     "cleaning.suggestionsHint": "Pour une nouvelle cuisine : touchez ceux que vous avez, ils vont dans la liste à ajouter.",
     "cleaning.elementZones": "Zones",
@@ -2646,6 +2646,8 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.pnd.productMissing": "À indiquer dans « Produits du site »",
     "cleaning.wizard.createdAtSummary": "Sera créée avec le bouton « Créer le plan » au récapitulatif.",
     "cleaning.wizard.nextSummary": "Suivant : récapitulatif",
+    "cleaning.editingInList": "Modification en cours dans la liste ci-dessous.",
+    "cleaning.pickerHidden": "{count} équipements déjà dans une autre catégorie sont masqués : décochez la case ci-dessus pour les voir et les déplacer.",
   },
   en: {
     "connectors.addInbound": "Add a dedicated address",
@@ -3720,7 +3722,6 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.tracciaNotUpdated": "Plan saved, but Traccia was not updated: it will be retried tonight.",
     "cleaning.confirmDeletePlan": "Delete this plan? Future tasks in Traccia are cancelled, past ones stay in the register.",
     "cleaning.addElements": "Add equipment",
-    "cleaning.editElement": "Edit equipment",
     "cleaning.suggestions": "Common equipment",
     "cleaning.suggestionsHint": "For a new kitchen: tap the ones you have, they go to the list to add.",
     "cleaning.elementZones": "Zones",
@@ -3967,6 +3968,8 @@ const messages: Record<Lang, Record<string, string>> = {
     "cleaning.pnd.productMissing": "To be set in «Site products»",
     "cleaning.wizard.createdAtSummary": "Created with the «Create the plan» button in the summary.",
     "cleaning.wizard.nextSummary": "Next: summary",
+    "cleaning.editingInList": "Editing in the list below.",
+    "cleaning.pickerHidden": "{count} pieces of equipment already in another category are hidden: untick the box above to see and move them.",
   },
 };
 
