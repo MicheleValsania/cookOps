@@ -44,3 +44,20 @@ export function cleanSteps(steps: CleaningStep[]): CleaningStep[] {
     .map((step) => ({ text: step.text.trim(), product_type: step.product_type }))
     .filter((step) => step.text || step.product_type);
 }
+
+// The site's commercial product for a kind, with what the chef copied from its sheets.
+export type SiteProduct = {
+  product: string;
+  dilution: string;
+  contact_time: string;
+  technical_sheet_url: string;
+  safety_sheet_url: string;
+};
+
+export const PRODUCT_FIELDS = ["product", "dilution", "contact_time", "technical_sheet_url", "safety_sheet_url"] as const;
+export const EMPTY_PRODUCT: SiteProduct = { product: "", dilution: "", contact_time: "", technical_sheet_url: "", safety_sheet_url: "" };
+
+// Links are shown only when they are web links (the server refuses anything else).
+export function isWebLink(value?: string) {
+  return /^https?:\/\//i.test(value || "");
+}

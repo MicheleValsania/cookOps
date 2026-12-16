@@ -107,6 +107,30 @@ class CategoryProtocolTests(APITestCase):
         self.assertEqual(self.client.get(foreign_url).status_code, 404)
         self.assertEqual(self.client.patch(foreign_url, payload, format="json").status_code, 404)
 
+    def test_site_products_keep_sheet_details_and_can_be_removed(self):
+        url = f"/api/v1/haccp/cleaning/sites/{self.site.id}/product-habits/"
+        row = {
+            "usage": "detergent_disinfectant",
+            "product": "Bactalim PAE",
+            "dilution": "Prêt à l'emploi",
+            "contact_time": "5 min",
+            "technical_sheet_url": "https://example.com/ft.pdf",
+            "safety_sheet_url": "https://example.com/fds.pdf",
+        }
+        saved = self.client.patch(url, [row], format="json")
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(saved.json(), {"detergent_disinfectant": "Bactalim PAE"})
+        self.assertEqual(self.client.get(f"{url}?detail=1").json(), [row])
+        # A product change without details keeps the details already there.
+        self.client.patch(url, [{"usage": "detergent_disinfectant", "product": "Bactalim PAE 750 ml"}], format="json")
+        detail = self.client.get(f"{url}?detail=1").json()[0]
+        self.assertEqual((detail["product"], detail["contact_time"]), ("Bactalim PAE 750 ml", "5 min"))
+        # Only web links.
+        bad = self.client.patch(url, [{**row, "safety_sheet_url": "javascript:alert(1)"}], format="json")
+        self.assertEqual(bad.status_code, 400)
+        # An empty product removes the row.
+        self.assertEqual(self.client.patch(url, [{"usage": "detergent_disinfectant", "product": ""}], format="json").json(), {})
+
     def test_an_element_gets_one_plan_per_routine_and_zone(self):
         self.add_routine(self.wipe, "daily")
         self.add_routine(self.full, "weekly", "15:00", executed_by="Commis", checked_by="Chef", source_note="GBPH 2015 p. 22")

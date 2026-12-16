@@ -3355,6 +3355,16 @@ body.has-full-page-panel::after {
   border-top: 1px solid var(--line, #cbd5e1);
 }
 
+.cleaning-products-table input {
+  min-width: 8em;
+}
+
+.cleaning-link-cell {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .cleaning-warning {
   color: #9a3412;
 }

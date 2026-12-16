@@ -3,7 +3,7 @@ import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
 import { CleaningStepsEditor, CleaningStepsList, productLabel } from "./CleaningStepsEditor";
 import { CADENCES, CleaningFicheEditor, CleaningFicheView, sameSteps, type FicheDraft, type FicheScope } from "./CleaningFicheEditor";
-import { PRODUCT_TYPES, cleanSteps, toSteps, type CleaningStep } from "../data/cleaningProducts";
+import { EMPTY_PRODUCT, PRODUCT_FIELDS, PRODUCT_TYPES, cleanSteps, isWebLink, toSteps, type CleaningStep, type SiteProduct } from "../data/cleaningProducts";
 import { CleaningSetupWizard } from "./CleaningSetupWizard";
 import { CleaningPndView } from "./CleaningPndView";
 import { SUGGESTED_ELEMENTS, nameKey } from "../data/cleaningGuide";
@@ -194,9 +194,13 @@ export function CleaningWorkspace({
 
   // Cleaning sheet ("fiche") being written in a category card: a new one (routine null) or an existing one.
   const [ficheTarget, setFicheTarget] = useState<{ categoryId: string; routine: CleaningRoutine | null } | null>(null);
-  // Commercial product the site uses for each kind of product (kind → name).
-  const [siteProducts, setSiteProducts] = useState<Record<string, string>>({});
-  const [productDrafts, setProductDrafts] = useState<Record<string, string>>({});
+  // The site's product for each kind of product, with what the chef copied from its sheets.
+  const [productRows, setProductRows] = useState<Record<string, SiteProduct>>({});
+  const [productDrafts, setProductDrafts] = useState<Record<string, SiteProduct>>({});
+  const siteProducts = useMemo(
+    () => Object.fromEntries(Object.entries(productRows).map(([type, row]) => [type, row.product])),
+    [productRows],
+  );
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   // Category card: picking equipment to attach to the category.
   const [pickerCategoryId, setPickerCategoryId] = useState("");
@@ -239,12 +243,8 @@ export function CleaningWorkspace({
       if (elementsRes.ok) setElements(Array.isArray(elementsBody) ? elementsBody : []);
       if (plansRes.ok) setPlans(Array.isArray(plansBody) ? plansBody : []);
       // The site's commercial products are a convenience: the page works without them.
-      const productsRes = await apiFetch(`/haccp/cleaning/sites/${encodeURIComponent(siteId)}/product-habits/`).catch(() => null);
-      if (productsRes?.ok) {
-        const productsBody = (await readBody(productsRes)) || {};
-        setSiteProducts(productsBody);
-        setProductDrafts(productsBody);
-      }
+      const productsRes = await apiFetch(`/haccp/cleaning/sites/${encodeURIComponent(siteId)}/product-habits/?detail=1`).catch(() => null);
+      if (productsRes?.ok) applyProductRows(await readBody(productsRes));
     } catch (err) {
       notifyCaught("op.loadCleaning", err);
     } finally {
@@ -927,10 +927,30 @@ export function CleaningWorkspace({
     }
   }
 
+  function applyProductRows(body: unknown) {
+    const rows = Object.fromEntries(
+      (Array.isArray(body) ? (body as Array<SiteProduct & { usage: string }>) : []).map(({ usage, ...row }) => [usage, { ...EMPTY_PRODUCT, ...row }]),
+    );
+    setProductRows(rows);
+    setProductDrafts(rows);
+  }
+
+  // Only the rows that changed are sent; an emptied product removes the row.
   async function onSaveSiteProducts() {
     const rows = Object.entries(productDrafts)
-      .map(([usage, product]) => ({ usage, product: product.trim() }))
-      .filter((row) => row.product && row.product !== siteProducts[row.usage]);
+      .map(([usage, row]) => ({
+        usage,
+        product: row.product.trim(),
+        dilution: row.dilution.trim(),
+        contact_time: row.contact_time.trim(),
+        technical_sheet_url: row.technical_sheet_url.trim(),
+        safety_sheet_url: row.safety_sheet_url.trim(),
+      }))
+      .filter((row) => {
+        const saved = productRows[row.usage];
+        if (!saved) return Boolean(row.product);
+        return PRODUCT_FIELDS.some((field) => row[field] !== saved[field]);
+      });
     if (!rows.length) return;
     setIsSaving(true);
     try {
@@ -943,8 +963,8 @@ export function CleaningWorkspace({
         notifyFailure("op.saveSiteProducts", body);
         return;
       }
-      setSiteProducts(body || {});
-      setProductDrafts(body || {});
+      const detailRes = await apiFetch(`/haccp/cleaning/sites/${encodeURIComponent(siteId)}/product-habits/?detail=1`);
+      if (detailRes.ok) applyProductRows(await readBody(detailRes));
       notifyOk(t("cleaning.siteProducts.saved"));
     } catch (err) {
       notifyCaught("op.saveSiteProducts", err);
@@ -1299,7 +1319,7 @@ export function CleaningWorkspace({
                 elements={elements}
                 categories={categories}
                 procedures={procedures}
-                siteProducts={siteProducts}
+                siteProducts={productRows}
                 noZoneLabel={t("cleaning.noZone")}
               />
             </Panel>
@@ -1866,30 +1886,59 @@ export function CleaningWorkspace({
         <div className="grid grid-single">
           <Panel id="cleaning.siteProducts" t={t} title={t("cleaning.siteProducts.title")}>
             <p className="muted">{t("cleaning.siteProducts.hint")}</p>
-            <table>
+            <table className="cleaning-products-table">
               <thead>
                 <tr>
                   <th>{t("cleaning.siteProducts.type")}</th>
                   <th>{t("cleaning.siteProducts.product")}</th>
+                  <th>{t("cleaning.siteProducts.dilution")}</th>
+                  <th>{t("cleaning.siteProducts.contactTime")}</th>
+                  <th>{t("cleaning.siteProducts.technicalSheet")}</th>
+                  <th>{t("cleaning.siteProducts.safetySheet")}</th>
                 </tr>
               </thead>
               <tbody>
-                {PRODUCT_TYPES.map((type) => (
-                  <tr key={type}>
-                    <td>{productLabel(t, type)}</td>
-                    <td>
-                      <input
-                        value={productDrafts[type] || ""}
-                        maxLength={200}
-                        onChange={(e) => setProductDrafts((current) => ({ ...current, [type]: e.target.value }))}
-                        placeholder={t("cleaning.siteProducts.placeholder")}
-                        aria-label={`${t("cleaning.siteProducts.product")}: ${productLabel(t, type)}`}
-                      />
-                    </td>
-                  </tr>
-                ))}
+                {PRODUCT_TYPES.map((type) => {
+                  const row = productDrafts[type] || EMPTY_PRODUCT;
+                  const set = (patch: Partial<SiteProduct>) =>
+                    setProductDrafts((current) => ({ ...current, [type]: { ...(current[type] || EMPTY_PRODUCT), ...patch } }));
+                  const label = productLabel(t, type);
+                  return (
+                    <tr key={type}>
+                      <td>{label}</td>
+                      <td>
+                        <input value={row.product} maxLength={200} onChange={(e) => set({ product: e.target.value })} placeholder={t("cleaning.siteProducts.placeholder")} aria-label={`${t("cleaning.siteProducts.product")}: ${label}`} />
+                      </td>
+                      <td>
+                        <input value={row.dilution} maxLength={120} disabled={!row.product.trim()} onChange={(e) => set({ dilution: e.target.value })} placeholder={t("cleaning.siteProducts.dilutionPlaceholder")} aria-label={`${t("cleaning.siteProducts.dilution")}: ${label}`} />
+                      </td>
+                      <td>
+                        <input value={row.contact_time} maxLength={80} disabled={!row.product.trim()} onChange={(e) => set({ contact_time: e.target.value })} placeholder={t("cleaning.siteProducts.contactTimePlaceholder")} aria-label={`${t("cleaning.siteProducts.contactTime")}: ${label}`} />
+                      </td>
+                      {(["technical_sheet_url", "safety_sheet_url"] as const).map((field) => (
+                        <td key={field}>
+                          <div className="cleaning-link-cell">
+                            <input
+                              type="url"
+                              value={row[field]}
+                              maxLength={500}
+                              disabled={!row.product.trim()}
+                              onChange={(e) => set({ [field]: e.target.value })}
+                              placeholder="https://"
+                              aria-label={`${t(field === "technical_sheet_url" ? "cleaning.siteProducts.technicalSheet" : "cleaning.siteProducts.safetySheet")}: ${label}`}
+                            />
+                            {isWebLink(productRows[type]?.[field]) ? (
+                              <a href={productRows[type]![field]} target="_blank" rel="noopener noreferrer">{t("cleaning.siteProducts.open")}</a>
+                            ) : null}
+                          </div>
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+            <p className="muted cleaning-hint">{t("cleaning.siteProducts.sheetsHint")}</p>
             <div className="entry-actions">
               <button type="button" disabled={disabled || !siteId} onClick={() => void onSaveSiteProducts()}>{t("connectors.save")}</button>
             </div>
