@@ -511,6 +511,7 @@ li {
 .auth-form input:focus { outline: 3px solid rgba(156, 198, 102, 0.25); border-color: #789c45; }
 .auth-form small { color: #75818b; font-size: 0.72rem; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .auth-error { margin: 0; padding: 11px 13px; border-radius: 10px; background: #fff0ed; color: #9c2f24; font-size: 0.84rem; }
+.nav-readonly-badge { align-self: center; padding: 4px 10px; border-radius: 999px; background: #eef2f6; color: #3d4f61; font-size: 0.8rem; font-weight: 600; }
 .auth-info { margin: 0; padding: 11px 13px; border-radius: 10px; background: #eef5f1; color: #24543d; font-size: 0.84rem; }
 .auth-legacy-link { justify-self: center; padding: 8px; color: #53697c; text-decoration: underline; text-underline-offset: 4px; }
 .auth-footer { margin-top: auto; padding-top: 20px; color: #71808d; font-size: 0.72rem; }
@@ -3643,3 +3644,9 @@ p.cleaning-warning {
 .team-pending li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 10px; border: 1px solid #e8ecef; border-radius: 10px; }
 .team-pending li button { width: auto; margin-left: auto; }
 .team-pending small { color: #6b7884; }
+.team-name-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.team-rename { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.team-rename input { width: 9rem; }
+.team-rename button { width: auto; margin: 0; padding: 5px 10px; }
+.team-rename-btn { display: block; width: auto; margin: 2px 0 0; padding: 0; font-size: 0.8rem; }
+.team-rename-btn { background: none; border: 0; color: #3d5a73; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
