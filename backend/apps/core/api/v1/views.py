@@ -11,6 +11,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
 from rest_framework import status
@@ -269,6 +270,16 @@ class SiteListView(APIView):
         return Response(SiteSerializer(site).data, status=status.HTTP_201_CREATED)
 
 
+# The phrase is shown in the user's language; any supported language is accepted, ignoring case and accents.
+SITE_DELETE_CONFIRMATIONS = {"ELIMINA DEFINITIVAMENTE", "SUPPRIMER DEFINITIVEMENT", "DELETE PERMANENTLY"}
+
+
+def _normalize_confirmation(value) -> str:
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return " ".join(text.upper().split())
+
+
 class SiteDetailView(APIView):
     def patch(self, request, site_id):
         site = get_object_or_404(Site, id=site_id, organization_id=request.user.organization_id)
@@ -279,13 +290,32 @@ class SiteDetailView(APIView):
 
     def delete(self, request, site_id):
         site = get_object_or_404(Site, id=site_id, organization_id=request.user.organization_id)
-        confirmation = (request.data or {}).get("confirm_text", "")
-        if confirmation != "ELIMINA DEFINITIVAMENTE":
+        confirmation = _normalize_confirmation((request.data or {}).get("confirm_text", ""))
+        if confirmation not in SITE_DELETE_CONFIRMATIONS:
             return Response(
-                {"detail": "Conferma non valida. Digita ELIMINA DEFINITIVAMENTE per eliminare il punto vendita."},
+                {
+                    "code": "invalid_confirmation",
+                    "detail": "Invalid confirmation. Type the phrase shown in the dialog to delete the site.",
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        site.delete()
+        try:
+            with transaction.atomic():
+                site.delete()
+        except ProtectedError as exc:
+            # Invoices, receipts, documents, lots, sales... must be kept: the site can only be deactivated.
+            blocking = {}
+            for obj in exc.protected_objects:
+                label = obj._meta.label_lower
+                blocking[label] = blocking.get(label, 0) + 1
+            return Response(
+                {
+                    "code": "site_has_records",
+                    "detail": "This site has records that must be kept; deactivate it instead.",
+                    "blocking": blocking,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
