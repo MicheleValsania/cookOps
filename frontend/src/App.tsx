@@ -2126,7 +2126,24 @@ function App() {
       body: JSON.stringify({ confirm_text: deleteConfirmText }),
     });
     if (!res.ok) {
-      const body = await res.json();
+      const body = await res.json().catch(() => null);
+      if (body?.code === "site_has_records") {
+        // Invoices, receipts, documents... must be kept: say what blocks and point to deactivation.
+        const records = Object.entries((body.blocking || {}) as Record<string, number>)
+          .map(([model, count]) => {
+            const key = `deleteSite.record.${model}`;
+            const label = t(key);
+            return `${count} ${label === key ? model : label}`;
+          })
+          .join(", ");
+        notifyError(t("deleteSite.hasRecords", { name: siteToDelete.name, records }));
+        closeDeleteSiteDialog();
+        return;
+      }
+      if (body?.code === "invalid_confirmation") {
+        notifyError(t("deleteSite.invalidConfirmation", { phrase: t("deleteSite.confirmText") }));
+        return;
+      }
       notifyFailure("op.deleteSite", body);
       return;
     }
@@ -7821,6 +7838,7 @@ function App() {
             <p className="muted">
               {t("deleteSite.descStart")} <strong>{siteToDelete.name}</strong>.
             </p>
+            <p className="muted">{t("deleteSite.onlyEmpty")}</p>
             <p className="muted">{t("deleteSite.confirmPrompt")} <strong>{t("deleteSite.confirmText")}</strong></p>
             <input
               value={deleteConfirmText}
@@ -7831,7 +7849,7 @@ function App() {
               type="button"
               className="danger-btn"
               onClick={onHardDeleteSite}
-              disabled={deleteConfirmText !== t("deleteSite.confirmText")}
+              disabled={normalizeSearchText(deleteConfirmText).replace(/\s+/g, " ") !== normalizeSearchText(t("deleteSite.confirmText"))}
             >
               {t("deleteSite.deleteForever")}
             </button>
