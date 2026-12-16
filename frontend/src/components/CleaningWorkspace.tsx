@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
 import { CleaningStepsEditor, CleaningStepsList, productLabel } from "./CleaningStepsEditor";
@@ -182,6 +182,8 @@ export function CleaningWorkspace({
 
   // Element form (new or edit) and suggestions
   const [editingElementId, setEditingElementId] = useState("");
+  // The row (zone group + element) where the edit form opens, next to the button that was clicked.
+  const [editingRowKey, setEditingRowKey] = useState("");
   const [elementName, setElementName] = useState("");
   const [elementCategory, setElementCategory] = useState("");
   const [elementProcedure, setElementProcedure] = useState("");
@@ -584,6 +586,7 @@ export function CleaningWorkspace({
 
   function resetElementForm() {
     setEditingElementId("");
+    setEditingRowKey("");
     setElementName("");
     setElementCategory("");
     setElementProcedure("");
@@ -592,8 +595,9 @@ export function CleaningWorkspace({
     setElementQuantity(1);
   }
 
-  function openEditElement(element: CleaningElement) {
+  function openEditElement(element: CleaningElement, rowKey: string) {
     setEditingElementId(element.id);
+    setEditingRowKey(rowKey);
     setElementName(element.name);
     setElementCategory(element.category || "");
     setElementProcedure(element.procedure || "");
@@ -1465,16 +1469,13 @@ export function CleaningWorkspace({
           <Panel
             id="cleaning.elements.form"
             t={t}
-            title={editingElementId ? t("cleaning.editElement") : t("cleaning.addElements")}
+            title={t("cleaning.addElements")}
             canExpand={false}
           >
+            {editingElementId ? (
+              <p className="muted">{t("cleaning.editingInList")}</p>
+            ) : (
             <form onSubmit={(e) => void onSaveElements(e)} className="cleaning-form">
-              {editingElementId ? (
-                <>
-                  <label>{t("cleaning.elementName")}</label>
-                  <input value={elementName} onChange={(e) => setElementName(e.target.value)} maxLength={200} />
-                </>
-              ) : (
                 <>
                   <label>{t("cleaning.elementSearch")}</label>
                   <p className="muted cleaning-hint">{t("cleaning.elementSearchHint")}</p>
@@ -1577,11 +1578,9 @@ export function CleaningWorkspace({
                     </details>
                   ) : null}
                 </>
-              )}
               <label>{t("cleaning.elementZones")}</label>
               {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
-              {!editingElementId ? (
-                <>
+              <>
                   <label>{t("cleaning.quantity")}</label>
                   <input
                     type="number"
@@ -1592,8 +1591,7 @@ export function CleaningWorkspace({
                     className="cleaning-quantity"
                   />
                   <p className="muted cleaning-hint">{t("cleaning.quantityHint")}</p>
-                </>
-              ) : null}
+              </>
               <label>{t("cleaning.elementCategory")}</label>
               <select value={elementCategory} onChange={(e) => setElementCategory(e.target.value)}>
                 <option value="">{t("cleaning.noneOption")}</option>
@@ -1615,20 +1613,19 @@ export function CleaningWorkspace({
               </select>
               <div className="entry-actions">
                 <button type="submit" disabled={disabled || (!elementName.trim() && pendingNames.length === 0)}>
-                  {editingElementId
-                    ? t("connectors.save")
-                    : t("cleaning.addCount", {
+                  {t("cleaning.addCount", {
                         count:
                           withName(pendingNames, elementName).length *
                           Math.max(1, elementZoneIds.length) *
                           Math.max(1, Math.min(20, Math.floor(elementQuantity) || 1)),
                       })}
                 </button>
-                {editingElementId || pendingNames.length || elementName ? (
+                {pendingNames.length || elementName ? (
                   <button type="button" onClick={resetElementForm}>{t("connectors.cancel")}</button>
                 ) : null}
               </div>
             </form>
+            )}
           </Panel>
 
           <Panel id="cleaning.elements.table" t={t} title={t("cleaning.elementsTitle")}>
@@ -1658,14 +1655,21 @@ export function CleaningWorkspace({
                     <th colSpan={5}>{group.label} <span className="muted">({group.items.length})</span></th>
                   </tr>
                   {group.items.map((element) => (
-                    <tr key={`${group.key}-${element.id}`}>
+                    <Fragment key={`${group.key}-${element.id}`}>
+                    <tr>
                       <td>{element.name}</td>
                       <td>{element.areas.map((area) => area.sector_name).join(", ") || "-"}</td>
                       <td>{categoryName_(element.category) || <span className="cleaning-warning">{t("cleaning.uncategorized")}</span>}</td>
                       <td>{plansCount(element.id)}</td>
                       <td>
                         <div className="entry-actions">
-                          <button type="button" onClick={() => openEditElement(element)} disabled={disabled}>{t("action.edit")}</button>
+                          <button
+                            type="button"
+                            onClick={() => openEditElement(element, `${group.key}-${element.id}`)}
+                            disabled={disabled || Boolean(editingElementId)}
+                          >
+                            {t("action.edit")}
+                          </button>
                           <button
                             type="button"
                             onClick={() => void onAddUnit(element)}
@@ -1680,6 +1684,42 @@ export function CleaningWorkspace({
                         </div>
                       </td>
                     </tr>
+                    {editingRowKey === `${group.key}-${element.id}` ? (
+                      <tr className="cleaning-edit-row">
+                        <td colSpan={5}>
+                          <form onSubmit={(e) => void onSaveElements(e)} className="cleaning-form">
+                            <label>{t("cleaning.elementName")}</label>
+                            <input value={elementName} onChange={(e) => setElementName(e.target.value)} maxLength={200} autoFocus />
+                            <label>{t("cleaning.elementZones")}</label>
+                            {zoneCheckboxes(elementZoneIds, setElementZoneIds)}
+                            <label>{t("cleaning.elementCategory")}</label>
+                            <select value={elementCategory} onChange={(e) => setElementCategory(e.target.value)}>
+                              <option value="">{t("cleaning.noneOption")}</option>
+                              {categories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>{cat.name}</option>
+                              ))}
+                            </select>
+                            {protocolText(elementCategory) ? (
+                              <p className="cleaning-selection">{t("cleaning.protocolWillApply", { protocol: protocolText(elementCategory) })}</p>
+                            ) : (
+                              <p className="muted cleaning-hint">{t("cleaning.categoryHint")}</p>
+                            )}
+                            <label>{t("cleaning.singleProcedure")}</label>
+                            <select value={elementProcedure} onChange={(e) => setElementProcedure(e.target.value)}>
+                              <option value="">{t("cleaning.noneOption")}</option>
+                              {procedures.map((proc) => (
+                                <option key={proc.id} value={proc.id}>{proc.name}</option>
+                              ))}
+                            </select>
+                            <div className="entry-actions">
+                              <button type="submit" disabled={disabled || !elementName.trim()}>{t("connectors.save")}</button>
+                              <button type="button" onClick={resetElementForm}>{t("connectors.cancel")}</button>
+                            </div>
+                          </form>
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
                   ))}
                 </tbody>
                 ))}
@@ -1725,6 +1765,8 @@ export function CleaningWorkspace({
                   items: group.items.filter((element) => element.category !== cat.id && (!pickerOnlyFree || !element.category)),
                 }))
                 .filter((group) => group.items.length > 0);
+              // Equipment already in another category, hidden while "only those without category" is on.
+              const hiddenInPicker = elements.filter((element) => element.category && element.category !== cat.id).length;
               return (
                 <Panel
                   key={cat.id}
@@ -1789,6 +1831,9 @@ export function CleaningWorkspace({
                         <input type="checkbox" checked={pickerOnlyFree} onChange={(e) => setPickerOnlyFree(e.target.checked)} />
                         {t("cleaning.pickerOnlyFree")}
                       </label>
+                      {pickerOnlyFree && hiddenInPicker ? (
+                        <p className="muted cleaning-hint">{t("cleaning.pickerHidden", { count: hiddenInPicker })}</p>
+                      ) : null}
                       {pickable.length === 0 ? (
                         <p className="muted">{t("cleaning.pickerNothing")}</p>
                       ) : (
