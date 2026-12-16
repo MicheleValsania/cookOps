@@ -1,4 +1,6 @@
-﻿const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1")
+﻿import { getInitialLang, t as translate } from "../i18n";
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1")
   .toString()
   .trim();
 
@@ -119,7 +121,8 @@ export function registerOrganization(payload: {
 export type InvitationInfo = {
   organization: string;
   email: string;
-  name: string;
+  firstName: string;
+  lastName: string;
   role: string;
   accountExists: boolean;
 };
@@ -156,15 +159,16 @@ export async function getInvitation(token: string): Promise<PublicAuthOutcome<In
     value: {
       organization: String(body.organization ?? ""),
       email: String(body.email ?? ""),
-      name: String(body.name ?? ""),
+      firstName: String(body.first_name ?? ""),
+      lastName: String(body.last_name ?? ""),
       role: String(body.role ?? ""),
       accountExists: body.account_exists === true,
     },
   };
 }
 
-export function acceptInvitation(token: string, name: string, password: string): Promise<AuthResult> {
-  return authenticate("/auth/invitations/accept", { token, name, password });
+export function acceptInvitation(token: string, firstName: string, lastName: string, password: string): Promise<AuthResult> {
+  return authenticate("/auth/invitations/accept", { token, first_name: firstName, last_name: lastName, password });
 }
 
 const JSON_POST = (payload: Record<string, string>): RequestInit => ({
@@ -204,5 +208,19 @@ export async function apiFetch(path: string, init: RequestInit = {}, includeJson
     clearAccessToken();
     window.location.reload();
   }
+  if (response.status === 403) return explainRoleRefusal(response);
   return response;
+}
+
+// A refusal because of the person's role carries the server's English detail: every screen shows the
+// detail, so it is replaced here, once, by the sentence in the person's language.
+async function explainRoleRefusal(response: Response): Promise<Response> {
+  const body = await response.clone().json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || body.code !== "role_forbidden") return response;
+  const detail = translate(getInitialLang(), "error.roleForbidden");
+  return new Response(JSON.stringify({ ...body, detail }), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }

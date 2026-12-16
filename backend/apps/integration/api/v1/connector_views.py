@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.api.permissions import ADMIN_ROLES
 from apps.core.api.tenancy import organization_id_for
 from apps.integration.api.v1.serializers import InvoiceConnectorSerializer
 from apps.integration.models import ConnectorKind, InvoiceConnector
@@ -20,6 +21,9 @@ def _tenant_connectors(request):
 
 
 class InvoiceConnectorListCreateView(APIView):
+    # Mailbox settings and dedicated addresses: owners and admins. Managers may run a connector.
+    write_roles = ADMIN_ROLES
+
     def get(self, request):
         return Response(InvoiceConnectorSerializer(_tenant_connectors(request), many=True).data)
 
@@ -31,6 +35,8 @@ class InvoiceConnectorListCreateView(APIView):
 
 
 class InvoiceConnectorDetailView(APIView):
+    write_roles = ADMIN_ROLES
+
     def get(self, request, connector_id):
         connector = get_object_or_404(_tenant_connectors(request), id=connector_id)
         return Response(InvoiceConnectorSerializer(connector).data)
@@ -63,6 +69,8 @@ class InvoiceConnectorRunView(APIView):
 
 
 class InvoiceConnectorRegenerateAddressView(APIView):
+    write_roles = ADMIN_ROLES
+
     """New random address for a dedicated-address source: whoever knows the old one is cut off."""
 
     def post(self, request, connector_id):

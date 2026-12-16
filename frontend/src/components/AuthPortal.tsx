@@ -32,6 +32,8 @@ type Copy = {
   email: string;
   password: string;
   name: string;
+  firstName: string;
+  lastName: string;
   organization: string;
   invite: string;
   passwordHint: string;
@@ -85,6 +87,8 @@ const copy: Record<Lang, Copy> = {
     email: "Email professionale",
     password: "Password",
     name: "Nome e cognome",
+    firstName: "Nome",
+    lastName: "Cognome",
     organization: "Nome dell'organizzazione",
     invite: "Codice d'invito",
     passwordHint: "Almeno 12 caratteri.",
@@ -147,6 +151,8 @@ const copy: Record<Lang, Copy> = {
     email: "E-mail professionnel",
     password: "Mot de passe",
     name: "Nom et prénom",
+    firstName: "Prénom",
+    lastName: "Nom",
     organization: "Nom de l'organisation",
     invite: "Code d'invitation",
     passwordHint: "12 caractères minimum.",
@@ -209,6 +215,8 @@ const copy: Record<Lang, Copy> = {
     email: "Work email",
     password: "Password",
     name: "Full name",
+    firstName: "First name",
+    lastName: "Last name",
     organization: "Organisation name",
     invite: "Invitation code",
     passwordHint: "At least 12 characters.",
@@ -282,6 +290,8 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated, authLi
   const [password, setPassword] = useState("");
   const [passwordAgain, setPasswordAgain] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
@@ -306,7 +316,8 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated, authLi
       if (result.ok) {
         setInvitation(result.value);
         setEmail(result.value.email);
-        setDisplayName(result.value.name);
+        setFirstName(result.value.firstName);
+        setLastName(result.value.lastName);
       } else if (result.reason === "invalid_link") {
         setLinkInvalid(true);
       } else {
@@ -357,7 +368,7 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated, authLi
     const result = mode === "register"
       ? await registerOrganization({ email, password, displayName, organizationName, inviteCode })
       : mode === "invite"
-        ? await acceptInvitation(authLink?.token ?? "", displayName, password)
+        ? await acceptInvitation(authLink?.token ?? "", firstName, lastName, password)
         : mode === "legacy"
           ? await loginWithLegacyPassword(password)
           : await loginWithAccount(email, password);
@@ -448,9 +459,13 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated, authLi
           ) : (
           <form className="auth-form" onSubmit={submit}>
             {mode === "invite" && invitation ? <p className="auth-info">{c.inviteRole} <strong>{c.roles[invitation.role] ?? invitation.role}</strong></p> : null}
-            {mode === "register" || (mode === "invite" && !invitation?.accountExists) ? (
+            {mode === "register" ? (
               <label>{c.name}<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>
             ) : null}
+            {mode === "invite" && !invitation?.accountExists ? <>
+              <label>{c.firstName}<input value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" required /></label>
+              <label>{c.lastName}<input value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" required /></label>
+            </> : null}
             {mode === "register" ? (
               <label>{c.organization}<input value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} autoComplete="organization" required /></label>
             ) : null}

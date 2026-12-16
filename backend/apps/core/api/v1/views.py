@@ -27,6 +27,7 @@ from apps.core.api.v1.serializers import (
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
 from apps.core import org_settings
 from apps.core.services import outbound_email
+from apps.core.api.permissions import ADMIN_ROLES
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.core.services.order_proposal import build_order_proposal, parse_need_lines
 from apps.core.services.service_order_list import FichesUnavailable, PlannedDish, build_service_order_list
@@ -258,6 +259,8 @@ class AuthStatusView(APIView):
 
 
 class SiteListView(APIView):
+    write_roles = ADMIN_ROLES
+
     def get(self, request):
         include_inactive = request.query_params.get("include_inactive") in {"1", "true", "True"}
         queryset = Site.objects.filter(organization_id=request.user.organization_id)
@@ -284,6 +287,8 @@ def _normalize_confirmation(value) -> str:
 
 
 class SiteDetailView(APIView):
+    write_roles = ADMIN_ROLES
+
     def patch(self, request, site_id):
         site = get_object_or_404(Site, id=site_id, organization_id=request.user.organization_id)
         serializer = SiteWriteSerializer(site, data=request.data, partial=True)
@@ -814,6 +819,9 @@ class ServiceOrderProposalView(APIView):
 
 
 class OrganizationSettingsView(APIView):
+    # Organization options (e.g. "subtract the stock" in orders) are set by owners and admins.
+    write_roles = ADMIN_ROLES
+
     """GET / PATCH the working preferences of the current organization (allowed keys only)."""
 
     def _organization(self, request):

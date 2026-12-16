@@ -40,7 +40,11 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def create_invitation(*, organization, email: str, display_name: str, role: str, invited_by=None):
+def clean_name(value) -> str:
+    return " ".join(str(value or "").split())[:150]
+
+
+def create_invitation(*, organization, email: str, first_name: str, last_name: str, role: str, invited_by=None):
     """New invitation; earlier pending invitations for the same e-mail are revoked. Returns (invitation, token)."""
     now = timezone.now()
     StaffInvitation.objects.filter(
@@ -50,7 +54,9 @@ def create_invitation(*, organization, email: str, display_name: str, role: str,
     invitation = StaffInvitation.objects.create(
         organization=organization,
         email=email,
-        display_name=display_name,
+        display_name=f"{first_name} {last_name}".strip(),
+        first_name=first_name,
+        last_name=last_name,
         role=role,
         token_hash=hash_token(token),
         expires_at=now + timedelta(seconds=settings.COOKOPS_INVITATION_TTL_SECONDS),
@@ -107,13 +113,12 @@ def set_new_pin(membership) -> str:
     return pin
 
 
-def create_operator(*, organization, display_name: str):
+def create_operator(*, organization, first_name: str, last_name: str):
     """Kitchen-only member: no e-mail and no usable password, so no way to sign in on a computer."""
-    parts = display_name.split(maxsplit=1)
     user = get_user_model()(
         username=f"{OPERATOR_USERNAME_PREFIX}{uuid.uuid4().hex}",
-        first_name=parts[0][:150],
-        last_name=(parts[1] if len(parts) > 1 else "")[:150],
+        first_name=first_name,
+        last_name=last_name,
     )
     user.set_unusable_password()
     user.save()

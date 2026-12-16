@@ -9,6 +9,8 @@ type Role = "owner" | "admin" | "manager" | "operator" | "viewer";
 type Member = {
   id: string;
   name: string;
+  first_name: string;
+  last_name: string;
   email: string | null;
   role: Role;
   is_active: boolean;
@@ -50,10 +52,13 @@ type Props = {
 export default function TeamWorkspace({ t, lang, notify }: Props) {
   const [team, setTeam] = useState<Team | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [inviteName, setInviteName] = useState("");
+  const [inviteFirst, setInviteFirst] = useState("");
+  const [inviteLast, setInviteLast] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("manager");
-  const [operatorName, setOperatorName] = useState("");
+  const [operatorFirst, setOperatorFirst] = useState("");
+  const [operatorLast, setOperatorLast] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; first: string; last: string } | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -107,11 +112,13 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
     event.preventDefault();
     const body = await call("team.op.invite", "/team/invitations/", {
       method: "POST",
-      body: JSON.stringify({ name: inviteName.trim(), email: inviteEmail.trim(), role: inviteRole, lang }),
+      body: JSON.stringify({ first_name: inviteFirst.trim(), last_name: inviteLast.trim(), email: inviteEmail.trim(), role: inviteRole, lang }),
     });
     if (!body) return;
-    setRevealed({ kind: "invite", name: inviteName.trim() || inviteEmail.trim(), value: String(body.link), emailSent: body.email_sent === true });
-    setInviteName("");
+    const invitedName = `${inviteFirst.trim()} ${inviteLast.trim()}`.trim();
+    setRevealed({ kind: "invite", name: invitedName || inviteEmail.trim(), value: String(body.link), emailSent: body.email_sent === true });
+    setInviteFirst("");
+    setInviteLast("");
     setInviteEmail("");
     await load();
   };
@@ -120,11 +127,12 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
     event.preventDefault();
     const body = await call("team.op.addOperator", "/team/operators/", {
       method: "POST",
-      body: JSON.stringify({ name: operatorName }),
+      body: JSON.stringify({ first_name: operatorFirst.trim(), last_name: operatorLast.trim() }),
     });
     if (!body) return;
-    setRevealed({ kind: "pin", name: operatorName.trim(), value: String(body.pin) });
-    setOperatorName("");
+    setRevealed({ kind: "pin", name: `${operatorFirst.trim()} ${operatorLast.trim()}`.trim(), value: String(body.pin) });
+    setOperatorFirst("");
+    setOperatorLast("");
     await load();
   };
 
@@ -149,6 +157,19 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
     if (change.is_active === false && !window.confirm(t("team.confirmDeactivate", { name: member.name }))) return;
     const body = await call("team.op.update", `/team/members/${member.id}/`, { method: "PATCH", body: JSON.stringify(change) });
     if (!body) return;
+    notify("ok", t("team.saved"));
+    await load();
+  };
+
+  const saveName = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!renaming) return;
+    const body = await call("team.op.update", `/team/members/${renaming.id}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ first_name: renaming.first.trim(), last_name: renaming.last.trim() }),
+    });
+    if (!body) return;
+    setRenaming(null);
     notify("ok", t("team.saved"));
     await load();
   };
@@ -199,7 +220,10 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
         <form className="team-card" onSubmit={invite}>
           <h3>{t("team.inviteTitle")}</h3>
           <p className="muted">{t("team.inviteHelp")}</p>
-          <label>{t("team.name")}<input value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" /></label>
+          <div className="team-name-pair">
+            <label>{t("team.firstName")}<input value={inviteFirst} onChange={(event) => setInviteFirst(event.target.value)} autoComplete="off" /></label>
+            <label>{t("team.lastName")}<input value={inviteLast} onChange={(event) => setInviteLast(event.target.value)} autoComplete="off" /></label>
+          </div>
           <label>{t("team.email")}<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required autoComplete="off" /></label>
           <label>{t("team.role")}
             <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}>
@@ -212,7 +236,10 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
         <form className="team-card" onSubmit={addOperator}>
           <h3>{t("team.operatorTitle")}</h3>
           <p className="muted">{t("team.operatorHelp")}</p>
-          <label>{t("team.name")}<input value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required minLength={2} autoComplete="off" /></label>
+          <div className="team-name-pair">
+            <label>{t("team.firstName")}<input value={operatorFirst} onChange={(event) => setOperatorFirst(event.target.value)} required minLength={2} autoComplete="off" /></label>
+            <label>{t("team.lastName")}<input value={operatorLast} onChange={(event) => setOperatorLast(event.target.value)} autoComplete="off" /></label>
+          </div>
           <button type="submit" disabled={busy}>{t("team.operatorSubmit")}</button>
         </form>
       </div>
@@ -226,7 +253,24 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
           <tbody>
             {team.members.map((member) => (
               <tr key={member.id} className={member.is_active ? "" : "team-row--inactive"}>
-                <td><strong>{member.name || "—"}</strong>{member.is_you ? <span className="team-you">{t("team.you")}</span> : null}</td>
+                <td>
+                  {renaming?.id === member.id ? (
+                    <form className="team-rename" onSubmit={saveName}>
+                      <input value={renaming.first} onChange={(event) => setRenaming({ ...renaming, first: event.target.value })} aria-label={t("team.firstName")} placeholder={t("team.firstName")} required />
+                      <input value={renaming.last} onChange={(event) => setRenaming({ ...renaming, last: event.target.value })} aria-label={t("team.lastName")} placeholder={t("team.lastName")} />
+                      <button type="submit" disabled={busy}>{t("team.saveName")}</button>
+                      <button type="button" className="secondary-btn" onClick={() => setRenaming(null)}>{t("team.cancel")}</button>
+                    </form>
+                  ) : (
+                    <>
+                      <strong>{member.name || "—"}</strong>
+                      {member.is_you ? <span className="team-you">{t("team.you")}</span> : null}
+                      {member.is_you || editable(member) ? (
+                        <button type="button" className="link-btn team-rename-btn" onClick={() => setRenaming({ id: member.id, first: member.first_name, last: member.last_name })}>{t("team.rename")}</button>
+                      ) : null}
+                    </>
+                  )}
+                </td>
                 <td>{member.kitchen_only ? t("team.accessKitchen") : member.email}{member.has_pin ? <small className="team-sub">{t("team.hasPin")}</small> : null}</td>
                 <td>
                   {editable(member) && member.is_active ? (

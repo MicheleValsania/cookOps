@@ -76,6 +76,12 @@ Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
   on a domain verified for sending. Empty: no e-mail, the link is shown once to the person who invites.
   Sent e-mails use the same Resend quota as received invoices.
 - First step for Les Tournels: sign in with the historic access, open Équipe, invite yourself as owner.
+- Roles, enforced by the API on every change (the role is read from the membership at each request):
+  - owner, admin: everything, including team, sites, organization settings and invoice connectors (admins
+    cannot touch owners);
+  - manager: daily work (orders, purchases, inventories, cleaning plans, HACCP), running a connector;
+  - viewer, operator: read only in CookOps (operators work in Traccia).
+  The integration API key and the shared historic access act as owner until the historic access is retired.
 
 Cron service:
 

@@ -66,6 +66,9 @@ class StaffInvitation(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="staff_invitations")
     email = models.EmailField()
     display_name = models.CharField(max_length=150, blank=True, default="")
+    # First and last name typed by the person who invites: they prefill the acceptance form.
+    first_name = models.CharField(max_length=150, blank=True, default="")
+    last_name = models.CharField(max_length=150, blank=True, default="")
     role = models.CharField(max_length=16, choices=OrganizationMembership.Role.choices)
     token_hash = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()

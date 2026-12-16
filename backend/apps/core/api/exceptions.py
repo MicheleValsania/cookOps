@@ -24,7 +24,8 @@ def cookops_exception_handler(exc, context):
     elif response.status_code == status.HTTP_401_UNAUTHORIZED:
         code = "authentication_failed"
     elif response.status_code == status.HTTP_403_FORBIDDEN:
-        code = "permission_denied"
+        # A refusal because of the person's role is told apart, so the app can say so in plain words.
+        code = "role_forbidden" if getattr(getattr(exc, "detail", None), "code", "") == "role_forbidden" else "permission_denied"
     elif response.status_code == status.HTTP_404_NOT_FOUND:
         code = "not_found"
 

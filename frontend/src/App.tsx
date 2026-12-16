@@ -376,6 +376,8 @@ const NAV_AREAS: Array<{ key: string; labelKey: string; items: NavKey[] }> = [
   { key: "organization", labelKey: "nav.area.organization", items: ["equipe"] },
 ];
 const TEAM_MANAGER_ROLES = new Set(["owner", "admin"]);
+// Roles that only read in CookOps (the server refuses their changes).
+const READ_ONLY_ROLES = new Set(["viewer", "operator"]);
 
 // Each page has its own address, so it can be bookmarked, reloaded and reached with the browser's back button.
 const NAV_PATHS: Record<NavKey, string> = {
@@ -2086,6 +2088,8 @@ function App() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
+      // Read-only roles cannot push the site to Traccia: the site is already there, reading goes on.
+      if (res.status === 403 && (body as { code?: string } | null)?.code === "role_forbidden") return true;
       notifyFailure("op.syncSiteHaccp", body);
       return false;
     }
@@ -5492,6 +5496,9 @@ function App() {
               </option>
             ))}
           </select>
+          {READ_ONLY_ROLES.has(sessionRole) ? (
+            <span className="nav-readonly-badge" title={t("app.readOnlyHelp")}>{t("app.readOnly")}</span>
+          ) : null}
           <button type="button" className="nav-gear-btn" onClick={() => setIsSettingsOpen(true)} aria-label={t("app.settings")}>
             {t("app.configShort")}
           </button>

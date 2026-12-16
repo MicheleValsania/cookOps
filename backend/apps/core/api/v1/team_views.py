@@ -53,6 +53,8 @@ def _serialize_member(membership, actor_user) -> dict:
     return {
         "id": str(membership.id),
         "name": team.person_name(user) if (user.get_full_name() or user.email) else "",
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "email": user.email or None,
         "role": membership.role,
         "is_active": membership.is_active,
@@ -70,6 +72,8 @@ def _serialize_invitation(invitation) -> dict:
         "id": str(invitation.id),
         "email": invitation.email,
         "name": invitation.display_name,
+        "first_name": invitation.first_name,
+        "last_name": invitation.last_name,
         "role": invitation.role,
         "expires_at": invitation.expires_at,
         "invited_by": team.person_name(invitation.invited_by) if invitation.invited_by else None,
@@ -113,7 +117,8 @@ class TeamInvitationListView(TeamPermissionMixin, APIView):
     def post(self, request):
         payload = request.data or {}
         email = str(payload.get("email") or "").strip().lower()
-        display_name = str(payload.get("name") or "").strip()[:150]
+        first_name = team.clean_name(payload.get("first_name") or payload.get("name"))
+        last_name = team.clean_name(payload.get("last_name"))
         role = str(payload.get("role") or "")
         try:
             validate_email(email)
@@ -132,7 +137,8 @@ class TeamInvitationListView(TeamPermissionMixin, APIView):
         invitation, token = team.create_invitation(
             organization=organization,
             email=email,
-            display_name=display_name,
+            first_name=first_name,
+            last_name=last_name,
             role=role,
             invited_by=actor,
         )
@@ -141,7 +147,7 @@ class TeamInvitationListView(TeamPermissionMixin, APIView):
             "invite",
             lang=_lang(request),
             to=email,
-            name=display_name or email,
+            name=invitation.display_name or email,
             inviter=team.person_name(actor) if actor else organization.name,
             organization=organization.name,
             link=link,
@@ -166,11 +172,15 @@ class TeamInvitationDetailView(TeamPermissionMixin, APIView):
 
 class TeamOperatorView(TeamPermissionMixin, APIView):
     def post(self, request):
-        display_name = " ".join(str((request.data or {}).get("name") or "").split())[:150]
-        if len(display_name) < 2:
+        payload = request.data or {}
+        first_name = team.clean_name(payload.get("first_name") or payload.get("name"))
+        last_name = team.clean_name(payload.get("last_name"))
+        if len(first_name) < 2:
             return _error("invalid_name", status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
-            membership, pin = team.create_operator(organization=request.user.organization, display_name=display_name)
+            membership, pin = team.create_operator(
+                organization=request.user.organization, first_name=first_name, last_name=last_name
+            )
         return Response(
             {"member": _serialize_member(membership, _actor_user(request)), "pin": pin},
             status=status.HTTP_201_CREATED,
@@ -190,12 +200,23 @@ class TeamMemberDetailView(TeamMemberBaseView):
     def patch(self, request, member_id):
         membership = self._membership(request, member_id)
         actor = _actor_user(request)
-        if actor and actor.pk == membership.user_id:
+        payload = request.data or {}
+        is_self = bool(actor and actor.pk == membership.user_id)
+        if is_self and ("role" in payload or "is_active" in payload):
             # Nobody locks themselves out: another owner or admin changes your role.
             return _error("cannot_change_self", status.HTTP_400_BAD_REQUEST)
-        if not self.can_touch(request, membership):
+        if not is_self and not self.can_touch(request, membership):
             return _error("owner_only", status.HTTP_403_FORBIDDEN)
-        payload = request.data or {}
+        if "first_name" in payload or "last_name" in payload:
+            user = membership.user
+            first_name = team.clean_name(payload.get("first_name", user.first_name))
+            last_name = team.clean_name(payload.get("last_name", user.last_name))
+            if len(first_name) < 1:
+                return _error("invalid_name", status.HTTP_400_BAD_REQUEST)
+            user.first_name, user.last_name = first_name, last_name
+            user.save(update_fields=["first_name", "last_name"])
+            if "role" not in payload and "is_active" not in payload:
+                return Response({"member": _serialize_member(membership, actor)})
         fields = []
         if "role" in payload:
             role = str(payload.get("role") or "")
@@ -266,6 +287,8 @@ class InvitationPublicView(APIView):
                 "organization": invitation.organization.name,
                 "email": invitation.email,
                 "name": invitation.display_name,
+                "first_name": invitation.first_name,
+                "last_name": invitation.last_name,
                 "role": invitation.role,
                 "account_exists": get_user_model().objects.filter(email__iexact=invitation.email).exists(),
             }
@@ -282,7 +305,11 @@ class InvitationAcceptView(APIView):
             return _error("rate_limited", status.HTTP_429_TOO_MANY_REQUESTS)
         payload = request.data or {}
         password = str(payload.get("password") or "")
-        display_name = " ".join(str(payload.get("name") or "").split())[:150]
+        first_name = team.clean_name(payload.get("first_name"))
+        last_name = team.clean_name(payload.get("last_name"))
+        if not first_name and payload.get("name"):
+            # Older form: one field, kept as typed.
+            first_name, _, last_name = team.clean_name(payload.get("name")).partition(" ")
         User = get_user_model()
         with transaction.atomic():
             invitation = team.find_pending_invitation(payload.get("token"))
@@ -298,15 +325,14 @@ class InvitationAcceptView(APIView):
                     _count_failure(key)
                     return _error("invalid_credentials", status.HTTP_401_UNAUTHORIZED)
             else:
-                if len(password) < team.MIN_PASSWORD_LENGTH or len(display_name) < 2:
+                if len(password) < team.MIN_PASSWORD_LENGTH or not first_name or not last_name:
                     return _error("invalid_registration", status.HTTP_400_BAD_REQUEST)
-                parts = display_name.split(maxsplit=1)
                 user = User.objects.create_user(
                     username=invitation.email,
                     email=invitation.email,
                     password=password,
-                    first_name=parts[0][:150],
-                    last_name=(parts[1] if len(parts) > 1 else "")[:150],
+                    first_name=first_name,
+                    last_name=last_name,
                 )
             membership, _created = OrganizationMembership.objects.get_or_create(
                 organization=invitation.organization, user=user, defaults={"role": invitation.role}

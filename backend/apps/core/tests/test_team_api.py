@@ -16,7 +16,7 @@ Role = OrganizationMembership.Role
 PASSWORD = "a-secure-password-123"
 
 
-class TeamApiTests(APITestCase):
+class TeamTestBase(APITestCase):
     def setUp(self):
         cache.clear()
         self.org = Organization.objects.get(pk=settings.DEFAULT_ORGANIZATION_ID)
@@ -43,6 +43,8 @@ class TeamApiTests(APITestCase):
     def _invite(self, email="new@example.com", role="manager", name="Nuovo Cuoco"):
         return self.client.post("/api/v1/team/invitations/", {"email": email, "role": role, "name": name}, format="json")
 
+
+class TeamApiTests(TeamTestBase):
     # --- who can manage the team -------------------------------------------------------------------------
 
     def test_only_owner_and_admin_see_the_team(self):
@@ -250,3 +252,50 @@ class TeamApiTests(APITestCase):
             self.client.post("/api/v1/auth/password/forgot", {"email": "Manager@Example.com", "lang": "fr"}, format="json")
         self.assertEqual(sent.call_args.kwargs["to"], "manager@example.com")
         self.assertIn("reset=", sent.call_args.kwargs["text"])
+
+
+class TeamNameTests(TeamTestBase):
+    def test_first_and_last_name_are_kept_apart(self):
+        self._as(self.owner)
+        created = self.client.post(
+            "/api/v1/team/invitations/",
+            {"email": "jp@example.com", "role": "manager", "first_name": "Jean Pierre", "last_name": "Dupont"},
+            format="json",
+        )
+        token = created.json()["link"].split("invite=", 1)[1]
+        self.client.credentials()
+        info = self.client.get(f"/api/v1/auth/invitations/{token}").json()
+        self.assertEqual((info["first_name"], info["last_name"]), ("Jean Pierre", "Dupont"))
+        missing = self.client.post(
+            "/api/v1/auth/invitations/accept", {"token": token, "password": PASSWORD, "first_name": "Jean Pierre"}, format="json"
+        )
+        self.assertEqual(missing.json()["code"], "invalid_registration")
+        self.client.post(
+            "/api/v1/auth/invitations/accept",
+            {"token": token, "password": PASSWORD, "first_name": "Jean Pierre", "last_name": "Dupont"},
+            format="json",
+        )
+        user = get_user_model().objects.get(email="jp@example.com")
+        self.assertEqual((user.first_name, user.last_name), ("Jean Pierre", "Dupont"))
+
+    def test_people_fix_their_own_name_but_not_their_role(self):
+        self._as(self.manager)
+        response = self.client.patch(
+            f"/api/v1/team/members/{self.manager.id}/", {"first_name": "Michele", "last_name": "Valsania"}, format="json"
+        )
+        # The team page is for owners and admins: a manager cannot open it.
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self._as(self.owner)
+        renamed = self.client.patch(
+            f"/api/v1/team/members/{self.owner.id}/", {"first_name": "Michele", "last_name": "Valsania"}, format="json"
+        )
+        self.assertEqual(renamed.status_code, status.HTTP_200_OK)
+        self.assertEqual(renamed.json()["member"]["name"], "Michele Valsania")
+        role = self.client.patch(f"/api/v1/team/members/{self.owner.id}/", {"role": "admin"}, format="json")
+        self.assertEqual(role.json()["code"], "cannot_change_self")
+
+    def test_operator_with_first_and_last_name(self):
+        self._as(self.admin)
+        response = self.client.post("/api/v1/team/operators/", {"first_name": "Marco", "last_name": "Rossi"}, format="json")
+        member = response.json()["member"]
+        self.assertEqual((member["first_name"], member["last_name"], member["name"]), ("Marco", "Rossi", "Marco Rossi"))
