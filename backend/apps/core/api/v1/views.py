@@ -26,6 +26,7 @@ from apps.core.api.v1.serializers import (
 )
 from apps.core.models import Organization, OrganizationMembership, ServiceMenuEntry, Site
 from apps.core import org_settings
+from apps.core.services import outbound_email
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.core.services.order_proposal import build_order_proposal, parse_need_lines
 from apps.core.services.service_order_list import FichesUnavailable, PlannedDish, build_service_order_list
@@ -138,6 +139,8 @@ class AuthOptionsView(APIView):
             {
                 "registration_enabled": settings.COOKOPS_REGISTRATION_ENABLED,
                 "legacy_login_enabled": settings.COOKOPS_LEGACY_LOGIN_ENABLED,
+                # Password reset by e-mail; otherwise an owner or admin creates the link from the team page.
+                "email_enabled": outbound_email.is_enabled(),
             }
         )
 

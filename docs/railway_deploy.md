@@ -66,6 +66,17 @@ Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
   The cron below reads with the AI the plain PDFs that arrived there.
 - **IMAP mailbox (fallback)**: CookOps reads a mailbox with an app password (variables below).
 
+### Team: invitations and password e-mails
+
+- Page **Équipe** (`/team`, owners and admins): invitations for people who use a computer (single-use link,
+  7 days), kitchen-only members with a 4-digit code (no e-mail, no password), password links, deactivation.
+  Deactivated people keep their name on past records.
+- `COOKOPS_APP_URL` (default `https://app.chefside.fr`): base of the links.
+- `COOKOPS_EMAIL_FROM` (optional): sender for these e-mails, through Resend with the same `COOKOPS_RESEND_API_KEY`,
+  on a domain verified for sending. Empty: no e-mail, the link is shown once to the person who invites.
+  Sent e-mails use the same Resend quota as received invoices.
+- First step for Les Tournels: sign in with the historic access, open Équipe, invite yourself as owner.
+
 Cron service:
 
 - Root directory: `backend`

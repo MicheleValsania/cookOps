@@ -24,6 +24,7 @@ export function getAuthHeaders(): Record<string, string> {
 export type AuthFailureReason =
   | "invalid_credentials"
   | "invalid_invite"
+  | "invalid_invitation"
   | "invalid_registration"
   | "account_exists"
   | "registration_disabled"
@@ -37,6 +38,7 @@ export type AuthResult = { ok: true } | { ok: false; reason: AuthFailureReason }
 export type AuthOptions = {
   registrationEnabled: boolean;
   legacyLoginEnabled: boolean;
+  emailEnabled: boolean;
 };
 
 async function authenticate(path: string, payload: Record<string, string>): Promise<AuthResult> {
@@ -51,6 +53,7 @@ async function authenticate(path: string, payload: Record<string, string>): Prom
       const code = typeof body.code === "string" ? body.code : "";
       const knownReasons: AuthFailureReason[] = [
         "invalid_invite",
+        "invalid_invitation",
         "invalid_registration",
         "account_exists",
         "registration_disabled",
@@ -82,9 +85,10 @@ export async function getAuthOptions(): Promise<AuthOptions> {
     return {
       registrationEnabled: body.registration_enabled === true,
       legacyLoginEnabled: body.legacy_login_enabled !== false,
+      emailEnabled: body.email_enabled === true,
     };
   } catch {
-    return { registrationEnabled: false, legacyLoginEnabled: true };
+    return { registrationEnabled: false, legacyLoginEnabled: true, emailEnabled: false };
   }
 }
 
@@ -110,6 +114,76 @@ export function registerOrganization(payload: {
     organization_name: payload.organizationName,
     invite_code: payload.inviteCode,
   });
+}
+
+export type InvitationInfo = {
+  organization: string;
+  email: string;
+  name: string;
+  role: string;
+  accountExists: boolean;
+};
+
+export type PublicAuthOutcome<T = void> =
+  | { ok: true; value: T }
+  | { ok: false; reason: "invalid_link" | "invalid_password" | "rate_limited" | "offline" | "server_error" };
+
+async function publicAuthCall(path: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  try {
+    const response = await fetch(`${API_BASE}${path}`, init);
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    return { status: response.status, body };
+  } catch {
+    return null;
+  }
+}
+
+function publicFailure(result: { status: number; body: Record<string, unknown> } | null): PublicAuthOutcome<never> {
+  if (!result) return { ok: false, reason: "offline" };
+  if (result.status === 429) return { ok: false, reason: "rate_limited" };
+  if (result.status >= 500) return { ok: false, reason: "server_error" };
+  if (result.body.code === "invalid_password") return { ok: false, reason: "invalid_password" };
+  return { ok: false, reason: "invalid_link" };
+}
+
+/** Invitation shown before the person chooses a password (the link is single use). */
+export async function getInvitation(token: string): Promise<PublicAuthOutcome<InvitationInfo>> {
+  const result = await publicAuthCall(`/auth/invitations/${encodeURIComponent(token)}`, {});
+  if (!result || result.status !== 200) return publicFailure(result);
+  const body = result.body;
+  return {
+    ok: true,
+    value: {
+      organization: String(body.organization ?? ""),
+      email: String(body.email ?? ""),
+      name: String(body.name ?? ""),
+      role: String(body.role ?? ""),
+      accountExists: body.account_exists === true,
+    },
+  };
+}
+
+export function acceptInvitation(token: string, name: string, password: string): Promise<AuthResult> {
+  return authenticate("/auth/invitations/accept", { token, name, password });
+}
+
+const JSON_POST = (payload: Record<string, string>): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(payload),
+});
+
+/** Always the same answer whether the account exists or not; tells only if e-mails can be sent. */
+export async function requestPasswordReset(email: string, lang: string): Promise<PublicAuthOutcome<{ emailEnabled: boolean }>> {
+  const result = await publicAuthCall("/auth/password/forgot", JSON_POST({ email, lang }));
+  if (!result || result.status !== 200) return publicFailure(result);
+  return { ok: true, value: { emailEnabled: result.body.email_enabled === true } };
+}
+
+export async function resetPassword(token: string, password: string): Promise<PublicAuthOutcome<{ email: string }>> {
+  const result = await publicAuthCall("/auth/password/reset", JSON_POST({ token, password }));
+  if (!result || result.status !== 200) return publicFailure(result);
+  return { ok: true, value: { email: String(result.body.email ?? "") } };
 }
 
 export async function loginWithPassword(password: string): Promise<void> {

@@ -182,6 +182,16 @@ COOKOPS_INBOUND_EMAIL_SECRETS = os.getenv("COOKOPS_INBOUND_EMAIL_SECRETS", "")
 COOKOPS_RESEND_WEBHOOK_SECRETS = os.getenv("COOKOPS_RESEND_WEBHOOK_SECRETS", "")
 COOKOPS_RESEND_API_KEY = os.getenv("COOKOPS_RESEND_API_KEY", "")
 
+# Team: invitations and password reset links point to the web app. E-mails go out through Resend (same
+# COOKOPS_RESEND_API_KEY) from COOKOPS_EMAIL_FROM, an address on a domain verified for sending in Resend,
+# e.g. "CookOps <no-reply@facture.chefside.fr>". Empty: nothing is e-mailed and the person who invites
+# copies the link and passes it on.
+COOKOPS_APP_URL = os.getenv("COOKOPS_APP_URL", "https://app.chefside.fr").strip().rstrip("/")
+COOKOPS_EMAIL_FROM = os.getenv("COOKOPS_EMAIL_FROM", "").strip()
+COOKOPS_INVITATION_TTL_SECONDS = int(os.getenv("COOKOPS_INVITATION_TTL_SECONDS", str(7 * 24 * 3600)))
+# Password reset links (Django token: single use, void as soon as the password changes).
+PASSWORD_RESET_TIMEOUT = int(os.getenv("COOKOPS_PASSWORD_RESET_TTL_SECONDS", str(24 * 3600)))
+
 # Shared cache in the database: the login attempt counter must be the same for every gunicorn worker
 # and survive restarts. The table is created by `manage.py createcachetable` (railway/run-web.sh).
 # In development (DEBUG) the in-memory cache is enough and needs no table.
