@@ -82,6 +82,12 @@ Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
   - manager: daily work (orders, purchases, inventories, cleaning plans, HACCP), running a connector;
   - viewer, operator: read only in CookOps (operators work in Traccia).
   The integration API key and the shared historic access act as owner until the historic access is retired.
+- Shared kitchen phone: a manager signed in on Traccia (own account or historic access) pairs the phone
+  (`POST /api/v1/kitchen/devices/`). The phone keeps a device token (`kd_…`, only its SHA-256 is stored): it
+  reads and lists the people who have a kitchen PIN. For a change, a person taps their name and types their
+  PIN (`POST /api/v1/kitchen/identify`): CookOps returns a 15-minute session with the kitchen role (operator,
+  never more, even for a manager), bound to that phone. 5 wrong PINs lock that person on that phone for
+  15 minutes (20 per phone). Phones are removed from the Équipe page; removal and deactivation apply at once.
 
 Cron service:
 

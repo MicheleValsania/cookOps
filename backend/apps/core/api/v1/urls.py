@@ -1,5 +1,11 @@
 ﻿from django.urls import path
 
+from apps.core.api.v1.kitchen_views import (
+    KitchenDeviceDetailView,
+    KitchenDeviceListView,
+    KitchenIdentifyView,
+    KitchenPeopleView,
+)
 from apps.core.api.v1.team_views import (
     InvitationAcceptView,
     InvitationPublicView,
@@ -39,6 +45,10 @@ urlpatterns = [
     path("auth/password/forgot", PasswordForgotView.as_view(), name="auth-password-forgot"),
     path("auth/password/reset", PasswordResetView.as_view(), name="auth-password-reset"),
     path("team/", TeamView.as_view(), name="team"),
+    path("kitchen/devices/", KitchenDeviceListView.as_view(), name="kitchen-devices"),
+    path("kitchen/devices/<uuid:device_id>/", KitchenDeviceDetailView.as_view(), name="kitchen-device"),
+    path("kitchen/people", KitchenPeopleView.as_view(), name="kitchen-people"),
+    path("kitchen/identify", KitchenIdentifyView.as_view(), name="kitchen-identify"),
     path("team/invitations/", TeamInvitationListView.as_view(), name="team-invitations"),
     path("team/invitations/<uuid:invitation_id>/", TeamInvitationDetailView.as_view(), name="team-invitation"),
     path("team/operators/", TeamOperatorView.as_view(), name="team-operators"),

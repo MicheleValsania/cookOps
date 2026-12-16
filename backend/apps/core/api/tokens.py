@@ -31,6 +31,7 @@ def issue_access_token(
     kind: str = "legacy",
     remember: bool = False,
     credential: str | None = None,
+    extra: dict | None = None,
 ) -> str:
     payload = {
         "organization_id": str(organization_id),
@@ -39,6 +40,8 @@ def issue_access_token(
     }
     if user_id:
         payload["user_id"] = str(user_id)
+    if extra:
+        payload.update(extra)
     if remember:
         # Long-lived device session: valid until COOKOPS_REMEMBER_TTL_SECONDS, and only while the
         # credential used at login is unchanged.
