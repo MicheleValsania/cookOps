@@ -173,6 +173,8 @@ type HaccpScheduleItem = {
   ends_at?: string | null;
   status: "planned" | "done" | "skipped" | "cancelled";
   completed_at?: string | null;
+  // Who validated the task in Traccia (name of the signed-in person; empty with the shared access).
+  completed_by_name?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
@@ -813,6 +815,7 @@ function normalizeHaccpScheduleRows(body: unknown): HaccpScheduleItem[] {
     ends_at: String(row.ends_at ?? row.end_at ?? ""),
     status: String(row.status ?? "planned") as "planned" | "done" | "skipped" | "cancelled",
     completed_at: row.completed_at ? String(row.completed_at) : null,
+    completed_by_name: row.completed_by_name ? String(row.completed_by_name) : null,
     metadata: (row.metadata ?? null) as Record<string, unknown> | null,
   })).filter((row) => row.id.trim().length > 0);
 }
