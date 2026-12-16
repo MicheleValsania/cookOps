@@ -9,14 +9,20 @@ export function productLabel(t: Translate, type: ProductType | null) {
   return type ? t(`cleaning.product.${type}`) : "";
 }
 
-export function CleaningStepsList({ t, steps }: { t: Translate; steps: CleaningStep[] }) {
+// siteProducts: the commercial product the site uses for each kind, shown next to the kind.
+export function CleaningStepsList({ t, steps, siteProducts }: { t: Translate; steps: CleaningStep[]; siteProducts?: Record<string, string> }) {
   if (!steps.length) return null;
   return (
     <ol className="cleaning-steps">
       {steps.map((step, index) => (
         <li key={index}>
           {step.text}
-          {step.product_type ? <span className="cleaning-product-tag">{productLabel(t, step.product_type)}</span> : null}
+          {step.product_type ? (
+            <span className="cleaning-product-tag">
+              {productLabel(t, step.product_type)}
+              {siteProducts?.[step.product_type] ? ` · ${siteProducts[step.product_type]}` : ""}
+            </span>
+          ) : null}
         </li>
       ))}
     </ol>

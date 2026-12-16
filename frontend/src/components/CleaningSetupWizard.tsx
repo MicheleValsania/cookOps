@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
-import { GuidedCleaningOperation, formatCleaningPhase, phaseToStep, type CleaningOperation } from "./GuidedCleaningOperation";
+import { CleaningFicheEditor, CleaningFicheView, ficheWhen, sameSteps, type FicheDraft } from "./CleaningFicheEditor";
+import { toSteps } from "../data/cleaningProducts";
 import {
   EQUIPMENT_TYPE,
   GUIDE_METHODS,
@@ -15,15 +16,16 @@ import {
 
 // Guided setup of the cleaning plan, in the order the work is thought out:
 // zones → who does and who checks → equipment present in each zone → the category of each kind of
-// equipment (an existing one, or a new one with the GBPH values, editable) → summary of what will be
+// equipment (an existing one, or a new one) and its cleaning sheets (the GBPH ones proposed, editable,
+// in the same editor as the category card) → summary of what will be
 // created, then one button creates it. Nothing is written before the last step, and every piece of
 // equipment gets the category chosen for it: none is left without one unless the user says so.
 // It only uses the normal API, so everything it creates can be changed afterwards in the tabs.
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
-type Routine = { id: string; procedure?: string | null; cadence: string; due_time: string; sort_order?: number; is_active?: boolean };
+type Routine = { id: string; procedure?: string | null; cadence: string; due_time: string; executed_by?: string; checked_by?: string; source_note?: string; sort_order?: number; is_active?: boolean };
 type Category = { id: string; name: string; routines?: Routine[] };
-type Procedure = { id: string; name: string };
+type Procedure = { id: string; name: string; steps?: unknown };
 type Element = { id: string; name: string; areas: Array<{ sector_id: string }> };
 type Sector = { id: string; name: string };
 
@@ -70,7 +72,7 @@ export function CleaningSetupWizard({
   onClose,
   notifyFailure,
   notifyCaught,
-  notifyWarn,
+
 }: Props) {
   const gl = guideLang(lang);
   const [step, setStep] = useState<Step>("zones");
@@ -80,29 +82,17 @@ export function CleaningSetupWizard({
   const [equipment, setEquipment] = useState<Record<string, Record<string, number>>>({});
   // group key → category choice
   const [choices, setChoices] = useState<Record<string, string>>({});
-  const [operations, setOperations] = useState<Record<string, CleaningOperation[]>>({});
-  const [skipGuide, setSkipGuide] = useState<Record<string, boolean>>({});
-  const [editor, setEditor] = useState<{ groupKey: string; operation?: CleaningOperation } | null>(null);
-  const [siteHabits, setSiteHabits] = useState<Record<string, string>>({});
+  // Sheets to create, by category (new category: the group key; existing one: its id). Absent: the
+  // guide's sheets for a new category, none for an existing one.
+  const [drafts, setDrafts] = useState<Record<string, FicheDraft[]>>({});
+  const [editor, setEditor] = useState<{ groupKey: string; draftKey: string | null } | null>(null);
   const saved = useRef(new Map<string, { id?: string; plans?: number }>());
   const [isBusy, setIsBusy] = useState(false);
   const [result, setResult] = useState<{ categories: number; elements: number; plans: number; empty: string[] } | null>(null);
-  const habitsPath = `/haccp/cleaning/sites/${siteId}/product-habits/`;
-
-  useEffect(() => {
-    let active = true;
-    if (siteId) void apiFetch(habitsPath).then(async (response) => {
-      if (response.ok && active) {
-        const body = await readBody(response);
-        if (active && body) setSiteHabits(body);
-      }
-    }).catch(() => { /* Suggestions are optional. */ });
-    return () => { active = false; };
-  }, [habitsPath, siteId]);
 
   const stepIndex = STEPS.indexOf(step);
   const methodName = (key: string) => GUIDE_METHODS.find((method) => method.key === key)?.name[gl] || key;
-  const procedureName = (id?: string | null) => procedures.find((proc) => proc.id === id)?.name || "-";
+  const procedureOf = (id?: string | null) => procedures.find((proc) => proc.id === id);
   const typeOfEquipment = (key: string) => GUIDE_TYPES.find((type) => type.key === EQUIPMENT_TYPE[key]);
   const existingType = (type: GuideType) => categories.find((cat) => nameKey(cat.name) === nameKey(type.name[gl]));
   const categoryOf = (id: string) => categories.find((cat) => cat.id === id);
@@ -139,47 +129,56 @@ export function CleaningSetupWizard({
     return choice === NEW ? group.key : choice;
   }
 
-  function operationsFor(group: Group) {
-    return operations[protocolKey(group)] || [];
+  // The guide's sheets for a new category, as drafts the chef can change or remove.
+  function guideDrafts(group: Group): FicheDraft[] {
+    return (group.type?.routines || []).map((routine, index) => {
+      const method = GUIDE_METHODS.find((item) => item.key === routine.method);
+      return {
+        key: `guide:${group.key}:${index}`,
+        procedureId: null,
+        guideMethod: routine.method,
+        name: methodName(routine.method),
+        cadence: routine.cadence,
+        time: routine.time,
+        steps: method ? guideSteps(method, gl) : [],
+        executed_by: executedBy.trim(),
+        checked_by: checkedBy.trim(),
+        source_note: routine.source,
+      };
+    });
   }
 
-  function guideRoutines(group: Group) {
-    return skipGuide[group.key] ? [] : group.type?.routines || [];
+  function draftsFor(group: Group): FicheDraft[] {
+    const key = protocolKey(group);
+    if (key in drafts) return drafts[key];
+    return choiceOf(group) === NEW ? guideDrafts(group) : [];
   }
 
-  function protocolLine(group: Group) {
-    return guideRoutines(group)
-      .map((routine) => {
-        const when =
-          routine.cadence === "after_use" ? t(`cleaning.cadence.${routine.cadence}`) : `${t(`cleaning.cadence.${routine.cadence}`)} ${routine.time}`;
-        return `${when}: ${methodName(routine.method)}`;
-      })
-      .join(" · ");
+  function setDraftsFor(group: Group, next: FicheDraft[]) {
+    setDrafts((current) => ({ ...current, [protocolKey(group)]: next }));
   }
 
-  function categoryProtocol(cat?: Category) {
-    return activeRoutines(cat)
-      .map((routine) => {
-        const when =
-          routine.cadence === "after_use" ? t(`cleaning.cadence.${routine.cadence}`) : `${t(`cleaning.cadence.${routine.cadence}`)} ${routine.due_time.slice(0, 5)}`;
-        return `${when}: ${procedureName(routine.procedure)}`;
-      })
-      .join(" · ");
+  // A guide sheet left as proposed reuses one procedure per guide method.
+  function isGuideAsProposed(draft: FicheDraft) {
+    const method = GUIDE_METHODS.find((item) => item.key === draft.guideMethod);
+    return Boolean(method) && draft.name === method!.name[gl] && sameSteps(draft.steps, guideSteps(method!, gl));
   }
 
-  // What a group will get: its category's label, protocol text and number of lines.
+  function sheetLine(name: string, cadence: string, time: string) {
+    return `${ficheWhen(t, cadence, time)}: ${name}`;
+  }
+
+  // What a group will get: its category's label, the sheets as text and their number.
   function outcome(group: Group) {
     const choice = choiceOf(group);
-    const extra = operationsFor(group);
-    const description = extra.map((operation) =>
-      `${t(`cleaning.cadence.${operation.cadence}`)}${operation.cadence === "after_use" ? "" : ` ${operation.time}`} — ${operation.name}: ${operation.phases.map((phase) => formatCleaningPhase(phase, t)).join(" → ")}`,
-    );
+    const extra = draftsFor(group).map((draft) => sheetLine(draft.name, draft.cadence, draft.time));
     if (choice === NEW && group.type) {
-      return { label: group.type.name[gl], isNew: true, protocol: [protocolLine(group), ...description].filter(Boolean).join(" · "), lines: guideRoutines(group).length + extra.length };
+      return { label: group.type.name[gl], isNew: true, protocol: extra.join(" · "), lines: extra.length };
     }
     const cat = choice ? categoryOf(choice) : undefined;
     if (!cat) return { label: "", isNew: false, protocol: "", lines: 0 };
-    return { label: cat.name, isNew: false, protocol: [categoryProtocol(cat), ...description].filter(Boolean).join(" · "), lines: activeRoutines(cat).length + extra.length };
+    const existing = activeRoutines(cat).map((routine) => sheetLine(procedureOf(routine.procedure)?.name || "-", routine.cadence, routine.due_time));
+    return { label: cat.name, isNew: false, protocol: [...existing, ...extra].join(" · "), lines: existing.length + extra.length };
   }
 
   // The names to create in a zone: numbered units continue after the ones already there.
@@ -222,13 +221,10 @@ export function CleaningSetupWizard({
     0,
   );
   const existingCategoriesWithChanges = categories.filter((category) =>
-    groups.some((group) => choiceOf(group) === category.id && operationsFor(group).length > 0),
+    groups.some((group) => choiceOf(group) === category.id && draftsFor(group).length > 0),
   );
   const withoutCategory = groups.filter((group) => !outcome(group).label);
   const withoutProtocol = groups.filter((group) => outcome(group).label && outcome(group).lines === 0);
-  const rememberedProducts = Object.fromEntries(groups.flatMap((group) => operationsFor(group)).flatMap((operation) =>
-    operation.phases.filter((phase) => phase.remember && phase.product_type).map((phase) => [phase.product_type as string, phase.product.trim()]),
-  ));
 
   async function createAll() {
     setIsBusy(true);
@@ -250,11 +246,12 @@ export function CleaningSetupWizard({
       return result;
     }
     try {
-      // Methods are reused by name, so running the guide twice does not duplicate them.
+      // A guide sheet left as proposed reuses the procedure already there with the same name and
+      // steps, so running the guide twice does not duplicate them.
       const methodIds: Record<string, string> = {};
-      for (const proc of procedures) {
-        const match = GUIDE_METHODS.find((method) => nameKey(method.name[gl]) === nameKey(proc.name));
-        if (match) methodIds[match.key] = proc.id;
+      for (const method of GUIDE_METHODS) {
+        const match = procedures.find((proc) => nameKey(proc.name) === nameKey(method.name[gl]) && sameSteps(toSteps(proc.steps), guideSteps(method, gl)));
+        if (match) methodIds[method.key] = match.id;
       }
       const categoryIds: Record<string, string> = {};
       for (const group of groups) {
@@ -263,62 +260,50 @@ export function CleaningSetupWizard({
           categoryIds[group.key] = choice;
           continue;
         }
-        const type = group.type;
-        for (const routine of guideRoutines(group)) {
-          if (methodIds[routine.method]) continue;
-          const method = GUIDE_METHODS.find((item) => item.key === routine.method);
-          if (!method) continue;
-          opKey = "op.saveCleaningProcedure";
-          const methodResult = await createOnce(`guide-method:${method.key}`, "/haccp/cleaning/procedures/", {
-            name: method.name[gl], steps: guideSteps(method, gl), is_active: true,
-          });
-          if (!methodResult?.id) return;
-          methodIds[routine.method] = methodResult.id;
-        }
         opKey = "op.saveCleaningCategory";
         const category = await createOnce(`category:${group.key}`, "/haccp/cleaning/categories/", {
-          name: type.name[gl],
-          description: type.analogy ? t("cleaning.wizard.analogyNote") : null,
+          name: group.type.name[gl],
+          description: group.type.analogy ? t("cleaning.wizard.analogyNote") : null,
           is_active: true,
         });
         if (!category?.id) return;
         categoryIds[group.key] = category.id;
         categoriesCreated += 1;
-        for (const [index, routine] of guideRoutines(group).entries()) {
-          opKey = "op.saveCleaningRoutine";
-          const routineResult = await createOnce(`guide-routine:${group.key}:${index}`, "/haccp/cleaning/routines/", {
-            category: category.id,
-            procedure: methodIds[routine.method],
-            cadence: routine.cadence,
-            due_time: routine.time,
-            executed_by: executedBy.trim(),
-            checked_by: checkedBy.trim(),
-            source_note: routine.source,
-            sort_order: index,
-            is_active: true,
-          });
-          if (!routineResult) return;
-        }
       }
+      // Then the sheets of each category: procedure (reused, picked, or new), then the routine.
       const handledCategories = new Set<string>();
       for (const group of groups) {
         const category = categoryIds[group.key];
         if (!category || handledCategories.has(category)) continue;
         handledCategories.add(category);
         const existing = categoryOf(category)?.routines || [];
-        const firstOrder = choiceOf(group) === NEW ? guideRoutines(group).length : Math.max(-1, ...existing.map((routine) => routine.sort_order || 0)) + 1;
-        for (const [index, operation] of operationsFor(group).entries()) {
-          opKey = "op.saveCleaningProcedure";
-          const procedure = await createOnce(`method:${operation.id}`, "/haccp/cleaning/procedures/", {
-            name: operation.name,
-            steps: operation.phases.map((phase) => phaseToStep(phase, t)),
-            is_active: true,
-          });
-          if (!procedure?.id) return;
+        const firstOrder = Math.max(-1, ...existing.map((routine) => routine.sort_order || 0)) + 1;
+        for (const [index, draft] of draftsFor(group).entries()) {
+          let procedureId: string | undefined;
+          const picked = procedureOf(draft.procedureId);
+          if (picked && picked.name === draft.name && sameSteps(toSteps(picked.steps), draft.steps)) {
+            procedureId = picked.id;
+          } else if (draft.guideMethod && isGuideAsProposed(draft) && methodIds[draft.guideMethod]) {
+            procedureId = methodIds[draft.guideMethod];
+          } else {
+            opKey = "op.saveCleaningProcedure";
+            const onceKey = draft.guideMethod && isGuideAsProposed(draft) ? `guide-method:${draft.guideMethod}` : `procedure:${draft.key}`;
+            const procedure = await createOnce(onceKey, "/haccp/cleaning/procedures/", { name: draft.name, steps: draft.steps, is_active: true });
+            if (!procedure?.id) return;
+            procedureId = procedure.id;
+            if (draft.guideMethod && isGuideAsProposed(draft)) methodIds[draft.guideMethod] = procedure.id;
+          }
           opKey = "op.saveCleaningRoutine";
-          const routine = await createOnce(`routine:${operation.id}`, "/haccp/cleaning/routines/", {
-            category, procedure: procedure.id, cadence: operation.cadence, due_time: operation.time || "22:00",
-            executed_by: executedBy.trim(), checked_by: checkedBy.trim(), sort_order: firstOrder + index, is_active: true,
+          const routine = await createOnce(`routine:${category}:${draft.key}`, "/haccp/cleaning/routines/", {
+            category,
+            procedure: procedureId,
+            cadence: draft.cadence,
+            due_time: draft.time || "22:00",
+            executed_by: draft.executed_by.trim(),
+            checked_by: draft.checked_by.trim(),
+            source_note: draft.source_note,
+            sort_order: firstOrder + index,
+            is_active: true,
           });
           if (!routine) return;
           plansCreated += routine.plans || 0;
@@ -341,11 +326,6 @@ export function CleaningSetupWizard({
           }
         }
       }
-      const habits = Object.entries(rememberedProducts).map(([usage, product]) => ({ usage, product }));
-      if (habits.length) {
-        const response = await apiFetch(habitsPath, { method: "PATCH", body: JSON.stringify(habits) }).catch(() => null);
-        if (!response?.ok) notifyWarn(t("cleaning.wizard.habitsNotSaved"));
-      }
       setResult({
         categories: categoriesCreated,
         elements: elementsCreated,
@@ -354,6 +334,7 @@ export function CleaningSetupWizard({
       });
       setEquipment({});
       setChoices({});
+      setDrafts({});
       await onChanged();
     } catch (err) {
       notifyCaught(opKey, err);
@@ -540,61 +521,91 @@ export function CleaningSetupWizard({
                     <td>
                       {!result_.label ? (
                         <span className="cleaning-warning">{t("cleaning.wizard.noCategoryNoPlan")}</span>
-                      ) : result_.lines ? (
-                        <>
-                          {result_.protocol}
-                          {result_.isNew && group.type ? (
-                            <div className="muted">{Array.from(new Set(guideRoutines(group).map((routine) => routine.source))).join(" · ")}</div>
-                          ) : null}
-                        </>
-                      ) : (
-                        <span className="cleaning-warning">
-                          {result_.isNew ? t("cleaning.wizard.noGuideValue") : t("cleaning.wizard.emptyProtocol")}
-                        </span>
-                      )}
-                      {choice === NEW && group.type?.routines.length ? (
-                        <div><label><input type="checkbox" checked={!skipGuide[group.key]} onChange={(event) => setSkipGuide((current) => ({ ...current, [group.key]: !event.target.checked }))} /> {t("cleaning.wizard.keepGuideRoutines")}</label></div>
                       ) : null}
-                      {choice ? (
-                        <>
-                          {operationsFor(group).map((operation) => (
-                            <div key={operation.id} className="entry-actions">
-                              <span>{operation.name}</span>
-                              <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key, operation })}>{t("cleaning.wizard.editOperation")}</button>
-                              <button type="button" disabled={Boolean(editor)} onClick={() => setOperations((current) => ({
-                                ...current, [protocolKey(group)]: operationsFor(group).filter((item) => item.id !== operation.id),
-                              }))}>{t("cleaning.wizard.removeOperation")}</button>
+                      {choice && choice !== NEW
+                        ? activeRoutines(categoryOf(choice)).map((routine) => (
+                            <div key={routine.id} className="cleaning-fiche-row cleaning-fiche-row--existing">
+                              <CleaningFicheView
+                                t={t}
+                                name={procedureOf(routine.procedure)?.name || "-"}
+                                cadence={routine.cadence}
+                                time={routine.due_time}
+                                steps={toSteps(procedureOf(routine.procedure)?.steps)}
+                                executedBy={routine.executed_by}
+                                checkedBy={routine.checked_by}
+                                sourceNote={routine.source_note}
+                              />
                             </div>
-                          ))}
-                          <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key })}>{t("cleaning.wizard.addOperation")}</button>
+                          ))
+                        : null}
+                      {choice
+                        ? draftsFor(group).map((draft) =>
+                            editor?.groupKey === group.key && editor.draftKey === draft.key ? null : (
+                              <div key={draft.key} className="cleaning-fiche-row">
+                                <CleaningFicheView
+                                  t={t}
+                                  name={draft.name}
+                                  cadence={draft.cadence}
+                                  time={draft.time}
+                                  steps={draft.steps}
+                                  executedBy={draft.executed_by}
+                                  checkedBy={draft.checked_by}
+                                  sourceNote={draft.source_note}
+                                />
+                                <div className="entry-actions">
+                                  <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key, draftKey: draft.key })}>{t("action.edit")}</button>
+                                  <button type="button" disabled={Boolean(editor)} onClick={() => setDraftsFor(group, draftsFor(group).filter((item) => item.key !== draft.key))}>
+                                    {t("cleaning.fiche.remove")}
+                                  </button>
+                                </div>
+                              </div>
+                            ),
+                          )
+                        : null}
+                      {result_.label && result_.lines === 0 && editor?.groupKey !== group.key ? (
+                        <p className="cleaning-warning">{result_.isNew ? t("cleaning.wizard.noGuideValue") : t("cleaning.wizard.emptyProtocol")}</p>
+                      ) : null}
+                      {choice && editor?.groupKey === group.key ? (
+                        <>
+                          {choice !== NEW ? <p className="cleaning-warning">{t("cleaning.wizard.sharedProtocol")}</p> : null}
+                          <CleaningFicheEditor
+                            key={editor.draftKey || "new"}
+                            t={t}
+                            initial={
+                              draftsFor(group).find((item) => item.key === editor.draftKey) || {
+                                key: `new:${Date.now()}`,
+                                procedureId: null,
+                                name: "",
+                                cadence: "end_of_service",
+                                time: "22:30",
+                                steps: [],
+                                executed_by: executedBy.trim(),
+                                checked_by: checkedBy.trim(),
+                                source_note: "",
+                              }
+                            }
+                            library={procedures}
+                            sharedWith={[]}
+                            onCancel={() => setEditor(null)}
+                            onSave={(draft) => {
+                              const current = draftsFor(group);
+                              setDraftsFor(
+                                group,
+                                current.some((item) => item.key === draft.key)
+                                  ? current.map((item) => (item.key === draft.key ? draft : item))
+                                  : [...current, draft],
+                              );
+                              setEditor(null);
+                            }}
+                          />
                         </>
+                      ) : choice ? (
+                        <button type="button" disabled={Boolean(editor)} onClick={() => setEditor({ groupKey: group.key, draftKey: null })}>
+                          {t("cleaning.fiche.add")}
+                        </button>
                       ) : null}
                     </td>
                   </tr>
-                  {editor?.groupKey === group.key ? (
-                    <tr>
-                      <td colSpan={3}>
-                        {choice !== NEW ? <p className="cleaning-warning">{t("cleaning.wizard.sharedProtocol")}</p> : null}
-                        <GuidedCleaningOperation
-                          t={t}
-                          habits={{ ...siteHabits, ...rememberedProducts }}
-                          operation={editor.operation}
-                          onCancel={() => setEditor(null)}
-                          onSave={(operation) => {
-                            const key = protocolKey(group);
-                            setOperations((current) => {
-                              const previous = current[key] || [];
-                              const next = editor.operation
-                                ? previous.map((item) => item.id === operation.id ? operation : item)
-                                : [...previous, operation];
-                              return { ...current, [key]: next };
-                            });
-                            setEditor(null);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ) : null}
                   </Fragment>
                 );
               })}
