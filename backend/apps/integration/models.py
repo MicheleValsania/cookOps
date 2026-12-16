@@ -300,9 +300,19 @@ class CleaningCadence(models.TextChoices):
 
 
 class CleaningProductHabit(models.Model):
+    """Product of the site for a kind of cleaning product (usage = product type key).
+
+    Dilution and contact time are copied by the chef from the technical data sheet; the sheets
+    themselves are referenced by link (supplier page or document kept elsewhere), not stored here.
+    """
+
     site = models.ForeignKey(Site, on_delete=models.CASCADE)
     usage = models.CharField(max_length=160)
     product = models.CharField(max_length=200)
+    dilution = models.CharField(max_length=120, blank=True, default="")
+    contact_time = models.CharField(max_length=80, blank=True, default="")
+    technical_sheet_url = models.URLField(max_length=500, blank=True, default="")
+    safety_sheet_url = models.URLField(max_length=500, blank=True, default="")
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["site", "usage"], name="uq_cleaning_product_habit_site_usage")]

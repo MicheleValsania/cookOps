@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -72,18 +73,43 @@ def _retire_plans(plans) -> None:
         plan.delete()
 
 
+PRODUCT_DETAIL_FIELDS = ("dilution", "contact_time", "technical_sheet_url", "safety_sheet_url")
+
+
 class CleaningProductHabitSerializer(serializers.Serializer):
     usage = serializers.CharField(max_length=160)
-    product = serializers.CharField(max_length=200)
+    # An empty product removes the site's product for that usage.
+    product = serializers.CharField(max_length=200, allow_blank=True)
+    dilution = serializers.CharField(max_length=120, allow_blank=True, required=False)
+    contact_time = serializers.CharField(max_length=80, allow_blank=True, required=False)
+    technical_sheet_url = serializers.URLField(max_length=500, allow_blank=True, required=False)
+    safety_sheet_url = serializers.URLField(max_length=500, allow_blank=True, required=False)
 
     def validate_usage(self, value):
         return value.lower()
 
+    def _web_link(self, value):
+        # Only web links: they are shown as links in the page and in the printed plan.
+        if value and urlsplit(value).scheme not in ("http", "https"):
+            raise serializers.ValidationError("Only http(s) links are accepted.")
+        return value
+
+    def validate_technical_sheet_url(self, value):
+        return self._web_link(value)
+
+    def validate_safety_sheet_url(self, value):
+        return self._web_link(value)
+
 
 class CleaningProductHabitView(APIView):
+    """The site's cleaning products, by usage. GET answers {usage: product}; ?detail=1 the full rows."""
+
     def get(self, request, site_id):
         site = get_tenant_site(request, pk=site_id)
-        return Response(dict(CleaningProductHabit.objects.filter(site=site).values_list("usage", "product")))
+        rows = CleaningProductHabit.objects.filter(site=site).order_by("usage")
+        if request.query_params.get("detail") in ("1", "true"):
+            return Response(list(rows.values("usage", "product", *PRODUCT_DETAIL_FIELDS)))
+        return Response(dict(rows.values_list("usage", "product")))
 
     def patch(self, request, site_id):
         site = get_tenant_site(request, pk=site_id)
@@ -91,9 +117,13 @@ class CleaningProductHabitView(APIView):
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             for entry in sorted(serializer.validated_data, key=lambda row: row["usage"]):
-                CleaningProductHabit.objects.update_or_create(
-                    site=site, usage=entry["usage"], defaults={"product": entry["product"]}
-                )
+                product = entry["product"].strip()
+                if not product:
+                    CleaningProductHabit.objects.filter(site=site, usage=entry["usage"]).delete()
+                    continue
+                defaults = {"product": product}
+                defaults.update({field: entry[field].strip() for field in PRODUCT_DETAIL_FIELDS if field in entry})
+                CleaningProductHabit.objects.update_or_create(site=site, usage=entry["usage"], defaults=defaults)
         return self.get(request, site_id)
 
 

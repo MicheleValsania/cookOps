@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { productLabel } from "./CleaningStepsEditor";
 import { ficheWhen } from "./CleaningFicheEditor";
-import { toSteps, type ProductType } from "../data/cleaningProducts";
+import { isWebLink, toSteps, type ProductType, type SiteProduct } from "../data/cleaningProducts";
 
 // The cleaning and disinfection plan (PND) as a document, zone by zone, with the columns the
 // GBPH asks for (p. 18): what, when, how, with what, who does it, who checks it. It is read from the
@@ -58,7 +58,7 @@ export function CleaningPndView({
   elements: Element[];
   categories: Category[];
   procedures: Procedure[];
-  siteProducts: Record<string, string>;
+  siteProducts: Record<string, SiteProduct>;
   noZoneLabel: string;
 }) {
   const docRef = useRef<HTMLDivElement>(null);
@@ -66,6 +66,15 @@ export function CleaningPndView({
   const procedureOf = (id?: string | null) => procedures.find((proc) => proc.id === id);
   const elementOf = (id: string) => elements.find((element) => element.id === id);
 
+  // "Détergent : Bactalim PAE (2 %, 5 min)" — the kind, then what the site uses, when known.
+  function productText(type: ProductType) {
+    const product = siteProducts[type];
+    if (!product?.product) return productLabel(t, type);
+    const details = [product.dilution, product.contact_time].filter(Boolean).join(", ");
+    return `${productLabel(t, type)} : ${product.product}${details ? ` (${details})` : ""}`;
+  }
+
+  const usedTypes = new Set<ProductType>();
   const zones = new Map<string, Map<string, Row>>();
   for (const plan of plans) {
     if (plan.is_active === false) continue;
@@ -74,9 +83,9 @@ export function CleaningPndView({
     const routine = plan.routine ? routines.get(plan.routine) : undefined;
     const proc = procedureOf(plan.procedure || routine?.procedure || element.procedure);
     const steps = toSteps(proc?.steps);
-    const products = Array.from(new Set(steps.map((step) => step.product_type).filter(Boolean) as ProductType[])).map((type) =>
-      siteProducts[type] ? `${productLabel(t, type)} : ${siteProducts[type]}` : productLabel(t, type),
-    );
+    const types = Array.from(new Set(steps.map((step) => step.product_type).filter(Boolean) as ProductType[]));
+    types.forEach((type) => usedTypes.add(type));
+    const products = types.map((type) => productText(type));
     const zone = plan.sector_name || noZoneLabel;
     const time = plan.cadence === "after_use" ? "" : plan.due_time.slice(0, 5);
     const executedBy = routine?.executed_by || "";
@@ -112,6 +121,20 @@ export function CleaningPndView({
           a.time.localeCompare(b.time),
       ),
     }));
+
+  // A sheet link shows the site it points to: readable on paper, clickable on screen.
+  function sheetLink(url?: string) {
+    if (!isWebLink(url)) return "-";
+    let host = url!;
+    try {
+      host = new URL(url!).hostname.replace(/^www\./, "");
+    } catch {
+      // keep the raw text
+    }
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer">{host}</a>
+    );
+  }
 
   // Printed from its own window, so the page around it (menus, tabs) never ends up on paper.
   function print() {
@@ -182,6 +205,38 @@ export function CleaningPndView({
               </table>
             </section>
           ))}
+          {usedTypes.size ? (
+            <section>
+              <h2>{t("cleaning.pnd.productsTitle")}</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("cleaning.siteProducts.type")}</th>
+                    <th>{t("cleaning.siteProducts.product")}</th>
+                    <th>{t("cleaning.siteProducts.dilution")}</th>
+                    <th>{t("cleaning.siteProducts.contactTime")}</th>
+                    <th>{t("cleaning.siteProducts.technicalSheet")}</th>
+                    <th>{t("cleaning.siteProducts.safetySheet")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(usedTypes).map((type) => {
+                    const product = siteProducts[type];
+                    return (
+                      <tr key={type}>
+                        <td>{productLabel(t, type)}</td>
+                        <td>{product?.product || t("cleaning.pnd.productMissing")}</td>
+                        <td>{product?.dilution || "-"}</td>
+                        <td>{product?.contact_time || "-"}</td>
+                        <td>{sheetLink(product?.technical_sheet_url)}</td>
+                        <td>{sheetLink(product?.safety_sheet_url)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
           <p className="pnd-note">{t("cleaning.pnd.note")}</p>
           <div className="pnd-sign">
             <div>{t("cleaning.pnd.validatedBy")}</div>
