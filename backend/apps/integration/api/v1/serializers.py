@@ -2,6 +2,13 @@
 
 from rest_framework import serializers
 
+from apps.integration.services.cleaning_steps import (
+    MAX_STEPS,
+    MAX_TEXT,
+    PRODUCT_TYPES,
+    normalize_step,
+    normalize_steps,
+)
 from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import (
     CleaningCategory,
@@ -330,6 +337,30 @@ class CleaningProcedureSerializer(serializers.ModelSerializer):
         model = CleaningProcedure
         fields = ("id", "category", "name", "steps", "notes", "is_active", "created_at", "updated_at")
         read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate_steps(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("steps must be a list.")
+        if len(value) > MAX_STEPS:
+            raise serializers.ValidationError(f"At most {MAX_STEPS} steps.")
+        steps = []
+        for raw in value:
+            if not isinstance(raw, (str, dict)):
+                raise serializers.ValidationError("Each step is a text or an object with text and product_type.")
+            step = normalize_step(raw)
+            if not step:
+                continue
+            if len(step["text"]) > MAX_TEXT:
+                raise serializers.ValidationError(f"A step is at most {MAX_TEXT} characters.")
+            if step["product_type"] and step["product_type"] not in PRODUCT_TYPES:
+                raise serializers.ValidationError(f"Unknown product type: {step['product_type']}.")
+            steps.append(step)
+        return steps
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["steps"] = normalize_steps(instance.steps)
+        return data
 
     def validate(self, attrs):
         request = self.context.get("request")

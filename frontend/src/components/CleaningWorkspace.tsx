@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiFetch } from "../api/client";
 import { Panel } from "./Panel";
+import { CleaningStepsEditor, CleaningStepsList } from "./CleaningStepsEditor";
+import { cleanSteps, toSteps, type CleaningStep } from "../data/cleaningProducts";
 import { CleaningSetupWizard } from "./CleaningSetupWizard";
 import { SUGGESTED_ELEMENTS, nameKey } from "../data/cleaningGuide";
 
@@ -25,7 +27,7 @@ type CleaningRoutine = {
   is_active?: boolean;
 };
 type CleaningCategory = { id: string; name: string; description?: string | null; is_active?: boolean; routines?: CleaningRoutine[] };
-type CleaningProcedure = { id: string; category?: string | null; name: string; steps?: string[]; notes?: string | null; is_active?: boolean };
+type CleaningProcedure = { id: string; category?: string | null; name: string; steps?: CleaningStep[]; notes?: string | null; is_active?: boolean };
 type CleaningElementArea = { id?: string; sector_id: string; sector_name: string; sort_order?: number };
 type CleaningElement = { id: string; site: string; name: string; category?: string | null; procedure?: string | null; areas: CleaningElementArea[] };
 type CleaningPlan = {
@@ -208,7 +210,7 @@ export function CleaningWorkspace({
   // A method created from the protocol form, without leaving it.
   const [isNewMethodOpen, setIsNewMethodOpen] = useState(false);
   const [newMethodName, setNewMethodName] = useState("");
-  const [newMethodSteps, setNewMethodSteps] = useState("");
+  const [newMethodSteps, setNewMethodSteps] = useState<CleaningStep[]>([]);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   // Category card: picking equipment to attach to the category.
   const [pickerCategoryId, setPickerCategoryId] = useState("");
@@ -223,7 +225,7 @@ export function CleaningWorkspace({
   const [editingProcedureId, setEditingProcedureId] = useState("");
   const [procedureName, setProcedureName] = useState("");
   const [procedureCategory, setProcedureCategory] = useState("");
-  const [procedureSteps, setProcedureSteps] = useState("");
+  const [procedureSteps, setProcedureSteps] = useState<CleaningStep[]>([]);
   const [procedureNotes, setProcedureNotes] = useState("");
 
   async function loadAll() {
@@ -909,7 +911,7 @@ export function CleaningWorkspace({
     try {
       const res = await apiFetch("/haccp/cleaning/procedures/", {
         method: "POST",
-        body: JSON.stringify({ name, steps: newMethodSteps.split("\n").map((row) => row.trim()).filter(Boolean), is_active: true }),
+        body: JSON.stringify({ name, steps: cleanSteps(newMethodSteps), is_active: true }),
       });
       const body = await readBody(res);
       if (!res.ok) {
@@ -919,7 +921,7 @@ export function CleaningWorkspace({
       setProcedures((current) => [...current, body]);
       setRoutineProcedure(body.id);
       setNewMethodName("");
-      setNewMethodSteps("");
+      setNewMethodSteps([]);
       setIsNewMethodOpen(false);
     } catch (err) {
       notifyCaught("op.saveCleaningProcedure", err);
@@ -966,7 +968,7 @@ export function CleaningWorkspace({
     setEditingProcedureId("");
     setProcedureName("");
     setProcedureCategory("");
-    setProcedureSteps("");
+    setProcedureSteps([]);
     setProcedureNotes("");
   }
 
@@ -1000,7 +1002,7 @@ export function CleaningWorkspace({
     e.preventDefault();
     const name = procedureName.trim();
     if (!name) return;
-    const steps = procedureSteps.split("\n").map((row) => row.trim()).filter(Boolean);
+    const steps = cleanSteps(procedureSteps);
     setIsSaving(true);
     try {
       const res = await apiFetch(
@@ -1807,7 +1809,7 @@ export function CleaningWorkspace({
                           <label>{t("cleaning.procedureName")}</label>
                           <input value={newMethodName} onChange={(e) => setNewMethodName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
                           <label>{t("cleaning.procedureSteps")}</label>
-                          <textarea value={newMethodSteps} onChange={(e) => setNewMethodSteps(e.target.value)} rows={3} placeholder={t("cleaning.procedureStepsPlaceholder")} />
+                          <CleaningStepsEditor t={t} steps={newMethodSteps} onChange={setNewMethodSteps} />
                           <div className="entry-actions">
                             <button type="button" disabled={disabled || !newMethodName.trim()} onClick={() => void onCreateMethodInline()}>
                               {t("cleaning.createProcedure")}
@@ -1866,7 +1868,7 @@ export function CleaningWorkspace({
               <label>{t("cleaning.procedureName")}</label>
               <input value={procedureName} onChange={(e) => setProcedureName(e.target.value)} placeholder={t("cleaning.procedureNamePlaceholder")} />
               <label>{t("cleaning.procedureSteps")}</label>
-              <textarea value={procedureSteps} onChange={(e) => setProcedureSteps(e.target.value)} rows={4} placeholder={t("cleaning.procedureStepsPlaceholder")} />
+              <CleaningStepsEditor t={t} steps={procedureSteps} onChange={setProcedureSteps} />
               <label>{t("cleaning.procedureNotes")}</label>
               <input value={procedureNotes} onChange={(e) => setProcedureNotes(e.target.value)} placeholder={t("cleaning.procedureNotesPlaceholder")} />
               <div className="entry-actions">
@@ -1883,11 +1885,7 @@ export function CleaningWorkspace({
                 {procedures.map((proc) => (
                   <li key={proc.id}>
                     <strong>{proc.name}</strong>
-                    {proc.steps?.length ? (
-                      <ol className="cleaning-steps">
-                        {proc.steps.map((step, index) => <li key={index}>{step}</li>)}
-                      </ol>
-                    ) : null}
+                    <CleaningStepsList t={t} steps={toSteps(proc.steps)} />
                     {proc.notes ? <div className="muted">{proc.notes}</div> : null}
                     <div className="entry-actions">
                       <button
@@ -1897,7 +1895,7 @@ export function CleaningWorkspace({
                           setEditingProcedureId(proc.id);
                           setProcedureName(proc.name);
                           setProcedureCategory(proc.category || "");
-                          setProcedureSteps((proc.steps || []).join("\n"));
+                          setProcedureSteps(toSteps(proc.steps));
                           setProcedureNotes(proc.notes || "");
                         }}
                       >

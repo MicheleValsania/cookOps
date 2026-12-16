@@ -4,6 +4,8 @@
 // certification. Values marked `analogy` are not in the guide (decided with the chef on 14/12/2026).
 // Full reference: project doc claude/gbph_frequenze_pulizia.md.
 
+import type { CleaningStep, ProductType } from "./cleaningProducts";
+
 export type GuideLang = "it" | "fr" | "en";
 type Text = Record<GuideLang, string>;
 
@@ -130,6 +132,31 @@ export const GUIDE_METHODS: GuideMethod[] = [
     },
   },
 ];
+
+// The kind of product of each step, read from the step text above (null: no product).
+const P_GENERAL: Array<ProductType | null> = [null, "detergent", null, "disinfectant", null, null, null];
+const GUIDE_STEP_PRODUCTS: Record<string, Array<ProductType | null>> = {
+  floor: [null, "floor_cleaner", null, null, "floor_disinfectant", null, null],
+  floorDeep: P_GENERAL,
+  walls: P_GENERAL,
+  ceilings: P_GENERAL,
+  surfaceQuick: [null, "detergent", null, null],
+  surface: P_GENERAL,
+  utensils: [null, "detergent_disinfectant", null, null, null],
+  machines: [null, "detergent", null, "disinfectant", null],
+  coldRoom: [null, "detergent", null, null, "disinfectant", null, null],
+  ceilingEvaporator: P_GENERAL,
+  cleaningTools: [null, "disinfectant", null, null],
+  general: P_GENERAL,
+  disinfect: ["disinfectant", null, null, null],
+  hoodFilters: [null, "degreaser", null, null],
+  hoodBody: [null, "degreaser", null, null],
+};
+
+export function guideSteps(method: GuideMethod, lang: GuideLang): CleaningStep[] {
+  const products = GUIDE_STEP_PRODUCTS[method.key] || [];
+  return method.steps[lang].map((text, index) => ({ text, product_type: products[index] ?? null }));
+}
 
 const r = (method: string, cadence: string, time: string, source: string): GuideRoutine => ({ method, cadence, time, source });
 

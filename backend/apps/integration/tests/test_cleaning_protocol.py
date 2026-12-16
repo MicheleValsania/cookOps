@@ -68,7 +68,33 @@ class CategoryProtocolTests(APITestCase):
         self.assertTrue(self.traccia.rows)
         self.assertTrue(all(row["metadata"]["cleaning_steps"] == steps for row in self.traccia.rows))
         method.refresh_from_db()
-        self.assertEqual(method.steps, steps)
+        self.assertEqual(method.steps, [{"text": text, "product_type": None} for text in steps])
+
+    def test_steps_carry_a_generic_product_type(self):
+        url = "/api/v1/haccp/cleaning/procedures/"
+        steps = [
+            {"text": "Enlever les résidus", "product_type": None},
+            {"text": "Laver", "product_type": "detergent"},
+            {"text": "Désinfecter", "product_type": "disinfectant"},
+            {"text": "", "product_type": None},
+        ]
+        created = self.client.post(url, {"name": "Plans de travail", "steps": steps}, format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.json()["steps"], steps[:3])
+        method = CleaningProcedure.objects.get(pk=created.json()["id"])
+        self.add_routine(method, "daily", "22:00")
+        self.add_element("Plan de travail", [(self.kitchen, "Cuisine")])
+        self.assertTrue(self.traccia.rows)
+        metadata = self.traccia.rows[-1]["metadata"]
+        self.assertEqual(metadata["cleaning_steps"], ["Enlever les résidus", "Laver", "Désinfecter"])
+        self.assertEqual(metadata["cleaning_products"], ["detergent", "disinfectant"])
+
+        refused = self.client.post(url, {"name": "X", "steps": [{"text": "Laver", "product_type": "bleach42"}]}, format="json")
+        self.assertEqual(refused.status_code, 400)
+        # Procedures saved before product types (plain strings) read as steps without product.
+        old = CleaningProcedure.objects.create(name="Ancienne", steps=["Rincer"], organization_id=self.site.organization_id)
+        listed = {row["id"]: row for row in self.client.get(url).json()}
+        self.assertEqual(listed[str(old.id)]["steps"], [{"text": "Rincer", "product_type": None}])
 
     def test_product_suggestions_are_isolated_by_site_and_organization(self):
         neighbor = Site.objects.create(name="Neighbor", code="NEIGHBOR")
