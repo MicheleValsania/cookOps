@@ -5,6 +5,7 @@ import { CleaningStepsEditor, CleaningStepsList, productLabel } from "./Cleaning
 import { CADENCES, CleaningFicheEditor, CleaningFicheView, sameSteps, type FicheDraft, type FicheScope } from "./CleaningFicheEditor";
 import { PRODUCT_TYPES, cleanSteps, toSteps, type CleaningStep } from "../data/cleaningProducts";
 import { CleaningSetupWizard } from "./CleaningSetupWizard";
+import { CleaningPndView } from "./CleaningPndView";
 import { SUGGESTED_ELEMENTS, nameKey } from "../data/cleaningGuide";
 
 // Cleaning (PND) for one site, in four tabs:
@@ -64,6 +65,7 @@ export type CleaningScheduleItem = {
 
 type Props = {
   siteId: string;
+  siteName: string;
   lang: string;
   t: Translate;
   sectors: CleaningSector[];
@@ -142,6 +144,7 @@ async function readBody(res: Response) {
 
 export function CleaningWorkspace({
   siteId,
+  siteName,
   lang,
   t,
   sectors,
@@ -153,6 +156,8 @@ export function CleaningWorkspace({
   notifyCaught,
 }: Props) {
   const [tab, setTab] = useState<TabKey>("today");
+  // Plan tab: the PND document (default) or the management of individual plans.
+  const [planView, setPlanView] = useState<"pnd" | "manage">("pnd");
   const [categories, setCategories] = useState<CleaningCategory[]>([]);
   const [procedures, setProcedures] = useState<CleaningProcedure[]>([]);
   const [elements, setElements] = useState<CleaningElement[]>([]);
@@ -1276,7 +1281,30 @@ export function CleaningWorkspace({
 
       {tab === "plan" ? (
         <div className="grid grid-single">
-          {isPlanFormOpen ? (
+          <div className="space-tabs no-print">
+            <button type="button" className={planView === "pnd" ? "space-tab-btn space-tab-btn--compact space-tab-btn--active" : "space-tab-btn space-tab-btn--compact"} onClick={() => setPlanView("pnd")}>
+              {t("cleaning.pnd.viewDocument")}
+            </button>
+            <button type="button" className={planView === "manage" ? "space-tab-btn space-tab-btn--compact space-tab-btn--active" : "space-tab-btn space-tab-btn--compact"} onClick={() => setPlanView("manage")}>
+              {t("cleaning.pnd.viewManage")}
+            </button>
+          </div>
+          {planView === "pnd" ? (
+            <Panel id="cleaning.pnd" t={t} title={t("cleaning.pnd.title")}>
+              <CleaningPndView
+                t={t}
+                lang={lang}
+                siteName={siteName}
+                plans={plans}
+                elements={elements}
+                categories={categories}
+                procedures={procedures}
+                siteProducts={siteProducts}
+                noZoneLabel={t("cleaning.noZone")}
+              />
+            </Panel>
+          ) : null}
+          {planView === "manage" && isPlanFormOpen ? (
             <Panel
               id="cleaning.plan.form"
               t={t}
@@ -1338,6 +1366,7 @@ export function CleaningWorkspace({
             </Panel>
           ) : null}
 
+          {planView === "manage" ? (
           <Panel
             id="cleaning.plan.table"
             t={t}
@@ -1407,6 +1436,7 @@ export function CleaningWorkspace({
               </table>
             )}
           </Panel>
+          ) : null}
         </div>
       ) : null}
 

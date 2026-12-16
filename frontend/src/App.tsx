@@ -7171,6 +7171,7 @@ function App() {
               cleaningContent={
                 <CleaningWorkspace
                   siteId={siteId}
+                  siteName={activeSite?.name || ""}
                   lang={lang}
                   t={t}
                   sectors={haccpSectors}

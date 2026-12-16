@@ -3315,6 +3315,46 @@ body.has-full-page-panel::after {
   font-weight: normal;
 }
 
+.cleaning-pnd h1 {
+  margin: 0 0 2px;
+  font-size: 1.3rem;
+}
+
+.cleaning-pnd h2 {
+  margin: 16px 0 6px;
+  font-size: 1.05rem;
+}
+
+.cleaning-pnd table td {
+  vertical-align: top;
+}
+
+.cleaning-pnd ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.cleaning-pnd .pnd-sheet {
+  font-weight: 600;
+}
+
+.cleaning-pnd .pnd-meta,
+.cleaning-pnd .pnd-note {
+  color: var(--muted, #6b7280);
+}
+
+.cleaning-pnd .pnd-sign {
+  display: flex;
+  gap: 40px;
+  margin-top: 18px;
+}
+
+.cleaning-pnd .pnd-sign div {
+  flex: 1;
+  padding-top: 4px;
+  border-top: 1px solid var(--line, #cbd5e1);
+}
+
 .cleaning-warning {
   color: #9a3412;
 }
