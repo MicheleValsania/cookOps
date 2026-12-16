@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apps.integration.services.cleaning_steps import product_types_of, step_texts
-from apps.integration.models import CleaningCadence, CleaningPlan
+from apps.integration.models import CleaningCadence, CleaningPlan, CleaningProductHabit
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
 
 DEFAULT_TIMEZONE = "Europe/Paris"
@@ -40,10 +40,11 @@ _MONTH_STEPS = {
 class GenerationResult:
     created: int = 0
     cancelled: int = 0
+    updated: int = 0
     errors: list[dict] = field(default_factory=list)
 
     def as_dict(self) -> dict:
-        return {"created": self.created, "cancelled": self.cancelled, "errors": self.errors}
+        return {"created": self.created, "cancelled": self.cancelled, "updated": self.updated, "errors": self.errors}
 
 
 def plan_zone(plan: CleaningPlan) -> ZoneInfo:
@@ -113,6 +114,17 @@ def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _site_products(plan: CleaningPlan, product_types: list[str]) -> dict:
+    """The site's product for each kind the task needs, so the phone can name it."""
+    if not product_types:
+        return {}
+    rows = CleaningProductHabit.objects.filter(site_id=plan.site_id, usage__in=product_types)
+    return {
+        row.usage: {"product": row.product, "dilution": row.dilution, "contact_time": row.contact_time}
+        for row in rows
+    }
+
+
 def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
     element = plan.element
     sector_name = plan.sector_name or ""
@@ -140,6 +152,7 @@ def _schedule_payload(plan: CleaningPlan, starts_at: datetime) -> dict:
             "cleaning_procedure": procedure.name if procedure else None,
             "cleaning_steps": step_texts(procedure.steps) if procedure else [],
             "cleaning_products": product_types_of(procedure.steps) if procedure else [],
+            "cleaning_site_products": _site_products(plan, product_types_of(procedure.steps) if procedure else []),
             "cleaning_routine_id": str(plan.routine_id) if plan.routine_id else None,
             "cleaning_executed_by": plan.routine.executed_by if plan.routine_id else "",
             "cleaning_checked_by": plan.routine.checked_by if plan.routine_id else "",
@@ -198,6 +211,19 @@ def sync_plan_schedules(
         matches = local_day in wanted and starts_at == wanted[local_day] and local_day not in kept
         if matches:
             kept.add(local_day)
+            # Same task, but the sheet or the site's products may have changed: refresh what the phone shows.
+            fresh = _schedule_payload(plan, starts_at)
+            current = row.get("metadata") or {}
+            if row.get("title") != fresh["title"] or any(current.get(key) != value for key, value in fresh["metadata"].items()):
+                try:
+                    client.request_json(
+                        "PATCH",
+                        f"/api/v1/haccp/schedules/{row.get('id')}/",
+                        data={"title": fresh["title"], "metadata": {**current, **fresh["metadata"]}},
+                    )
+                    result.updated += 1
+                except TracciaClientError as exc:
+                    result.errors.append({"schedule_id": str(row.get("id")), "detail": exc.payload})
             continue
         try:
             client.request_json("PATCH", f"/api/v1/haccp/schedules/{row.get('id')}/", data={"status": "cancelled"})

@@ -18,7 +18,7 @@ class Command(BaseCommand):
             .exclude(cadence=CleaningCadence.AFTER_USE)
             .select_related("site", "element", "element__category", "element__procedure")
         )
-        created = cancelled = failed = 0
+        created = cancelled = updated = failed = 0
         for plan in plans:
             try:
                 result = sync_plan_schedules(plan, horizon_days=horizon)
@@ -28,7 +28,8 @@ class Command(BaseCommand):
                 continue
             created += result.created
             cancelled += result.cancelled
+            updated += result.updated
             if result.errors:
                 failed += 1
                 self.stderr.write(f"plan {plan.id}: {result.errors}")
-        self.stdout.write(f"cleaning schedules: created={created} cancelled={cancelled} plans_with_errors={failed}")
+        self.stdout.write(f"cleaning schedules: created={created} cancelled={cancelled} updated={updated} plans_with_errors={failed}")

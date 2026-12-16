@@ -7,6 +7,7 @@ from rest_framework.test import APITestCase
 
 from apps.core.models import Organization, Site
 from apps.integration.models import CleaningCategory, CleaningElement, CleaningPlan, CleaningProcedure, CleaningRoutine
+from apps.integration.services.cleaning_schedules import sync_plan_schedules
 from apps.integration.tests.test_cleaning_schedules import FakeTraccia
 
 SYNC = "apps.integration.services.cleaning_schedules.TracciaClient"
@@ -130,6 +131,41 @@ class CategoryProtocolTests(APITestCase):
         self.assertEqual(bad.status_code, 400)
         # An empty product removes the row.
         self.assertEqual(self.client.patch(url, [{"usage": "detergent_disinfectant", "product": ""}], format="json").json(), {})
+
+    def test_tasks_carry_the_site_products_and_follow_sheet_changes(self):
+        url = "/api/v1/haccp/cleaning/procedures/"
+        method = self.client.post(
+            url, {"name": "Plans de travail", "steps": [{"text": "Laver", "product_type": "detergent"}]}, format="json"
+        ).json()
+        self.client.patch(
+            f"/api/v1/haccp/cleaning/sites/{self.site.id}/product-habits/",
+            [{"usage": "detergent", "product": "Bactalim PAE", "dilution": "2 %", "contact_time": "5 min"}],
+            format="json",
+        )
+        self.add_routine(CleaningProcedure.objects.get(pk=method["id"]), "daily", "22:00")
+        self.add_element("Plan de travail", [(self.kitchen, "Cuisine")])
+        rows = [row for row in self.traccia.rows if row["status"] == "planned"]
+        self.assertTrue(rows)
+        self.assertEqual(
+            rows[0]["metadata"]["cleaning_site_products"],
+            {"detergent": {"product": "Bactalim PAE", "dilution": "2 %", "contact_time": "5 min"}},
+        )
+        # Tasks already in Traccia are refreshed on the next sync, keeping what Traccia added.
+        rows[0]["metadata"]["office_validation"] = {"validated_by": "Michele"}
+        self.client.patch(
+            f"{url}{method['id']}/",
+            {"steps": [{"text": "Laver", "product_type": "detergent"}, {"text": "Désinfecter", "product_type": "disinfectant"}]},
+            format="json",
+        )
+        plan = CleaningPlan.objects.filter(is_active=True).first()
+        result = sync_plan_schedules(plan, client=self.traccia)
+        self.assertGreater(result.updated, 0)
+        self.assertEqual(result.created, 0)
+        refreshed = next(row for row in self.traccia.rows if row["id"] == rows[0]["id"])
+        self.assertEqual(refreshed["metadata"]["cleaning_steps"], ["Laver", "Désinfecter"])
+        self.assertEqual(refreshed["metadata"]["office_validation"], {"validated_by": "Michele"})
+        # Nothing changed: no update.
+        self.assertEqual(sync_plan_schedules(plan, client=self.traccia).updated, 0)
 
     def test_an_element_gets_one_plan_per_routine_and_zone(self):
         self.add_routine(self.wipe, "daily")
