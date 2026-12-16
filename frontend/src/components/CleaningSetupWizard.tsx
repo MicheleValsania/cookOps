@@ -517,6 +517,7 @@ export function CleaningSetupWizard({
                         ))}
                         <option value={NONE}>{t("cleaning.wizard.noCategory")}</option>
                       </select>
+                      {choice === NEW ? <div className="muted cleaning-hint">{t("cleaning.wizard.createdAtSummary")}</div> : null}
                     </td>
                     <td>
                       {!result_.label ? (
@@ -612,7 +613,7 @@ export function CleaningSetupWizard({
             </tbody>
           </table>
           <p className="muted cleaning-hint">{t("cleaning.wizard.typesDisclaimer")}</p>
-          {nav(() => setStep("summary"), undefined, Boolean(editor))}
+          {nav(() => setStep("summary"), t("cleaning.wizard.nextSummary"), Boolean(editor))}
         </>
       ) : null}
 
