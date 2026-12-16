@@ -52,6 +52,7 @@ Pull requests target `main` directly; no chains of pull requests on intermediate
 
 ## Documentation
 
+- `docs/strategy/chefside-orientamento-strategico.md` — strategic orientation of the Chefside ecosystem (Italian, working document).
 - `docs/architecture.md` — principles, data ownership between CookOps, Fiches and Traccia, main flows.
 - `docs/railway_deploy.md` — services, variables, invoice reception (Resend / Cloudflare), crons.
 - `docs/tenancy_security.md` — multi-organization status and the checklist before a second customer.
