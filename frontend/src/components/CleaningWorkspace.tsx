@@ -60,6 +60,8 @@ export type CleaningScheduleItem = {
   starts_at: string;
   status: "planned" | "done" | "skipped" | "cancelled";
   completed_at?: string | null;
+  // Who validated it in Traccia (from the session on Traccia's server).
+  completed_by_name?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
@@ -1245,7 +1247,10 @@ export function CleaningWorkspace({
                               {String(office.validated_by || "")} · {String(office.note || "")}
                             </>
                           ) : (
-                            <span className="status-chip status-chip--report-validated">{t("cleaning.how.traccia")}</span>
+                            <>
+                              <span className="status-chip status-chip--report-validated">{t("cleaning.how.traccia")}</span>
+                              {item.completed_by_name ? ` ${item.completed_by_name}` : null}
+                            </>
                           )}
                         </td>
                       </tr>
