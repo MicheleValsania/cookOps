@@ -3365,6 +3365,23 @@ body.has-full-page-panel::after {
   align-items: center;
 }
 
+/* The global rule gives every input the full width: checkboxes and radios keep their size here. */
+.cleaning-workspace input[type="checkbox"],
+.cleaning-workspace input[type="radio"] {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.cleaning-picker label,
+.cleaning-fiche-scope label {
+  justify-content: flex-start;
+  margin: 2px 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  letter-spacing: normal;
+}
+
 .cleaning-warning {
   color: #9a3412;
 }
