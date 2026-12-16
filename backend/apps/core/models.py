@@ -35,6 +35,10 @@ class OrganizationMembership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cookops_memberships")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.OPERATOR)
     is_active = models.BooleanField(default=True)
+    # Kitchen PIN (hashed): tells who is working on the shared kitchen phone. It identifies, it does not
+    # protect against a colleague who knows it, and it never opens CookOps on a computer.
+    pin_hash = models.CharField(max_length=128, blank=True, default="")
+    pin_updated_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -49,6 +53,38 @@ class OrganizationMembership(models.Model):
 
     def __str__(self) -> str:
         return f"{self.organization} - {self.user} ({self.role})"
+
+
+class StaffInvitation(models.Model):
+    """Single-use invitation to join an organization with a personal account (email + password).
+
+    Only the SHA-256 of the token is stored: the link is shown once to the person who invites.
+    Records are kept after use or revocation, so the team page can tell who invited whom.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="staff_invitations")
+    email = models.EmailField()
+    display_name = models.CharField(max_length=150, blank=True, default="")
+    role = models.CharField(max_length=16, choices=OrganizationMembership.Role.choices)
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    accepted_at = models.DateTimeField(blank=True, null=True)
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    revoked_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "core_staff_invitation"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.organization} - {self.email} ({self.role})"
 
 
 class Site(models.Model):

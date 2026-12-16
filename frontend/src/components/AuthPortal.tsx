@@ -1,14 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Lang } from "../i18n";
 import {
+  acceptInvitation,
   getAuthOptions,
+  getInvitation,
   loginWithAccount,
   loginWithLegacyPassword,
   registerOrganization,
+  requestPasswordReset,
+  resetPassword,
   type AuthFailureReason,
+  type InvitationInfo,
 } from "../api/client";
 
-type Mode = "landing" | "login" | "register" | "legacy";
+type Mode = "landing" | "login" | "register" | "legacy" | "forgot" | "invite" | "reset";
 
 type Copy = {
   eyebrow: string;
@@ -35,6 +40,26 @@ type Copy = {
   submitLegacy: string;
   legacyLink: string;
   back: string;
+  forgotLink: string;
+  forgotTitle: string;
+  forgotText: string;
+  submitForgot: string;
+  forgotSentEmail: string;
+  forgotNoEmail: string;
+  inviteTitle: string;
+  inviteText: string;
+  inviteExisting: string;
+  inviteRole: string;
+  submitInvite: string;
+  resetTitle: string;
+  resetText: string;
+  newPassword: string;
+  confirmPassword: string;
+  submitReset: string;
+  resetDone: string;
+  passwordMismatch: string;
+  linkInvalid: string;
+  roles: Record<string, string>;
   errors: Record<AuthFailureReason, string>;
 };
 
@@ -68,9 +93,30 @@ const copy: Record<Lang, Copy> = {
     submitLegacy: "Accedi allo storico",
     legacyLink: "Accesso storico ChefSide",
     back: "Torna alla presentazione",
+    forgotLink: "Password dimenticata?",
+    forgotTitle: "Nuova password",
+    forgotText: "Scrivi l'email del tuo account: ti mandiamo un link per sceglierne una nuova.",
+    submitForgot: "Invia il link",
+    forgotSentEmail: "Se esiste un account con questa email, il link è appena partito. Controlla anche lo spam.",
+    forgotNoEmail: "L'invio di email non è attivo: chiedi al responsabile un link dalla pagina Équipe.",
+    inviteTitle: "Benvenuto nella squadra",
+    inviteText: "{organization} ti invita su CookOps. Scegli la tua password per entrare.",
+    inviteExisting: "Hai già un account CookOps con questa email: usa la tua password attuale.",
+    inviteRole: "Ruolo:",
+    submitInvite: "Entra in CookOps",
+    resetTitle: "Scegli una nuova password",
+    resetText: "Almeno 12 caratteri. Il link vale una sola volta.",
+    newPassword: "Nuova password",
+    confirmPassword: "Ripeti la password",
+    submitReset: "Salva la password",
+    resetDone: "Password salvata: ora puoi accedere.",
+    passwordMismatch: "Le due password non sono uguali.",
+    linkInvalid: "Questo link non è più valido (già usato o scaduto). Chiedi al responsabile un nuovo link.",
+    roles: { owner: "Titolare", admin: "Amministratore", manager: "Responsabile", viewer: "Consultazione", operator: "Brigata" },
     errors: {
       invalid_credentials: "Email o password non corrette.",
       invalid_invite: "Il codice d'invito non è valido.",
+      invalid_invitation: "Questo invito non è più valido (già usato, annullato o scaduto).",
       invalid_registration: "Controlla i dati e usa una password di almeno 12 caratteri.",
       account_exists: "Esiste già un account con questa email.",
       registration_disabled: "Le iscrizioni non sono ancora aperte.",
@@ -109,9 +155,30 @@ const copy: Record<Lang, Copy> = {
     submitLegacy: "Accéder à l'historique",
     legacyLink: "Accès historique ChefSide",
     back: "Retour à la présentation",
+    forgotLink: "Mot de passe oublié ?",
+    forgotTitle: "Nouveau mot de passe",
+    forgotText: "Saisissez l'e-mail de votre compte : nous vous envoyons un lien pour en choisir un nouveau.",
+    submitForgot: "Envoyer le lien",
+    forgotSentEmail: "Si un compte existe avec cet e-mail, le lien vient de partir. Pensez à regarder dans les spams.",
+    forgotNoEmail: "L'envoi d'e-mails n'est pas activé : demandez un lien à votre responsable depuis la page Équipe.",
+    inviteTitle: "Bienvenue dans l'équipe",
+    inviteText: "{organization} vous invite sur CookOps. Choisissez votre mot de passe pour entrer.",
+    inviteExisting: "Vous avez déjà un compte CookOps avec cet e-mail : utilisez votre mot de passe actuel.",
+    inviteRole: "Rôle :",
+    submitInvite: "Entrer dans CookOps",
+    resetTitle: "Choisissez un nouveau mot de passe",
+    resetText: "12 caractères minimum. Le lien ne sert qu'une fois.",
+    newPassword: "Nouveau mot de passe",
+    confirmPassword: "Répétez le mot de passe",
+    submitReset: "Enregistrer le mot de passe",
+    resetDone: "Mot de passe enregistré : vous pouvez vous connecter.",
+    passwordMismatch: "Les deux mots de passe ne sont pas identiques.",
+    linkInvalid: "Ce lien n'est plus valable (déjà utilisé ou expiré). Demandez un nouveau lien à votre responsable.",
+    roles: { owner: "Propriétaire", admin: "Administrateur", manager: "Responsable", viewer: "Consultation", operator: "Brigade" },
     errors: {
       invalid_credentials: "E-mail ou mot de passe incorrect.",
       invalid_invite: "Le code d'invitation n'est pas valide.",
+      invalid_invitation: "Cette invitation n'est plus valable (déjà utilisée, annulée ou expirée).",
       invalid_registration: "Vérifiez les données et utilisez un mot de passe d'au moins 12 caractères.",
       account_exists: "Un compte existe déjà avec cet e-mail.",
       registration_disabled: "Les inscriptions ne sont pas encore ouvertes.",
@@ -150,9 +217,30 @@ const copy: Record<Lang, Copy> = {
     submitLegacy: "Access historic workspace",
     legacyLink: "Historic ChefSide access",
     back: "Back to overview",
+    forgotLink: "Forgot your password?",
+    forgotTitle: "New password",
+    forgotText: "Enter your account e-mail: we will send you a link to choose a new one.",
+    submitForgot: "Send the link",
+    forgotSentEmail: "If an account exists with this e-mail, the link is on its way. Check your spam folder too.",
+    forgotNoEmail: "E-mail sending is not active: ask your manager for a link from the Team page.",
+    inviteTitle: "Welcome to the team",
+    inviteText: "{organization} invites you to CookOps. Choose your password to get in.",
+    inviteExisting: "You already have a CookOps account with this e-mail: use your current password.",
+    inviteRole: "Role:",
+    submitInvite: "Enter CookOps",
+    resetTitle: "Choose a new password",
+    resetText: "At least 12 characters. The link works once.",
+    newPassword: "New password",
+    confirmPassword: "Repeat the password",
+    submitReset: "Save the password",
+    resetDone: "Password saved: you can sign in now.",
+    passwordMismatch: "The two passwords do not match.",
+    linkInvalid: "This link is no longer valid (already used or expired). Ask your manager for a new one.",
+    roles: { owner: "Owner", admin: "Administrator", manager: "Manager", viewer: "Read only", operator: "Kitchen team" },
     errors: {
       invalid_credentials: "Incorrect email or password.",
       invalid_invite: "The invitation code is not valid.",
+      invalid_invitation: "This invitation is no longer valid (already used, cancelled or expired).",
       invalid_registration: "Check the details and use a password of at least 12 characters.",
       account_exists: "An account already exists for this email.",
       registration_disabled: "Registration is not open yet.",
@@ -168,19 +256,41 @@ type Props = {
   lang: Lang;
   onLangChange: (lang: Lang) => void;
   onAuthenticated: () => void;
+  authLink?: AuthLink | null;
 };
 
-export default function AuthPortal({ lang, onLangChange, onAuthenticated }: Props) {
-  const [mode, setMode] = useState<Mode>("landing");
+export type AuthLink = { kind: "invite" | "reset"; token: string };
+
+let takenAuthLink: AuthLink | null | undefined;
+
+/** Invitation and password-reset links open the app with ?invite=… or ?reset=…; the token leaves the address bar at once.
+ * Read once per page load (React may call state initializers twice). */
+export function takeAuthLinkFromUrl(): AuthLink | null {
+  if (takenAuthLink !== undefined) return takenAuthLink;
+  const params = new URLSearchParams(window.location.search);
+  const invite = params.get("invite");
+  const reset = params.get("reset");
+  const link: AuthLink | null = invite ? { kind: "invite", token: invite } : reset ? { kind: "reset", token: reset } : null;
+  if (link) window.history.replaceState(null, "", window.location.pathname);
+  takenAuthLink = link;
+  return link;
+}
+
+export default function AuthPortal({ lang, onLangChange, onAuthenticated, authLink = null }: Props) {
+  const [mode, setMode] = useState<Mode>(authLink ? authLink.kind : "landing");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordAgain, setPasswordAgain] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
   const [legacyLoginEnabled, setLegacyLoginEnabled] = useState(true);
+  const [invitation, setInvitation] = useState<InvitationInfo | null>(null);
+  const [linkInvalid, setLinkInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const c = copy[lang];
 
   useEffect(() => {
@@ -190,28 +300,97 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated }: Prop
     });
   }, []);
 
+  useEffect(() => {
+    if (authLink?.kind !== "invite") return;
+    getInvitation(authLink.token).then((result) => {
+      if (result.ok) {
+        setInvitation(result.value);
+        setEmail(result.value.email);
+        setDisplayName(result.value.name);
+      } else if (result.reason === "invalid_link") {
+        setLinkInvalid(true);
+      } else {
+        setError(result.reason === "rate_limited" || result.reason === "offline" ? c.errors[result.reason] : c.errors.server_error);
+      }
+    });
+    // The link is read once, when the page opens.
+  }, [authLink]);
+
   const open = (nextMode: Mode) => {
     setMode(nextMode);
     setError("");
+    setInfo("");
     setPassword("");
+    setPasswordAgain("");
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setBusy(true);
     setError("");
+    setInfo("");
+    if (mode === "reset" && password !== passwordAgain) {
+      setError(c.passwordMismatch);
+      return;
+    }
+    setBusy(true);
+    if (mode === "forgot") {
+      const outcome = await requestPasswordReset(email, lang);
+      setBusy(false);
+      if (outcome.ok) setInfo(outcome.value.emailEnabled ? c.forgotSentEmail : c.forgotNoEmail);
+      else setError(outcome.reason === "rate_limited" || outcome.reason === "offline" ? c.errors[outcome.reason] : c.errors.server_error);
+      return;
+    }
+    if (mode === "reset") {
+      const outcome = await resetPassword(authLink?.token ?? "", password);
+      setBusy(false);
+      if (outcome.ok) {
+        open("login");
+        setEmail(outcome.value.email);
+        setInfo(c.resetDone);
+      } else if (outcome.reason === "invalid_link") {
+        setLinkInvalid(true);
+      } else {
+        setError(outcome.reason === "invalid_password" ? c.errors.invalid_registration : c.errors[outcome.reason]);
+      }
+      return;
+    }
     const result = mode === "register"
       ? await registerOrganization({ email, password, displayName, organizationName, inviteCode })
-      : mode === "legacy"
-        ? await loginWithLegacyPassword(password)
-        : await loginWithAccount(email, password);
+      : mode === "invite"
+        ? await acceptInvitation(authLink?.token ?? "", displayName, password)
+        : mode === "legacy"
+          ? await loginWithLegacyPassword(password)
+          : await loginWithAccount(email, password);
     setBusy(false);
     if (result.ok) {
       onAuthenticated();
       return;
     }
+    if (result.reason === "invalid_invitation") setLinkInvalid(true);
     setError(c.errors[result.reason]);
   };
+
+  const heading: Record<Mode, { index: string; title: string; text: string }> = {
+    landing: { index: "", title: "", text: "" },
+    login: { index: "01", title: c.loginTitle, text: c.loginText },
+    register: { index: "02", title: c.registerTitle, text: c.registerText },
+    legacy: { index: "03", title: c.legacyTitle, text: c.legacyText },
+    forgot: { index: "01", title: c.forgotTitle, text: c.forgotText },
+    invite: { index: "01", title: c.inviteTitle, text: c.inviteText.replace("{organization}", invitation?.organization || "CookOps") },
+    reset: { index: "01", title: c.resetTitle, text: c.resetText },
+  };
+  const submitLabel: Record<Mode, string> = {
+    landing: "",
+    login: c.submitLogin,
+    register: c.submitRegister,
+    legacy: c.submitLegacy,
+    forgot: c.submitForgot,
+    invite: c.submitInvite,
+    reset: c.submitReset,
+  };
+  const needsNewPassword = mode === "register" || mode === "reset" || (mode === "invite" && !invitation?.accountExists);
+  const showEmail = mode === "login" || mode === "register" || mode === "forgot" || mode === "invite";
+  const waitingInvitation = mode === "invite" && !invitation && !linkInvalid;
 
   return (
     <main className="auth-portal">
@@ -257,22 +436,46 @@ export default function AuthPortal({ lang, onLangChange, onAuthenticated }: Prop
         <section className="auth-form-layout">
           <div className="auth-form-copy">
             <button className="auth-back" type="button" onClick={() => open("landing")}>← {c.back}</button>
-            <span className="auth-index">{mode === "login" ? "01" : mode === "register" ? "02" : "03"}</span>
-            <h1>{mode === "login" ? c.loginTitle : mode === "register" ? c.registerTitle : c.legacyTitle}</h1>
-            <p>{mode === "login" ? c.loginText : mode === "register" ? c.registerText : c.legacyText}</p>
+            <span className="auth-index">{heading[mode].index}</span>
+            <h1>{heading[mode].title}</h1>
+            <p>{heading[mode].text}</p>
           </div>
+          {linkInvalid ? (
+            <div className="auth-form">
+              <p className="auth-error" role="alert">{mode === "invite" ? c.errors.invalid_invitation : c.linkInvalid}</p>
+              <button className="auth-primary" type="button" onClick={() => { setLinkInvalid(false); open("login"); }}>{c.login}</button>
+            </div>
+          ) : (
           <form className="auth-form" onSubmit={submit}>
-            {mode === "register" ? <>
+            {mode === "invite" && invitation ? <p className="auth-info">{c.inviteRole} <strong>{c.roles[invitation.role] ?? invitation.role}</strong></p> : null}
+            {mode === "register" || (mode === "invite" && !invitation?.accountExists) ? (
               <label>{c.name}<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>
+            ) : null}
+            {mode === "register" ? (
               <label>{c.organization}<input value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} autoComplete="organization" required /></label>
-            </> : null}
-            {mode !== "legacy" ? <label>{c.email}<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label> : null}
-            <label>{c.password}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 12 : undefined} required />{mode === "register" ? <small>{c.passwordHint}</small> : null}</label>
+            ) : null}
+            {showEmail ? (
+              <label>{c.email}<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required readOnly={mode === "invite"} /></label>
+            ) : null}
+            {mode === "invite" && invitation?.accountExists ? <p className="auth-info">{c.inviteExisting}</p> : null}
+            {mode !== "forgot" ? (
+              <label>
+                {mode === "reset" ? c.newPassword : c.password}
+                <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={needsNewPassword ? "new-password" : "current-password"} minLength={needsNewPassword ? 12 : undefined} required />
+                {needsNewPassword ? <small>{c.passwordHint}</small> : null}
+              </label>
+            ) : null}
+            {mode === "reset" ? (
+              <label>{c.confirmPassword}<input type="password" value={passwordAgain} onChange={(event) => setPasswordAgain(event.target.value)} autoComplete="new-password" minLength={12} required /></label>
+            ) : null}
             {mode === "register" ? <label>{c.invite}<input value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} required /></label> : null}
+            {info ? <p className="auth-info" role="status">{info}</p> : null}
             {error ? <p className="auth-error" role="alert">{error}</p> : null}
-            <button className="auth-primary" type="submit" disabled={busy}>{busy ? "…" : mode === "login" ? c.submitLogin : mode === "register" ? c.submitRegister : c.submitLegacy}</button>
+            <button className="auth-primary" type="submit" disabled={busy || waitingInvitation}>{busy || waitingInvitation ? "…" : submitLabel[mode]}</button>
+            {mode === "login" ? <button className="auth-legacy-link" type="button" onClick={() => open("forgot")}>{c.forgotLink}</button> : null}
             {mode === "login" && legacyLoginEnabled ? <button className="auth-legacy-link" type="button" onClick={() => open("legacy")}>{c.legacyLink}</button> : null}
           </form>
+          )}
         </section>
       )}
       <footer className="auth-footer"><span>chefside.fr</span><span>CookOps · private pilot</span></footer>

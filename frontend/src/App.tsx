@@ -1,7 +1,8 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, clearAccessToken, getAccessToken, getApiBase, getAuthHeaders } from "./api/client";
 import { describeApiError, errorMessage, isNetworkError } from "./api/errors";
-import AuthPortal from "./components/AuthPortal";
+import AuthPortal, { takeAuthLinkFromUrl } from "./components/AuthPortal";
+import TeamWorkspace from "./components/TeamWorkspace";
 import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { CleaningWorkspace } from "./components/CleaningWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
@@ -27,7 +28,8 @@ type NavKey =
   | "riconciliazioni"
   | "tracciabilita"
   | "haccp"
-  | "report";
+  | "report"
+  | "equipe";
 
 type DocumentItem = {
   id: string;
@@ -358,6 +360,7 @@ const NAV_ITEMS: Array<{ key: NavKey; labelKey: string; helpKey: string }> = [
   { key: "tracciabilita", labelKey: "nav.traceability", helpKey: "nav.traceabilityHelp" },
   { key: "haccp", labelKey: "nav.haccp", helpKey: "nav.haccpHelp" },
   { key: "report", labelKey: "nav.reports", helpKey: "nav.reportsHelp" },
+  { key: "equipe", labelKey: "nav.team", helpKey: "nav.teamHelp" },
 ];
 
 // The menu groups the pages in the five areas of the kitchen's work; the dashboard stays on top.
@@ -367,7 +370,10 @@ const NAV_AREAS: Array<{ key: string; labelKey: string; items: NavKey[] }> = [
   { key: "production", labelKey: "nav.area.production", items: ["ricette"] },
   { key: "haccp", labelKey: "nav.area.haccp", items: ["haccp", "tracciabilita"] },
   { key: "reports", labelKey: "nav.area.reports", items: ["report"] },
+  // Shown only to owners and admins (the server refuses the team page to everyone else).
+  { key: "organization", labelKey: "nav.area.organization", items: ["equipe"] },
 ];
+const TEAM_MANAGER_ROLES = new Set(["owner", "admin"]);
 
 // Each page has its own address, so it can be bookmarked, reloaded and reached with the browser's back button.
 const NAV_PATHS: Record<NavKey, string> = {
@@ -382,6 +388,7 @@ const NAV_PATHS: Record<NavKey, string> = {
   haccp: "/haccp",
   tracciabilita: "/traceability",
   report: "/reports",
+  equipe: "/team",
 };
 
 function navFromPath(pathname: string): NavKey {
@@ -994,7 +1001,14 @@ function normalizeHaccpReconciliationOverview(body: unknown, context?: { siteId?
 
 function App() {
   const [lang, setLang] = useState<Lang>(() => getInitialLang());
+  // An invitation or password link opens the sign-in page even if another session is open in this tab.
+  const [authLink] = useState(() => {
+    const link = takeAuthLinkFromUrl();
+    if (link) clearAccessToken();
+    return link;
+  });
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getAccessToken()));
+  const [sessionRole, setSessionRole] = useState("");
   const [nav, setNavState] = useState<NavKey>(() => navFromPath(window.location.pathname));
   const setNav = useCallback((next: NavKey) => {
     setNavState(next);
@@ -1194,6 +1208,15 @@ function App() {
   const notifyWarn = (text: string) => notify("warn", text);
   const notifyError = (text: string) => notify("error", text);
   const closeNotice = useCallback(() => setNotice(null), []);
+
+  // The role decides which pages the menu offers; the server checks it again on every request.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    apiFetch("/auth/status")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { role?: string } | null) => setSessionRole(body?.role ?? ""))
+      .catch(() => setSessionRole(""));
+  }, [isAuthenticated]);
   // The server answered with an error: show what it said (detail or field errors).
   const notifyFailure = (opKey: string, body?: unknown) =>
     notifyError(t("notice.opFailed", { op: t(opKey), detail: describeApiError(body) }).trim());
@@ -5431,6 +5454,7 @@ function App() {
     <AuthPortal
       lang={lang}
       onLangChange={setLang}
+      authLink={authLink}
       onAuthenticated={() => {
         setIsAuthenticated(true);
         window.location.reload();
@@ -5487,7 +5511,7 @@ function App() {
             {isSidebarCollapsed ? ">>" : "<<"}
           </button>
           {renderNavButton("dashboard")}
-          {NAV_AREAS.map((area) => (
+          {NAV_AREAS.filter((area) => area.key !== "organization" || TEAM_MANAGER_ROLES.has(sessionRole)).map((area) => (
             <div key={area.key} className="side-area">
               <div className="side-area__title">{t(area.labelKey)}</div>
               {area.items.map((key) => renderNavButton(key))}
@@ -7161,6 +7185,8 @@ function App() {
               )}
             </Panel>
           )}
+
+          {nav === "equipe" && <TeamWorkspace t={t} lang={lang} notify={notify} />}
 
           {nav === "inventari" && (
             <InventoriesWorkspace siteId={siteId} siteName={activeSite?.name ?? ""} t={t} />

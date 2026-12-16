@@ -69,4 +69,10 @@ def cookops_configuration(app_configs=None, **kwargs):
             "(…up.railway.app) and healthcheck.railway.app.",
             id="cookops.W007",
         ))
+    if _set("COOKOPS_EMAIL_FROM") and not resend_key:
+        found.append(Warning(
+            "COOKOPS_EMAIL_FROM is set but COOKOPS_RESEND_API_KEY is missing: invitations are not e-mailed.",
+            hint="Set COOKOPS_RESEND_API_KEY, or leave COOKOPS_EMAIL_FROM empty to copy the links by hand.",
+            id="cookops.W008",
+        ))
     return found
