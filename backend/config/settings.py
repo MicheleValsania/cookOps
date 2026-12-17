@@ -234,6 +234,9 @@ REST_FRAMEWORK = {
 }
 
 TRACCIA_API_BASE_URL = os.getenv("TRACCIA_API_BASE_URL", "").strip().rstrip("/")
+# Kitchen app merged into CookOps (apps.traccia): the HACCP screens call it inside this process instead of
+# the separate Traccia service. Off until the switch (see docs/railway_deploy.md).
+TRACCIA_IN_PROCESS = os.getenv("TRACCIA_IN_PROCESS", "false").strip().lower() in {"1", "true", "yes"}
 TRACCIA_API_KEY = os.getenv("TRACCIA_API_KEY", "").strip()
 TRACCIA_TIMEOUT_SECONDS = float(os.getenv("TRACCIA_TIMEOUT_SECONDS", "12"))
 

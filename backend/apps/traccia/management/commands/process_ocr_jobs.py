@@ -1,9 +1,9 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import OcrJob, OcrJobStatus
-from core.serializers import OcrResultSerializer
-from core.services import (
+from apps.traccia.models import OcrJob, OcrJobStatus
+from apps.traccia.serializers import OcrResultSerializer
+from apps.traccia.services import (
     build_ocr_warnings,
     download_from_drive,
     parse_date_or_none,

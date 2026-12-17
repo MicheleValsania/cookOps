@@ -1,9 +1,6 @@
 import json
-from urllib import error as urllib_error
 from urllib import parse as urllib_parse
-from urllib import request as urllib_request
 
-from django.conf import settings
 from rest_framework.exceptions import APIException
 from rest_framework import status
 from rest_framework.response import Response
@@ -25,64 +22,47 @@ class CookOpsProxyError(APIException):
         super().__init__(detail)
 
 
-def _cookops_base_url() -> str:
-    raw = str(getattr(settings, "COOKOPS_API_BASE_URL", "") or "").strip().rstrip("/")
-    if not raw:
-        raise CookOpsProxyError("COOKOPS_API_BASE_URL is not configured.", status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
-    if not raw.startswith(("http://", "https://")):
-        raw = f"https://{raw}"
-    return raw
-
-
-def _cookops_headers(authorization: str = "") -> dict[str, str]:
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    }
-    if authorization.startswith("Bearer "):
-        headers["Authorization"] = authorization
-    api_key = str(getattr(settings, "COOKOPS_API_KEY", "") or "").strip()
-    if api_key and "Authorization" not in headers:
-        headers["X-API-Key"] = api_key
-    return headers
-
-
 def _cookops_request_json(method: str, path: str, *, query: dict[str, str] | None = None, payload: dict | None = None, authorization: str = ""):
-    base = _cookops_base_url()
-    url = f"{base}{path}"
-    if query:
-        filtered = {key: value for key, value in query.items() if str(value or "").strip() != ""}
-        if filtered:
-            url = f"{url}?{urllib_parse.urlencode(filtered)}"
-    body = None
-    if payload is not None:
-        body = json.dumps(payload).encode("utf-8")
-    request = urllib_request.Request(url, data=body, method=method.upper(), headers=_cookops_headers(authorization))
-    timeout = int(getattr(settings, "COOKOPS_TIMEOUT_SECONDS", 12) or 12)
+    """Call the CookOps inventory API inside this process (the kitchen app is part of CookOps).
+
+    `authorization` is the internal CookOps session of the organization (see _request_authorization): the
+    kitchen view has already checked the person's site role (operators count stock on the phone, which the
+    CookOps web roles alone would refuse).
+    """
+    from django.test.client import RequestFactory
+    from django.urls import Resolver404, resolve
+
+    clean_path = path if path.startswith("/") else f"/{path}"
+    filtered = {key: value for key, value in (query or {}).items() if str(value or "").strip() != ""}
+    url = f"{clean_path}?{urllib_parse.urlencode(filtered)}" if filtered else clean_path
+    body = json.dumps(payload) if payload is not None else ""
+    req = RequestFactory().generic(
+        method.upper(), url, data=body, content_type="application/json",
+        HTTP_AUTHORIZATION=authorization, HTTP_ACCEPT="application/json",
+    )
     try:
-        with urllib_request.urlopen(request, timeout=timeout) as response:
-            raw = response.read().decode("utf-8") or ""
-            try:
-                return response.getcode(), json.loads(raw) if raw else {}
-            except json.JSONDecodeError as exc:
-                raise CookOpsProxyError("CookOps returned invalid JSON.", status_code=status.HTTP_502_BAD_GATEWAY) from exc
-    except urllib_error.HTTPError as exc:
-        raw = exc.read().decode("utf-8") if exc.fp else ""
+        match = resolve(clean_path)
+    except Resolver404:
+        return status.HTTP_404_NOT_FOUND, {"detail": "Not found."}
+    response = match.func(req, *match.args, **match.kwargs)
+    if hasattr(response, "render"):
+        response.render()
+    data = getattr(response, "data", None)
+    if data is None:
+        raw = (getattr(response, "content", b"") or b"").decode("utf-8")
         try:
-            payload = json.loads(raw) if raw else {"detail": exc.reason}
-        except json.JSONDecodeError:
-            payload = {"detail": raw or exc.reason}
-        return exc.code, payload
-    except urllib_error.URLError as exc:
-        raise CookOpsProxyError(f"CookOps request failed: {exc.reason}", status_code=status.HTTP_502_BAD_GATEWAY) from exc
-    except ValueError as exc:
-        raise CookOpsProxyError(f"CookOps request failed: {exc}", status_code=status.HTTP_502_BAD_GATEWAY) from exc
+            data = json.loads(raw) if raw else {}
+        except json.JSONDecodeError as exc:
+            raise CookOpsProxyError("CookOps returned invalid JSON.", status_code=status.HTTP_502_BAD_GATEWAY) from exc
+    return response.status_code, data
 
 
 def _resolve_site_for_request(request, site_code: str, *, write: bool) -> tuple[Site | None, Response | None]:
     if not site_code:
         return None, Response({"detail": "site_code is required."}, status=status.HTTP_400_BAD_REQUEST)
-    site = Site.objects.filter(code=site_code).first()
+    from . import access
+
+    site = Site.objects.filter(organization_id=access.organization_id(request), code=site_code, is_active=True).first()
     if not site:
         return None, Response({"detail": "Unknown site_code."}, status=status.HTTP_400_BAD_REQUEST)
     auth_error = _ensure_site_role(request, site, SITE_WRITE_ROLES if write else SITE_READ_ROLES)
@@ -92,7 +72,15 @@ def _resolve_site_for_request(request, site_code: str, *, write: bool) -> tuple[
 
 
 def _request_authorization(request) -> str:
-    return str(request.META.get("HTTP_AUTHORIZATION", "") or "").strip()
+    """Internal CookOps session of the request's organization (owner rights, checked here by site role)."""
+    from apps.core.api.tokens import issue_access_token
+
+    from . import access
+
+    organization_id = access.organization_id(request)
+    if not organization_id:
+        return ""
+    return f"Bearer {issue_access_token(organization_id=organization_id, role='owner', kind='internal')}"
 
 
 def _resolve_cookops_site_id(site_code: str, authorization: str = "") -> tuple[str | None, Response | None]:

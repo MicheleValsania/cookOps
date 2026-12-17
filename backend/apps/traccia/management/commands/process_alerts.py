@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from core.models import Alert, AlertStatus, LotStatus
+from apps.traccia.models import Alert, AlertStatus, LotStatus
 
 
 class Command(BaseCommand):

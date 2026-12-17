@@ -3,7 +3,7 @@ import uuid
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -668,17 +668,6 @@ class HaccpApiTests(TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["unit"], "C")
 
-    @override_settings(COOKOPS_API_BASE_URL="")
-    def test_inventory_sectors_returns_503_when_cookops_is_not_configured(self):
-        user = User.objects.create_user(username="inventory-op", password="test123")
-        _grant(user, self.site, MembershipRole.OPERATOR)
-        login(self.client, user)
-
-        resp = self.client.get("/api/traccia/inventory/sectors", {"site_code": self.site.code})
-
-        self.assertEqual(resp.status_code, 503)
-        self.assertEqual(resp.json()["detail"], "COOKOPS_API_BASE_URL is not configured.")
-
     @patch("apps.traccia.cookops_inventory_views._cookops_request_json")
     def test_inventory_sectors_returns_502_for_malformed_cookops_sites_payload(self, cookops_mock):
         user = User.objects.create_user(username="inventory-chef", password="test123")
@@ -732,13 +721,6 @@ class HaccpApiTests(TestCase):
 
         self.assertEqual(resp.status_code, 204)
         self.assertEqual(cookops_mock.call_args.args[:2], ("DELETE", f"/api/v1/inventory/sessions/{session_id}/lines/{line_id}/"))
-
-    @override_settings(COOKOPS_API_BASE_URL="cookops-production.up.railway.app")
-    def test_cookops_base_url_adds_https_when_scheme_is_missing(self):
-        from apps.traccia.cookops_inventory_views import _cookops_base_url
-
-        self.assertEqual(_cookops_base_url(), "https://cookops-production.up.railway.app")
-
 
 class NonConformityTests(TestCase):
     def setUp(self):

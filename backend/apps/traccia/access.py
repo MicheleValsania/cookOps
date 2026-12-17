@@ -34,8 +34,9 @@ def actor(request):
 
 
 def is_integration(request) -> bool:
-    """CookOps technical key (integrations): trusted like the former Traccia internal key."""
-    return getattr(getattr(request, "user", None), "kind", "") == "legacy_api_key"
+    """CookOps itself (in-process calls from its HACCP screens) or its technical key: trusted, like the former
+    Traccia internal key. The person's role was checked by the CookOps view that made the call."""
+    return getattr(getattr(request, "user", None), "kind", "") in {"legacy_api_key", "internal"}
 
 
 def kitchen_role(principal, site=None) -> str | None:
