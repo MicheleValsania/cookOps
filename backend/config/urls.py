@@ -11,6 +11,8 @@ urlpatterns = [
     path("api/v1/", include("apps.inventory.api.v1.urls")),
     path("api/v1/", include("apps.pos.api.v1.urls")),
     path("api/v1/", include("apps.integration.api.v1.urls")),
+    # Kitchen app (former Traccia service): same paths the phone already uses, under one prefix.
+    path("api/traccia/", include("apps.traccia.urls")),
 ]
 
 if settings.DEBUG:
