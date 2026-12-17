@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse
 from django.db.models import Q
@@ -26,7 +25,6 @@ from .haccp_serializers import (
     HaccpScheduleWriteSerializer,
     HaccpSectorSyncItemSerializer,
     HaccpSectorSyncSerializer,
-    HaccpSiteSyncSerializer,
     serialize_asset,
     serialize_cold_point,
     serialize_label_profile,
@@ -46,15 +44,14 @@ from .models import (
     Lot,
     LotEvent,
     LotStatus,
-    Membership,
     MembershipRole,
     OcrJob,
     OcrValidationStatus,
-    Organization,
     Site,
     TemperatureRegister,
     TemperatureReading,
 )
+from . import access
 from .serializers import TemperatureReadingSerializer
 from .services import download_from_drive, log_audit_event, next_internal_code, normalize_quantity_unit
 
@@ -73,68 +70,31 @@ SITE_WRITE_ROLES = {
 }
 
 
-def _membership_role(user, site: Site) -> str | None:
-    if not user or not getattr(user, "is_authenticated", False):
-        return None
-    if user.is_superuser:
-        return MembershipRole.ADMIN
-    organization_id = getattr(user, "_traccia_organization_id", None)
-    if organization_id:
-        if site.organization_id != organization_id:
-            return None
-        return getattr(user, "_traccia_role", MembershipRole.AUDITOR)
-    membership = Membership.objects.filter(user=user, site=site).first()
-    return membership.role if membership else None
+def _membership_role(principal, site: Site) -> str | None:
+    """Kitchen role of the CookOps session on this site (None if the site is not of its organization)."""
+    return access.kitchen_role(principal, site)
 
 
 def _api_key_is_valid(request) -> bool:
-    configured = getattr(settings, "INTERNAL_API_KEY", "") or ""
-    if not configured:
-        return False
-    return request.headers.get("X-API-Key", "") == configured
+    """The CookOps integration key (trusted, acts as owner of its organization)."""
+    return access.is_integration(request)
 
 
 def _organization_id_for_request(request):
-    user = getattr(request, "user", None)
-    federated_id = getattr(user, "_traccia_organization_id", None)
-    if federated_id:
-        return federated_id
-    if not _api_key_is_valid(request):
-        return None
-    identifier = str(request.headers.get("X-Organization-ID", "") or "").strip()
-    parsed = _parse_uuid_or_none(identifier)
-    if not parsed:
-        return None
-    organization = Organization.objects.filter(Q(id=parsed) | Q(cookops_id=parsed), is_active=True).first()
-    legacy_cookops_id = _parse_uuid_or_none(getattr(settings, "COOKOPS_LEGACY_ORGANIZATION_ID", ""))
-    if not organization and legacy_cookops_id and parsed == legacy_cookops_id:
-        legacy = Organization.objects.filter(slug="chefside-history", cookops_id__isnull=True, is_active=True).first()
-        if legacy:
-            legacy.cookops_id = parsed
-            legacy.save(update_fields=["cookops_id", "updated_at"])
-            organization = legacy
-    return organization.id if organization else None
+    return access.organization_id(request)
 
 
 def _ensure_access(request, site: Site | None = None, *, write: bool = False):
-    if _api_key_is_valid(request):
-        organization_id = _organization_id_for_request(request)
-        if not organization_id:
-            return Response({"detail": "A valid X-Organization-ID header is required."}, status=status.HTTP_403_FORBIDDEN)
-        if site is not None and site.organization_id != organization_id:
-            return Response({"detail": "Site does not belong to this organization."}, status=status.HTTP_403_FORBIDDEN)
-        return None
-    if not getattr(request, "user", None) or not request.user.is_authenticated:
+    if not access.is_authenticated(request):
         return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
     if site is None:
         return None
-    organization_id = getattr(request.user, "_traccia_organization_id", None)
-    if organization_id and site.organization_id != organization_id:
+    if site.organization_id != access.organization_id(request):
         return Response({"detail": "Site does not belong to this organization."}, status=status.HTTP_403_FORBIDDEN)
     role = _membership_role(request.user, site)
     allowed = SITE_WRITE_ROLES if write else SITE_READ_ROLES
     if role not in allowed:
-        return Response({"detail": "Insufficient role for this site."}, status=status.HTTP_403_FORBIDDEN)
+        return Response({"detail": "Insufficient role for this site.", "code": "role_forbidden"}, status=status.HTTP_403_FORBIDDEN)
     return None
 
 
@@ -149,15 +109,14 @@ def _parse_uuid_or_none(value: str | None):
 
 
 def _resolve_site(identifier, organization_id=None) -> Site | None:
+    """A CookOps site of the organization, by id or code. Without an organization, nothing."""
     ident = str(identifier or "").strip()
-    if not ident:
+    if not ident or not organization_id:
         return None
+    query = Site.objects.filter(organization_id=organization_id, is_active=True)
     parsed_uuid = _parse_uuid_or_none(ident)
-    query = Site.objects.all()
-    if organization_id:
-        query = query.filter(organization_id=organization_id)
     if parsed_uuid:
-        hit = query.filter(Q(id=parsed_uuid) | Q(external_id=parsed_uuid)).first()
+        hit = query.filter(id=parsed_uuid).first()
         if hit:
             return hit
     return query.filter(code=ident).first()
@@ -201,17 +160,6 @@ def _resolve_cold_point(site: Site, identifier: str | None = None, *, external_c
     return None
 
 
-def _ensure_admin_memberships(site: Site) -> None:
-    admin_users = (
-        Membership.objects.filter(role=MembershipRole.ADMIN)
-        .select_related("user")
-        .values_list("user_id", flat=True)
-        .distinct()
-    )
-    for user_id in admin_users:
-        Membership.objects.get_or_create(user_id=user_id, site=site, defaults={"role": MembershipRole.ADMIN})
-
-
 class HaccpSiteListView(APIView):
     permission_classes = [AllowAny]
 
@@ -219,59 +167,21 @@ class HaccpSiteListView(APIView):
         auth_error = _ensure_access(request)
         if auth_error:
             return auth_error
-        organization_id = _organization_id_for_request(request)
-        qs = Site.objects.all().order_by("code")
-        if organization_id:
-            qs = qs.filter(organization_id=organization_id)
-        if (
-            not organization_id
-            and getattr(request, "user", None)
-            and request.user.is_authenticated
-            and not _api_key_is_valid(request)
-        ):
-            qs = qs.filter(memberships__user=request.user).distinct()
+        qs = Site.objects.filter(organization_id=_organization_id_for_request(request), is_active=True).order_by("code")
         return Response({"results": [serialize_site(site) for site in qs]}, status=status.HTTP_200_OK)
 
 
 class HaccpSiteSyncView(APIView):
+    """Kept for the CookOps screens that still call it: sites are now the CookOps sites, nothing to copy."""
+
     permission_classes = [AllowAny]
 
-    @transaction.atomic
     def post(self, request):
-        auth_error = _ensure_access(request, write=True)
+        auth_error = _ensure_access(request)
         if auth_error:
             return auth_error
-        serializer = HaccpSiteSyncSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        organization_id = _organization_id_for_request(request)
-        created = 0
-        updated = 0
-        rows = []
-        for item in serializer.validated_data["sites"]:
-            site = None
-            if item.get("external_id"):
-                site = Site.objects.filter(organization_id=organization_id, external_id=item["external_id"]).first()
-            if not site:
-                site = Site.objects.filter(organization_id=organization_id, code=item["code"]).first()
-            if site:
-                updated += 1
-                site.external_id = item.get("external_id") or site.external_id
-                site.code = item["code"]
-                site.name = item["name"].strip()
-                site.timezone = item.get("timezone") or site.timezone or "Europe/Paris"
-                site.save()
-            else:
-                created += 1
-                site = Site.objects.create(
-                    organization_id=organization_id,
-                    external_id=item.get("external_id"),
-                    code=item["code"],
-                    name=item["name"].strip(),
-                    timezone=item.get("timezone") or "Europe/Paris",
-                )
-            _ensure_admin_memberships(site)
-            rows.append(serialize_site(site))
-        return Response({"created": created, "updated": updated, "results": rows}, status=status.HTTP_200_OK)
+        rows = Site.objects.filter(organization_id=_organization_id_for_request(request), is_active=True).order_by("code")
+        return Response({"created": 0, "updated": 0, "results": [serialize_site(site) for site in rows]}, status=status.HTTP_200_OK)
 
 
 class HaccpAssetListView(APIView):
@@ -694,7 +604,7 @@ class HaccpScheduleListCreateView(APIView):
             "recurrence_rule": data.get("recurrence_rule") or {},
             "status": data.get("status", HaccpScheduleStatus.PLANNED),
             "metadata": data.get("metadata") or {},
-            "created_by": request.user if getattr(request, "user", None) and request.user.is_authenticated else None,
+            "created_by": access.actor(request),
         }
         if data.get("id"):
             create_kwargs["id"] = data["id"]
@@ -1149,7 +1059,7 @@ class HaccpLabelSessionListCreateView(APIView):
             dlc_date=dlc_date,
             copies=data.get("quantity", 1),
             payload=payload,
-            created_by=request.user if getattr(request, "user", None) and request.user.is_authenticated else None,
+            created_by=access.actor(request),
         )
         log_audit_event(
             action="HACCP_LABEL_SESSION_CREATED",

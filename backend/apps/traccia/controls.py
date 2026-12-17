@@ -17,6 +17,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import access
 from .haccp_serializers import serialize_schedule
 from .haccp_views import (
     _api_key_is_valid,
@@ -183,7 +184,7 @@ class ControlRecordListCreateView(APIView):
             result, outcome = judge(point.kind, payload.get("result") or {})
         except InvalidResult as exc:
             return Response({"detail": str(exc), "code": "invalid_result"}, status=status.HTTP_400_BAD_REQUEST)
-        user = request.user if getattr(request.user, "is_authenticated", False) else None
+        user = access.actor(request)
         now = timezone.now()
         record = HaccpSchedule.objects.create(
             site=site,

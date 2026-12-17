@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import access
 from .haccp_serializers import _person_name
 from .haccp_views import _api_key_is_valid, _ensure_access, _membership_role, _organization_id_for_request, _resolve_site
 from .models import (
@@ -32,14 +33,13 @@ def _text(value) -> str:
 
 
 def _user_or_none(request):
-    user = getattr(request, "user", None)
-    return user if getattr(user, "is_authenticated", False) else None
+    return access.actor(request)
 
 
 def serialize_non_conformity(row: NonConformity) -> dict:
     return {
         "id": str(row.id),
-        "site": str(row.site.external_id or row.site_id),
+        "site": str(row.site_id),
         "site_code": row.site.code,
         "source": row.source,
         "status": row.status,

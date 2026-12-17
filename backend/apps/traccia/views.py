@@ -7,13 +7,12 @@ from django.db.models import OuterRef, Q, Subquery
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.authtoken.models import Token
-from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.views import APIView
 
+from . import access
 from .non_conformities import open_for_temperature
 from .models import (
     Alert,
@@ -24,10 +23,7 @@ from .models import (
     FicheProduct,
     Lot,
     LotStatus,
-    Membership,
     MembershipRole,
-    OcrJob,
-    OcrJobStatus,
     Site,
     TemperatureDeviceType,
     LotEvent,
@@ -57,7 +53,6 @@ from .serializers import (
     LabelProfileUpdateSerializer,
     LabelPrintRequestSerializer,
     LabelPrintJobSerializer,
-    OcrResultSerializer,
     ReconcileIdenticalLotsSerializer,
     SiteSerializer,
     ColdSectorSerializer,
@@ -77,62 +72,34 @@ from .serializers import (
     TemperatureRouteStepWriteSerializer,
 )
 from .services import (
-    build_ocr_warnings,
     log_audit_event,
     lots_to_csv,
     lots_to_pdf,
     normalize_temperature_unit,
     temperatures_register_to_csv,
     next_internal_code,
-    parse_date_or_none,
-    run_label_ocr,
     run_temperature_ocr,
-    suggest_products,
     upload_to_drive,
 )
 
-class SiteListCreateView(generics.ListCreateAPIView):
+class SiteListCreateView(generics.ListAPIView):
+    """Sites of the organization (created and renamed in CookOps)."""
+
     serializer_class = SiteSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        organization_id = getattr(self.request.user, "_traccia_organization_id", None)
-        if organization_id:
-            return Site.objects.filter(organization_id=organization_id).order_by("code")
-        if self.request.user.is_superuser:
-            return Site.objects.all().order_by("code")
-        return Site.objects.filter(memberships__user=self.request.user).distinct().order_by("code")
-
-    def perform_create(self, serializer):
-        organization_id = getattr(self.request.user, "_traccia_organization_id", None)
-        if not organization_id and not self.request.user.is_superuser:
-            from rest_framework.exceptions import PermissionDenied
-
-            raise PermissionDenied("An organization-scoped session is required to create a site.")
-        serializer.save(organization_id=organization_id)
+        return Site.objects.filter(organization_id=access.organization_id(self.request), is_active=True).order_by("code")
 
 
-def _membership_role(user, site: Site) -> str | None:
-    if user.is_superuser:
-        return MembershipRole.ADMIN
-    organization_id = getattr(user, "_traccia_organization_id", None)
-    if organization_id:
-        if site.organization_id != organization_id:
-            return None
-        return getattr(user, "_traccia_role", MembershipRole.AUDITOR)
-    membership = Membership.objects.filter(user=user, site=site).first()
-    return membership.role if membership else None
+def _membership_role(principal, site: Site) -> str | None:
+    """Kitchen role of the CookOps session on this site."""
+    return access.kitchen_role(principal, site)
 
 
 def _resolve_user(request):
-    if getattr(request, "user", None) and request.user.is_authenticated:
-        return request.user
-    token_key = request.query_params.get("token", "")
-    if token_key:
-        token = Token.objects.select_related("user").filter(key=token_key).first()
-        if token:
-            return token.user
-    return None
+    """The CookOps session of the request (None if not signed in)."""
+    return request.user if access.is_authenticated(request) else None
 
 
 def _ensure_site_role(request, site: Site, allowed_roles: set[str], user=None) -> Response | None:
@@ -544,7 +511,7 @@ class TemperatureRouteListCreateView(APIView):
             name=data["name"].strip(),
             sort_order=data.get("sort_order", 0),
             is_active=data.get("is_active", True),
-            created_by=request.user if request.user.is_authenticated else None,
+            created_by=access.actor(request),
         )
         log_audit_event(
             action="TEMPERATURE_ROUTE_CREATED",
@@ -652,12 +619,11 @@ class TemperatureCaptureView(APIView):
             return Response({"detail": "Temperature unreadable from image."}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         cold_point = None
-        register = None
         if data.get("cold_point_id"):
             cold_point = ColdPoint.objects.select_related("sector").filter(id=data["cold_point_id"], site=site).first()
             if not cold_point:
                 return Response({"detail": "Unknown cold_point_id for site."}, status=status.HTTP_400_BAD_REQUEST)
-            register = TemperatureRegister.objects.filter(sector=cold_point.sector).first()
+            TemperatureRegister.objects.filter(sector=cold_point.sector).first()
 
         ocr_device_type = str(ocr.get("device_type", "") or "").upper() or TemperatureDeviceType.OTHER
         explicit_device_type = data.get("device_type")
@@ -765,7 +731,7 @@ class TemperatureConfirmView(APIView):
                 "manual_deviation_reason": str(data.get("manual_deviation_reason", "") or ""),
                 "corrective_action": str(data.get("corrective_action", "") or ""),
             },
-            created_by=request.user if request.user.is_authenticated else None,
+            created_by=access.actor(request),
         )
 
         # Out of limits: a non-conformity is opened at once, with the action typed on the phone.
@@ -773,7 +739,7 @@ class TemperatureConfirmView(APIView):
             reading,
             warnings=warnings,
             immediate_action=str(data.get("corrective_action", "") or ""),
-            user=request.user if request.user.is_authenticated else None,
+            user=access.actor(request),
         )
 
         log_audit_event(
@@ -1027,7 +993,7 @@ class LabelPrintView(APIView):
             dlc_date=dlc_date,
             copies=data.get("copies", 1),
             payload=payload_data,
-            created_by=request.user if request.user.is_authenticated else None,
+            created_by=access.actor(request),
         )
         log_audit_event(
             action="LABEL_PRINT_REQUESTED",
@@ -1177,7 +1143,7 @@ class ReconcileIdenticalLotsView(APIView):
                     },
                     "package_count": int(data.get("package_count", 1)),
                 },
-                validated_by=str(getattr(request.user, "username", "") or ""),
+                validated_by=access.actor_label(request),
                 validated_at=timezone.now(),
             )
             lot.schedule_expiry_alerts()
@@ -1193,7 +1159,7 @@ class ReconcileIdenticalLotsView(APIView):
                 qty_value=line.get("qty_value"),
                 qty_unit=(line.get("qty_unit") or "").strip().lower(),
                 rationale=line.get("rationale", {}),
-                confirmed_by=request.user if request.user.is_authenticated else None,
+                confirmed_by=access.actor(request),
             )
             created_matches.append(str(match.id))
 
@@ -1264,7 +1230,7 @@ class LotTransformView(APIView):
             lot=source_lot,
             event_type=LotEventType.TRANSFORMED,
             data={"action": data["action"], "to_lot_id": str(derived_lot.id), "note": data.get("note", "")},
-            created_by=request.user if request.user.is_authenticated else None,
+            created_by=access.actor(request),
         )
         LotTransformation.objects.create(
             event=event,
@@ -1494,45 +1460,22 @@ class TemperatureRegisterCsvView(APIView):
         return response
 
 
-class TokenLoginView(ObtainAuthToken):
-    permission_classes = [AllowAny]
-
-    def post(self, request, *args, **kwargs):
-        serializer = self.serializer_class(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        user = serializer.validated_data["user"]
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "username": user.username, "is_superuser": user.is_superuser})
-
-
 class MeView(APIView):
+    """Profile for the phone: the organization's sites with the kitchen role of the session."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        organization_id = getattr(request.user, "_traccia_organization_id", None)
-        if organization_id:
-            role = getattr(request.user, "_traccia_role", MembershipRole.AUDITOR)
-            membership_rows = [
-                {"site_code": site.code, "site_name": site.name, "role": role}
-                for site in Site.objects.filter(organization_id=organization_id).order_by("name")
-            ]
-        else:
-            memberships = Membership.objects.filter(user=request.user).select_related("site")
-            membership_rows = [
-                {"site_code": m.site.code, "site_name": m.site.name, "role": m.role}
-                for m in memberships
-            ]
-        if request.user.is_superuser:
-            existing_codes = {row["site_code"] for row in membership_rows}
-            for site in Site.objects.all().order_by("name"):
-                if site.code in existing_codes:
-                    continue
-                membership_rows.append({"site_code": site.code, "site_name": site.name, "role": MembershipRole.ADMIN})
+        principal = request.user
+        role = access.kitchen_role(principal)
+        sites = Site.objects.filter(organization_id=access.organization_id(request), is_active=True).order_by("name")
+        user = access.actor(request)
         return Response(
             {
-                "username": request.user.username,
-                "is_superuser": request.user.is_superuser,
-                "organization_id": str(organization_id) if organization_id else None,
-                "memberships": membership_rows,
+                "username": (user.get_username() if user else "") or "",
+                "is_superuser": False,
+                "organization_id": str(access.organization_id(request)),
+                "memberships": [{"site_code": site.code, "site_name": site.name, "role": role} for site in sites],
             }
         )
+

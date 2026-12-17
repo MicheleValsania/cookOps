@@ -62,8 +62,10 @@ from .views import (
     TemperatureRouteListCreateView,
     TemperatureRouteSequenceView,
     TemperatureRouteStepListCreateView,
-    TokenLoginView,
 )
+
+# Same paths as the former Traccia service, under /api/traccia/ (the phone only changes its base address).
+app_name = "traccia"
 
 urlpatterns = [
     path("v1/haccp/sites/", HaccpSiteListView.as_view(), name="haccp-site-list"),
@@ -101,7 +103,6 @@ urlpatterns = [
     path("inventory/sessions/<uuid:session_id>/close", InventorySessionCloseView.as_view(), name="inventory-session-close"),
     path("inventory/sessions/<uuid:session_id>/suggestions", InventorySessionSuggestionsView.as_view(), name="inventory-session-suggestions"),
     path("inventory/sessions/<uuid:session_id>/lines/<uuid:line_id>", InventorySessionLineDetailView.as_view(), name="inventory-session-line-detail"),
-    path("auth/token", TokenLoginView.as_view(), name="auth-token"),
     path("auth/me", MeView.as_view(), name="auth-me"),
     path("sites", SiteListCreateView.as_view(), name="site-list-create"),
     path("import/fiches", FicheImportView.as_view(), name="fiches-import"),

@@ -12,13 +12,9 @@ from io import BytesIO, StringIO
 from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.conf import settings
 from django.db.models import Max, QuerySet
 from django.utils import timezone
-from google.auth.transport.requests import Request as GoogleAuthRequest
-from google.oauth2.credentials import Credentials as UserCredentials
-from google.oauth2 import service_account
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
@@ -286,138 +282,57 @@ def upload_to_drive_stub(file_name: str, binary: bytes, fallback_reason: str = "
     }
 
 
-def _build_drive_client(*, strict_mode: bool):
-    oauth_client_id = os.getenv("GOOGLE_DRIVE_OAUTH_CLIENT_ID", "")
-    oauth_client_secret = os.getenv("GOOGLE_DRIVE_OAUTH_CLIENT_SECRET", "")
-    oauth_refresh_token = os.getenv("GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN", "")
-    oauth_token_uri = os.getenv("GOOGLE_DRIVE_OAUTH_TOKEN_URI", "https://oauth2.googleapis.com/token")
+def _labels_drive_client():
+    """CookOps Drive client on the labels folder (GOOGLE_DRIVE_LABELS_FOLDER_ID, else GOOGLE_DRIVE_FOLDER_ID).
 
-    service_account_path = os.getenv("GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE", "")
-    service_account_json = os.getenv("GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON", "")
-    has_oauth = bool(oauth_client_id and oauth_client_secret and oauth_refresh_token)
-    has_service_account = bool(service_account_path or service_account_json)
-    if not has_oauth and not has_service_account:
-        if strict_mode:
-            raise RuntimeError("missing_drive_credentials")
-        return None, "stub"
+    Same Google account and credentials as the invoices: one Drive integration for the whole app.
+    """
+    from apps.integration.services.drive_client import DriveClient
 
-    if has_oauth:
-        creds = UserCredentials(
-            token=None,
-            refresh_token=oauth_refresh_token,
-            token_uri=oauth_token_uri,
-            client_id=oauth_client_id,
-            client_secret=oauth_client_secret,
-            scopes=["https://www.googleapis.com/auth/drive"],
-        )
-        creds.refresh(GoogleAuthRequest())
-        provider = "oauth_user"
-    elif service_account_json:
-        creds_info = json.loads(service_account_json)
-        creds = service_account.Credentials.from_service_account_info(
-            creds_info, scopes=["https://www.googleapis.com/auth/drive"]
-        )
-        provider = "service_account"
-    else:
-        creds = service_account.Credentials.from_service_account_file(
-            service_account_path, scopes=["https://www.googleapis.com/auth/drive"]
-        )
-        provider = "service_account"
-
-    return build("drive", "v3", credentials=creds), provider
+    return DriveClient(folder_id=getattr(settings, "GOOGLE_DRIVE_LABELS_FOLDER_ID", "") or None)
 
 
 def upload_to_drive(file_name: str, binary: bytes, mime_type: str = "image/jpeg") -> dict[str, str]:
-    if os.getenv("GOOGLE_DRIVE_ENABLED", "0") != "1":
-        return upload_to_drive_stub(file_name=file_name, binary=binary, fallback_reason="drive_disabled")
+    """Store a label photo in Drive; without Drive settings keep a local fingerprint (stub) as before."""
+    from apps.integration.services.drive_client import DriveClientError
+
     strict_mode = os.getenv("GOOGLE_DRIVE_STRICT", "0") == "1"
-
-    folder_id = os.getenv("GOOGLE_DRIVE_FOLDER_ID", "")
-    if not folder_id:
-        if strict_mode:
-            raise RuntimeError("missing_drive_config")
-        return upload_to_drive_stub(file_name=file_name, binary=binary, fallback_reason="missing_drive_config")
-
-    attempts = int(os.getenv("GOOGLE_DRIVE_RETRY_ATTEMPTS", "3"))
-    backoff = float(os.getenv("GOOGLE_DRIVE_RETRY_BASE_SLEEP_S", "0.6"))
-
-    def _op():
-        drive, provider = _build_drive_client(strict_mode=strict_mode)
-        if not drive:
-            raise RuntimeError("missing_drive_credentials")
-        media = MediaIoBaseUpload(BytesIO(binary), mimetype=mime_type, resumable=False)
-        metadata = {"name": file_name, "parents": [folder_id]}
-        created = (
-            drive.files()
-            .create(
-                body=metadata,
-                media_body=media,
-                fields="id,webViewLink",
-                supportsAllDrives=True,
-            )
-            .execute()
-        )
-        return created, provider
-
     try:
-        created, provider = _retry(_op, attempts=attempts, base_sleep_s=backoff)
-    except Exception as exc:
+        created = _labels_drive_client().upload_file(filename=file_name, binary=binary, content_type=mime_type)
+    except DriveClientError as exc:
+        if strict_mode:
+            raise RuntimeError(f"drive_upload_failed:{exc}") from exc
+        reason = "missing_drive_config" if getattr(exc, "status_code", 0) == 503 else str(exc)[:400]
+        return upload_to_drive_stub(file_name=file_name, binary=binary, fallback_reason=reason)
+    except Exception as exc:  # noqa: BLE001 - network errors: keep the photo fingerprint, as before
         logger.exception("Drive upload fallback to stub. file_name=%s error=%s", file_name, exc)
         if strict_mode:
             raise RuntimeError(f"drive_upload_failed:{exc}") from exc
         return upload_to_drive_stub(file_name=file_name, binary=binary, fallback_reason=str(exc)[:400])
-
-    digest = hashlib.sha256(binary).hexdigest()
     return {
         "drive_file_id": created["id"],
         "drive_link": created.get("webViewLink", f"https://drive.google.com/file/d/{created['id']}/view"),
-        "sha256": digest,
+        "sha256": hashlib.sha256(binary).hexdigest(),
         "file_name": file_name,
-        "provider": provider,
+        "provider": "oauth_user",
         "fallback_reason": "",
     }
 
 
 def download_from_drive(drive_file_id: str, *, file_name_hint: str = "") -> tuple[bytes, str]:
-    strict_mode = os.getenv("GOOGLE_DRIVE_STRICT", "0") == "1"
-    if os.getenv("GOOGLE_DRIVE_ENABLED", "0") != "1":
-        raise RuntimeError("drive_disabled")
     if not drive_file_id:
         raise RuntimeError("missing_drive_file_id")
     if drive_file_id.startswith("drv_"):
         raise RuntimeError("stub_asset_no_remote_file")
-
-    attempts = int(os.getenv("GOOGLE_DRIVE_RETRY_ATTEMPTS", "3"))
-    backoff = float(os.getenv("GOOGLE_DRIVE_RETRY_BASE_SLEEP_S", "0.6"))
-
-    def _op():
-        drive, _provider = _build_drive_client(strict_mode=strict_mode)
-        if not drive:
-            raise RuntimeError("missing_drive_credentials")
-        meta = drive.files().get(
-            fileId=drive_file_id,
-            fields="id,name,mimeType",
-            supportsAllDrives=True,
-        ).execute()
-        request = drive.files().get_media(fileId=drive_file_id, supportsAllDrives=True)
-        buffer = BytesIO()
-        downloader = MediaIoBaseDownload(buffer, request)
-        done = False
-        while not done:
-            _status, done = downloader.next_chunk()
-        return buffer.getvalue(), str(meta.get("mimeType", "image/jpeg") or "image/jpeg")
-
     try:
-        return _retry(_op, attempts=attempts, base_sleep_s=backoff)
-    except Exception as exc:
-        logger.exception(
-            "Drive download failed. drive_file_id=%s file_name_hint=%s error=%s",
-            drive_file_id,
-            file_name_hint,
-            exc,
-        )
+        headers, raw = _labels_drive_client().download_file(drive_file_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Drive download failed. drive_file_id=%s file_name_hint=%s", drive_file_id, file_name_hint)
         raise RuntimeError(f"drive_download_failed:{exc}") from exc
-
+    content_type = ""
+    if hasattr(headers, "get"):
+        content_type = str(headers.get("Content-Type") or "")
+    return raw, (content_type.split(";")[0].strip() or "image/jpeg")
 
 def run_label_ocr_stub(file_name: str) -> dict[str, Any]:
     base = file_name.lower()
@@ -738,10 +653,13 @@ def log_audit_event(
     object_id: str = "",
     payload: dict[str, Any] | None = None,
 ) -> None:
-    resolved_actor = actor
-    if resolved_actor is None:
-        resolved_actor = request.user if getattr(request, "user", None) and request.user.is_authenticated else None
-    actor_identifier = resolved_actor.username if resolved_actor else request.META.get("REMOTE_ADDR", "")
+    # actor may be a CookOps session (principal): the Django user behind it is what is stored.
+    principal = actor if actor is not None and hasattr(actor, "organization") else getattr(request, "user", None)
+    resolved_actor = actor if actor is not None and not hasattr(actor, "organization") else getattr(principal, "user", None)
+    kind = getattr(principal, "kind", "")
+    actor_identifier = (
+        resolved_actor.get_username() if resolved_actor else (f"cookops:{kind}" if kind else request.META.get("REMOTE_ADDR", ""))
+    )
     AuditLog.objects.create(
         actor=resolved_actor,
         actor_identifier=actor_identifier,

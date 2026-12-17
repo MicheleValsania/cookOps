@@ -156,20 +156,24 @@ class HaccpLabelSessionWriteSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=("planned", "done", "cancelled"), required=False, default="planned")
 
 
+SITE_TIMEZONE = "Europe/Paris"
+
+
 def serialize_site(site: Site) -> dict:
     return {
         "id": str(site.id),
-        "external_id": _uuid_or_none(site.external_id),
+        # The site is the CookOps site: its id is the one CookOps screens use.
+        "external_id": str(site.id),
         "code": site.code,
         "name": site.name,
-        "timezone": site.timezone,
+        "timezone": SITE_TIMEZONE,
     }
 
 
 def serialize_asset(asset: Asset) -> dict:
     return {
         "id": str(asset.id),
-        "site": str(asset.site.external_id or asset.site_id),
+        "site": str(asset.site_id),
         "site_code": asset.site.code,
         "asset_type": asset.asset_type,
         "file_name": asset.file_name,
@@ -188,7 +192,7 @@ def serialize_sector(sector: ColdSector) -> dict:
         "id": str(sector.id),
         "external_id": _uuid_or_none(sector.external_id),
         "external_code": sector.external_code,
-        "site": str(sector.site.external_id or sector.site_id),
+        "site": str(sector.site_id),
         "site_code": sector.site.code,
         "name": sector.name,
         "sort_order": sector.sort_order,
@@ -201,7 +205,7 @@ def serialize_cold_point(point: ColdPoint) -> dict:
         "id": str(point.id),
         "external_id": _uuid_or_none(point.external_id),
         "external_code": point.external_code,
-        "site": str(point.site.external_id or point.site_id),
+        "site": str(point.site_id),
         "site_code": point.site.code,
         "sector": str(point.sector.external_id or point.sector_id),
         "sector_code": point.sector.external_code,
@@ -219,7 +223,7 @@ def serialize_cold_point(point: ColdPoint) -> dict:
 def serialize_schedule(row: HaccpSchedule) -> dict:
     return {
         "id": str(row.id),
-        "site": str(row.site.external_id or row.site_id),
+        "site": str(row.site_id),
         "site_code": row.site.code,
         "task_type": row.task_type,
         "title": row.title,
@@ -254,7 +258,7 @@ def _person_name(user) -> str | None:
 def serialize_label_profile(profile: LabelProfile) -> dict:
     return {
         "id": str(profile.id),
-        "site": str(profile.site.external_id or profile.site_id),
+        "site": str(profile.site_id),
         "site_code": profile.site.code,
         "name": profile.name,
         "category": profile.category or "",
@@ -276,7 +280,7 @@ def serialize_label_session(job: LabelPrintJob) -> dict:
     session_status = payload.get("session_status") or "done"
     return {
         "id": str(job.id),
-        "site": str(job.site.external_id or job.site_id),
+        "site": str(job.site_id),
         "site_code": job.site.code,
         "profile_id": str(job.profile_id),
         "profile_name": job.profile.name,
