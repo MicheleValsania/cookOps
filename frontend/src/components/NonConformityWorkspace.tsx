@@ -21,7 +21,14 @@ type NonConformity = {
   closed_by_name: string | null;
   verified_at: string | null;
   verified_by_name: string | null;
-  metadata: { kind?: string; temperature_celsius?: string | null; min_celsius?: string | null; max_celsius?: string | null };
+  metadata: {
+    kind?: string;
+    temperature_celsius?: string | null;
+    min_celsius?: string | null;
+    max_celsius?: string | null;
+    level?: string;
+    action?: string;
+  };
 };
 
 type Filter = "todo" | "verified" | "all";
@@ -124,6 +131,12 @@ export default function NonConformityWorkspace({ siteId, lang, t, notifyOk, noti
         ? t("nc.limits", { min: trimNumber(row.metadata.min_celsius), max: trimNumber(row.metadata.max_celsius) })
         : "";
       return t("nc.temperatureOut", { value: trimNumber(row.metadata.temperature_celsius), limits });
+    }
+    if (row.metadata?.kind === "oil_check") {
+      return t("nc.oilCheck", {
+        level: t(`controls.oil.level.${row.metadata.level ?? "red"}`),
+        action: t(`controls.oil.actionValue.${row.metadata.action ?? "none"}`),
+      });
     }
     return row.description;
   };
