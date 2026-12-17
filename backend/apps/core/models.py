@@ -140,3 +140,30 @@ class ServiceMenuEntry(models.Model):
 
     def __str__(self) -> str:
         return f"{self.service_date} {self.space_key} - {self.title}"
+
+
+class KitchenDevice(models.Model):
+    """Shared kitchen phone paired with an organization (and usually a site).
+
+    The phone keeps a long random token (only its SHA-256 is stored here). With it the phone can read and
+    list the people who have a kitchen PIN; every change needs a person to identify with their PIN first.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="kitchen_devices")
+    site = models.ForeignKey(Site, on_delete=models.SET_NULL, null=True, blank=True, related_name="kitchen_devices")
+    label = models.CharField(max_length=100)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(blank=True, null=True)
+    revoked_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = "core_kitchen_device"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.organization} - {self.label}"

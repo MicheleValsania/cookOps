@@ -245,6 +245,11 @@ class AuthStatusView(APIView):
                 },
                 "role": request.user.role,
                 "kind": request.user.kind,
+                "device": (
+                    {"id": str(request.user.device.id), "label": request.user.device.label}
+                    if getattr(request.user, "device", None)
+                    else None
+                ),
                 "user": (
                     {
                         "id": request.user.user.id,

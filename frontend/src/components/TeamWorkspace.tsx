@@ -19,6 +19,7 @@ type Member = {
   last_login: string | null;
   is_you: boolean;
 };
+type KitchenPhone = { id: string; label: string; site_name: string | null; created_by: string | null; created_at: string; last_used_at: string | null };
 type Invitation = { id: string; email: string; name: string; role: Role; expires_at: string; invited_by: string | null };
 type Team = {
   members: Member[];
@@ -51,6 +52,7 @@ type Props = {
 
 export default function TeamWorkspace({ t, lang, notify }: Props) {
   const [team, setTeam] = useState<Team | null>(null);
+  const [phones, setPhones] = useState<KitchenPhone[]>([]);
   const [loadError, setLoadError] = useState("");
   const [inviteFirst, setInviteFirst] = useState("");
   const [inviteLast, setInviteLast] = useState("");
@@ -82,6 +84,8 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
       }
       setLoadError("");
       setTeam(await response.json() as Team);
+      const phonesResponse = await apiFetch("/kitchen/devices/");
+      if (phonesResponse.ok) setPhones(((await phonesResponse.json()) as { results: KitchenPhone[] }).results);
     } catch {
       setLoadError(t("team.offline"));
     }
@@ -172,6 +176,11 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
     setRenaming(null);
     notify("ok", t("team.saved"));
     await load();
+  };
+
+  const removePhone = async (phone: KitchenPhone) => {
+    if (!window.confirm(t("team.confirmPhoneRemove", { label: phone.label }))) return;
+    if (await call("team.op.phoneRemove", `/kitchen/devices/${phone.id}/`, { method: "DELETE" })) await load();
   };
 
   const revoke = async (invitation: Invitation) => {
@@ -297,6 +306,23 @@ export default function TeamWorkspace({ t, lang, notify }: Props) {
           </tbody>
         </table>
       </div>
+
+      <h3>{t("team.phonesTitle")}</h3>
+      <p className="muted">{t("team.phonesHelp")}</p>
+      {phones.length ? (
+        <ul className="team-pending">
+          {phones.map((phone) => (
+            <li key={phone.id}>
+              <span><strong>{phone.label}</strong>{phone.site_name && phone.site_name !== phone.label ? ` · ${phone.site_name}` : ""}</span>
+              <small>
+                {t("team.phonePaired", { name: phone.created_by || "—", date: formatDate(phone.created_at) })}
+                {phone.last_used_at ? ` · ${t("team.phoneLastUse", { date: formatDate(phone.last_used_at) })}` : ""}
+              </small>
+              <button type="button" className="secondary-btn" disabled={busy} onClick={() => void removePhone(phone)}>{t("team.phoneRemove")}</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">{t("team.phonesEmpty")}</p>}
 
       {team.invitations.length ? (
         <>
