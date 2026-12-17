@@ -24,8 +24,12 @@ work closed on 28/02/2027 (long-keeping production starts in March, camping open
 3. Set `TRACCIA_IN_PROCESS=true`: CookOps HACCP screens now read and write `apps.traccia` (same contract,
    no HTTP to Traccia; `TRACCIA_API_BASE_URL` no longer needed).
 4. New phone build with `EXPO_PUBLIC_API_BASE=https://api.chefside.fr/api/traccia`.
-5. Empty the test data (list approved on 17/12), recreate cold sectors/points and fryers, then load the real
-   data.
+5. Copy the kitchen configuration from the Traccia service (still running), then empty the test data:
+   `python manage.py copy_traccia_config` (dry run) then `--execute`;
+   `python manage.py reset_test_data` (dry run, shows counts) then, after a backup,
+   `--execute --confirm SVUOTA`. The list of what is kept and emptied is at the top of
+   `apps/integration/management/commands/reset_test_data.py`. Then `generate_cleaning_schedules` to create
+   the cleaning tasks in the merged app. Temperature rounds are not copied: recreate them on the phone if used.
 6. Keep the Traccia service read-only for 2 weeks, then stop it.
 
 Rollback before step 5: unset `TRACCIA_IN_PROCESS` and reinstall the previous phone build.
