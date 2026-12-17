@@ -658,7 +658,7 @@ class HaccpApiTests(TestCase):
             device_type=TemperatureDeviceType.FRIDGE,
             device_label="Frigo 1",
             temperature_celsius="4.00",
-            unit="celsius",
+            unit="c",  # lowercase legacy value (the column holds 4 characters)
         )
 
         resp = self.client.get("/api/traccia/temperatures", {"site_code": self.site.code, "limit": 20})
