@@ -72,12 +72,13 @@ type HaccpColdPointItem = {
   equipment_type?: "FRIDGE" | "FREEZER" | "COLD_ROOM" | "OTHER" | "" | null;
 };
 
-type HaccpViewKey = "temperature" | "labels" | "cleaning";
+type HaccpViewKey = "temperature" | "labels" | "cleaning" | "nonconformities";
 
 export const HACCP_VIEWS: Array<{ key: HaccpViewKey; labelKey: string; descKey: string }> = [
   { key: "temperature", labelKey: "haccp.view.temperature", descKey: "haccp.view.temperatureDesc" },
   { key: "labels", labelKey: "haccp.view.labels", descKey: "haccp.view.labelsDesc" },
   { key: "cleaning", labelKey: "haccp.view.cleaning", descKey: "haccp.view.cleaningDesc" },
+  { key: "nonconformities", labelKey: "haccp.view.nonconformities", descKey: "haccp.view.nonconformitiesDesc" },
 ];
 
 const LABEL_CATEGORY_KEYS: Record<string, string> = {
@@ -119,6 +120,7 @@ const HACCP_STATUS_KEYS: Record<string, string> = {
 
 type Props = {
   cleaningContent: ReactNode;
+  nonConformityContent: ReactNode;
   siteId: string;
   isHaccpLoading: boolean;
   isHaccpSaving: boolean;
@@ -265,6 +267,7 @@ export function HaccpWorkspace(props: Props) {
     onCreateHaccpLabelSession,
     t,
     cleaningContent,
+    nonConformityContent,
   } = props;
   const labelProfileGroups = haccpLabelProfiles.reduce<Record<string, HaccpLabelProfile[]>>((acc, item) => {
     const key = (item.category || "").trim() || t("label.noCategory");
@@ -534,6 +537,8 @@ export function HaccpWorkspace(props: Props) {
             </form>
           </Panel>
         </div>
+      ) : haccpView === "nonconformities" ? (
+        nonConformityContent
       ) : (
         cleaningContent
 

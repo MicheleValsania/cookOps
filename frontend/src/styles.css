@@ -3650,3 +3650,24 @@ p.cleaning-warning {
 .team-rename button { width: auto; margin: 0; padding: 5px 10px; }
 .team-rename-btn { display: block; width: auto; margin: 2px 0 0; padding: 0; font-size: 0.8rem; }
 .team-rename-btn { background: none; border: 0; color: #3d5a73; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* Non-conformities */
+.nc-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.nc-list { list-style: none; padding: 0; display: grid; gap: 12px; }
+.nc-item { padding: 14px; border: 1px solid #e3e7ec; border-left: 4px solid #c72e42; border-radius: 12px; background: #fff; display: grid; gap: 8px; }
+.nc-item--closed { border-left-color: #c97e1c; }
+.nc-item--verified { border-left-color: #2a8f7f; }
+.nc-item-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.nc-status { padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: #fde8eb; color: #9c2333; }
+.nc-status--closed { background: #fdf1dd; color: #7a4d10; }
+.nc-status--verified { background: #e3f3ef; color: #1f6b5f; }
+.nc-what { margin: 0; }
+.nc-steps { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.nc-steps dt { font-weight: 600; color: #3d4f61; }
+.nc-steps dd { margin: 0; }
+.nc-steps small { color: #6b7884; }
+.nc-missing { color: #9c2333; font-style: italic; }
+.nc-form { display: grid; gap: 8px; max-width: 640px; }
+.nc-form label { display: grid; gap: 4px; font-weight: 600; }
+.nc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.nc-actions button { width: auto; }
