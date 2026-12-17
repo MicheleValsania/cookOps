@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "apps.inventory.apps.InventoryConfig",
     "apps.pos.apps.PosConfig",
     "apps.integration.apps.IntegrationConfig",
+    "apps.traccia.apps.TracciaConfig",
 ]
 
 MIDDLEWARE = [
