@@ -2,14 +2,13 @@
 
 KEPT (configuration and work already done): organizations, sites, team, invitations, kitchen phones and PINs;
 suppliers and their products (with the links to Fiches); recipe snapshots and ingredient links; menu entries
-for orders; invoice connectors; cleaning set-up (categories, procedures, routines, equipment, areas, plans,
-site products); inventory places (sectors, stock points); POS sources; kitchen configuration (cold sectors,
-cold points with limits, temperature registers and rounds, fryers, label profiles, product names).
+for orders; invoice connectors; cleaning knowledge (categories, procedures, fiches, site products); POS sources.
 
-EMPTIED (test data): documents and extractions, import batches, traceability decisions; invoices, delivery
-notes and their matches, purchase orders; stock lots, movements, inventory sessions and counts; daily sales;
-in the kitchen app: lots, label photos, OCR jobs, alerts, label sessions, temperature readings, HACCP tasks
-(cleaning, controls), non-conformities, audit log.
+EMPTIED: test data (documents and extractions, import batches, traceability decisions; invoices, delivery
+notes and their matches, purchase orders; stock lots, movements, inventory sessions and counts; daily sales)
+and, as the chef decided on 17/12, the places and equipment entered for tests: cleaning plans, equipment and
+their zones; inventory sectors and stock points; the whole kitchen app (cold sectors and points, fryers,
+label profiles, lots, photos, readings, tasks, non-conformities, audit log). They are recreated for real.
 
 Dry run by default (counts only). To delete: --execute --confirm SVUOTA. Back up the database first.
 """
@@ -38,15 +37,18 @@ TO_EMPTY = [
     ("integration", "IntegrationDocument"),
     ("integration", "IntegrationImportBatch"),
     ("pos", "SalesEventDaily"),
+    # Places and equipment entered for tests (chef's decision of 17/12): recreated for real afterwards.
+    ("integration", "CleaningPlan"),
+    ("integration", "CleaningElementArea"),
+    ("integration", "CleaningElement"),
+    ("inventory", "StockPoint"),
+    ("inventory", "InventorySector"),
 ]
-KITCHEN_KEEP = {
-    "ColdSector", "ColdPoint", "ControlPoint", "LabelProfile", "FicheProduct", "ProductAlias",
-    "TemperatureRegister", "TemperatureRoute", "TemperatureRouteStep",
-}
+KITCHEN_KEEP: set[str] = set()  # the whole kitchen app is emptied
 
 
 def _kitchen_models():
-    """Kitchen-app models holding records rather than configuration, most dependent first."""
+    """Kitchen-app models (all emptied), most dependent first."""
     try:
         config = apps.get_app_config("traccia")
     except LookupError:

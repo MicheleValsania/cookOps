@@ -25,10 +25,11 @@ work closed on 28/02/2027 (long-keeping production starts in March, camping open
    no HTTP to Traccia; `TRACCIA_API_BASE_URL` no longer needed).
 4. New phone build with `EXPO_PUBLIC_API_BASE=https://api.chefside.fr/api/traccia`.
 5. Empty the CookOps test data: `python manage.py reset_test_data` (dry run, shows counts) then, after a
-   backup, `--execute --confirm SVUOTA`. The list of what is kept and emptied is at the top of
+   backup, `--execute --confirm SVUOTA` (test data, and the places and equipment entered for tests). The list is at the top of
    `apps/integration/management/commands/reset_test_data.py`. The Traccia database is not copied (decided
    17/12: nothing to keep there); sites are the CookOps sites. Recreate cold sectors and points (with their
-   limits), fryers and label profiles from the CookOps HACCP screens, then run
+   limits), fryers and label profiles from the CookOps HACCP screens, the cleaning equipment and plans
+   (wizard), the inventory sectors and stock points, then run
    `python manage.py generate_cleaning_schedules --horizon-days 14`.
 6. Stop the Traccia service (keep its last backup).
 

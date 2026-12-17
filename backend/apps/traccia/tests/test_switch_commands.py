@@ -7,6 +7,8 @@ from django.test import TestCase
 
 from apps.catalog.models import Supplier
 from apps.core.models import Organization, Site
+from apps.integration.models import CleaningCategory, CleaningElement
+from apps.inventory.models import InventorySector
 from apps.purchasing.models import Invoice
 from apps.traccia.models import ColdPoint, ColdSector, NonConformity
 
@@ -20,6 +22,9 @@ class ResetTestDataTests(TestCase):
         sector = ColdSector.objects.create(site=self.site, name="Cuisine")
         ColdPoint.objects.create(site=self.site, sector=sector, name="Frigo 1", min_temp_celsius=0, max_temp_celsius=4)
         NonConformity.objects.create(site=self.site, source="manual", title="Test")
+        self.category = CleaningCategory.objects.create(organization=org, name="Enceintes froides")
+        CleaningElement.objects.create(site=self.site, name="Table réfrigérée", category=self.category)
+        InventorySector.objects.create(site=self.site, name="Réserve")
 
     def test_dry_run_changes_nothing_and_confirmation_is_required(self):
         call_command("reset_test_data", stdout=StringIO())
@@ -34,4 +39,10 @@ class ResetTestDataTests(TestCase):
         self.assertEqual(NonConformity.objects.count(), 0)
         self.assertTrue(Site.objects.filter(pk=self.site.pk).exists())
         self.assertTrue(Supplier.objects.filter(pk=self.supplier.pk).exists())
-        self.assertEqual(ColdPoint.objects.count(), 1)
+        # Places and equipment entered for tests go too (recreated for real).
+        self.assertEqual(ColdPoint.objects.count(), 0)
+        self.assertEqual(ColdSector.objects.count(), 0)
+        self.assertEqual(CleaningElement.objects.count(), 0)
+        self.assertEqual(InventorySector.objects.count(), 0)
+        # The cleaning knowledge stays.
+        self.assertTrue(CleaningCategory.objects.filter(pk=self.category.pk).exists())
