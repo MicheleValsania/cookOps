@@ -7,6 +7,7 @@ from django.conf import settings
 from rest_framework.exceptions import APIException
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .models import Site
@@ -109,6 +110,9 @@ def _resolve_cookops_site_id(site_code: str, authorization: str = "") -> tuple[s
 
 
 class InventorySupplierListView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -119,6 +123,9 @@ class InventorySupplierListView(APIView):
 
 
 class InventorySectorListView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -133,6 +140,9 @@ class InventorySectorListView(APIView):
 
 
 class InventoryStockPointListView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -155,6 +165,9 @@ class InventoryStockPointListView(APIView):
 
 
 class InventoryProductListView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -179,6 +192,9 @@ class InventoryProductListView(APIView):
 
 
 class InventorySessionListCreateView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -217,6 +233,9 @@ class InventorySessionListCreateView(APIView):
 
 
 class InventorySessionDetailView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request, session_id):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -227,6 +246,9 @@ class InventorySessionDetailView(APIView):
 
 
 class InventorySessionLinesBulkUpsertView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def post(self, request, session_id):
         payload = request.data if isinstance(request.data, dict) else {}
         site_code = str(payload.get("site_code") or "").strip()
@@ -244,6 +266,9 @@ class InventorySessionLinesBulkUpsertView(APIView):
 
 
 class InventorySessionCloseView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def post(self, request, session_id):
         payload = request.data if isinstance(request.data, dict) else {}
         site_code = str(payload.get("site_code") or "").strip()
@@ -255,6 +280,9 @@ class InventorySessionCloseView(APIView):
 
 
 class InventorySessionSuggestionsView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def get(self, request, session_id):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=False)
@@ -267,6 +295,9 @@ class InventorySessionSuggestionsView(APIView):
 
 
 class InventorySessionLineDetailView(APIView):
+    # Kitchen app: site roles are checked in the view (operators count on the phone).
+    permission_classes = [IsAuthenticated]
+
     def delete(self, request, session_id, line_id):
         site_code = request.query_params.get("site_code", "").strip()
         _, error = _resolve_site_for_request(request, site_code, write=True)
