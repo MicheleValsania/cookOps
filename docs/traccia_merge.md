@@ -21,7 +21,8 @@ work closed on 28/02/2027 (long-keeping production starts in March, camping open
 2. Railway, CookOps service: copy the OCR settings from the Traccia service if used (`CLAUDE_ENABLED`,
    `CLAUDE_RETRY_*`, `TEMPERATURE_OCR_ALLOW_STUB`, `GOOGLE_DRIVE_STRICT`); `ANTHROPIC_API_KEY` and the Drive
    OAuth settings are already there.
-3. Set `TRACCIA_IN_PROCESS=true`: CookOps HACCP screens now read and write `apps.traccia` (same contract,
+3. Set `TRACCIA_IN_PROCESS=true` on the web service and on the cleaning cron service (it runs
+   `generate_cleaning_schedules`, which otherwise still calls Traccia over HTTP): CookOps HACCP screens now read and write `apps.traccia` (same contract,
    no HTTP to Traccia; `TRACCIA_API_BASE_URL` no longer needed).
 4. New phone build with `EXPO_PUBLIC_API_BASE=https://api.chefside.fr/api/traccia`.
 5. Empty the CookOps test data: `python manage.py reset_test_data` (dry run, shows counts) then, after a
@@ -31,6 +32,10 @@ work closed on 28/02/2027 (long-keeping production starts in March, camping open
    limits), fryers and label profiles from the CookOps HACCP screens, the cleaning equipment and plans
    (wizard), the inventory sectors and stock points, then run
    `python manage.py generate_cleaning_schedules --horizon-days 14`.
+   Then reset the mailbox connectors' read position, otherwise they do not read again the messages whose
+   documents were just emptied: `python manage.py shell -c "from apps.integration.models import InvoiceConnector as C;
+   C.objects.update(cursor={}, last_run_at=None, last_status='never', last_result={}, last_error='')"`.
+   On Railway, run commands with `railway ssh` and `/app/.venv/bin/python` (`python` is not on the PATH).
 6. Stop the Traccia service (keep its last backup).
 
 Rollback before step 5: unset `TRACCIA_IN_PROCESS` and reinstall the previous phone build.
