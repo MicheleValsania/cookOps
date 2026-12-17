@@ -3671,3 +3671,16 @@ p.cleaning-warning {
 .nc-form label { display: grid; gap: 4px; font-weight: 600; }
 .nc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .nc-actions button { width: auto; }
+
+/* Checks (frying oil) */
+.controls-fryers { display: grid; gap: 8px; margin: 12px 0 18px; max-width: 760px; }
+.controls-fryer { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 12px; border: 1px solid #e3e7ec; border-radius: 10px; }
+.controls-fryer button, .controls-inline button { width: auto; margin: 0; }
+.controls-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls-inline input { flex: 1; min-width: 200px; }
+.controls-today { padding: 2px 9px; border-radius: 999px; font-size: 0.8rem; background: #fdf1dd; color: #7a4d10; }
+.controls-today--done { background: #e3f3ef; color: #1f6b5f; }
+.controls-light { padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 0.82rem; }
+.controls-light--green { background: #e3f3e8; color: #1f6b3a; }
+.controls-light--orange { background: #fdf1dd; color: #8a5410; }
+.controls-light--red { background: #fde8eb; color: #9c2333; }

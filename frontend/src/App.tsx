@@ -4,6 +4,7 @@ import { describeApiError, errorMessage, isNetworkError } from "./api/errors";
 import AuthPortal, { takeAuthLinkFromUrl } from "./components/AuthPortal";
 import TeamWorkspace from "./components/TeamWorkspace";
 import NonConformityWorkspace from "./components/NonConformityWorkspace";
+import ControlsWorkspace from "./components/ControlsWorkspace";
 import { HaccpWorkspace } from "./components/HaccpWorkspace";
 import { CleaningWorkspace } from "./components/CleaningWorkspace";
 import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
@@ -320,7 +321,7 @@ type TraceabilityReconciliationDecision = {
   updated_at?: string | null;
 };
 
-type HaccpViewKey = "temperature" | "labels" | "cleaning" | "nonconformities";
+type HaccpViewKey = "temperature" | "labels" | "cleaning" | "controls" | "nonconformities";
 
 type EntryScheduleMode = "permanent" | "date_specific" | "recurring_weekly";
 
@@ -7205,6 +7206,16 @@ function App() {
 
           {nav === "haccp" && (
             <HaccpWorkspace
+              controlsContent={
+                <ControlsWorkspace
+                  siteId={siteId}
+                  lang={lang}
+                  t={t}
+                  notifyOk={notifyOk}
+                  notifyFailure={notifyFailure}
+                  notifyCaught={notifyCaught}
+                />
+              }
               nonConformityContent={
                 <NonConformityWorkspace
                   siteId={siteId}

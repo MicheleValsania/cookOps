@@ -774,6 +774,57 @@ class HaccpNonConformityDetailView(APIView):
             return _proxy_error(exc)
 
 
+def _proxy(request, method, path, *, params=None, data=None):
+    try:
+        code, payload = TracciaClient().request_json(method, path, params=params, data=data, headers=_pass_through_headers(request))
+        return Response(payload, status=code)
+    except TracciaClientError as exc:
+        return _proxy_error(exc)
+
+
+class HaccpControlPointListView(APIView):
+    """Fryers (and later other checked equipment) of a site, kept in Traccia."""
+
+    def get(self, request):
+        site_id = (request.query_params.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        params = {"site": site_id, "kind": (request.query_params.get("kind") or "").strip(), "active": request.query_params.get("active") or "1"}
+        return _proxy(request, "GET", "/api/v1/haccp/control-points/", params=params)
+
+    def post(self, request):
+        site_id = str(request.data.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        data = {"site": site_id, "kind": request.data.get("kind"), "name": request.data.get("name")}
+        return _proxy(request, "POST", "/api/v1/haccp/control-points/", data=data)
+
+
+class HaccpControlPointDetailView(APIView):
+    def patch(self, request, point_id):
+        site_id = str(request.query_params.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        data = {key: request.data.get(key) for key in ("name", "is_active", "sort_order") if key in request.data}
+        return _proxy(request, "PATCH", f"/api/v1/haccp/control-points/{point_id}/", data=data)
+
+
+class HaccpControlRecordListView(APIView):
+    """Checks recorded on the phone (read only here: they are made in the kitchen)."""
+
+    def get(self, request):
+        site_id = (request.query_params.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        params = {key: (request.query_params.get(key) or "").strip() for key in ("kind", "from", "to")}
+        params["site"] = site_id
+        return _proxy(request, "GET", "/api/v1/haccp/controls/", params=params)
+
+
 class HaccpLabelProfileListCreateView(APIView):
     def get(self, request):
         site_id = (request.query_params.get("site") or "").strip()

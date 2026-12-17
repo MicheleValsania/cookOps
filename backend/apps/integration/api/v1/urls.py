@@ -19,6 +19,9 @@ from apps.integration.api.v1.haccp_views import (
     HaccpTracciaReconciliationOverviewView,
     HaccpScheduleDetailView,
     HaccpNonConformityDetailView,
+    HaccpControlPointDetailView,
+    HaccpControlPointListView,
+    HaccpControlRecordListView,
     HaccpNonConformityListView,
     HaccpScheduleListCreateView,
 )
@@ -219,6 +222,9 @@ urlpatterns = [
         name="haccp-schedule-detail",
     ),
     path("haccp/non-conformities/", HaccpNonConformityListView.as_view(), name="haccp-non-conformity-list"),
+    path("haccp/control-points/", HaccpControlPointListView.as_view(), name="haccp-control-point-list"),
+    path("haccp/control-points/<uuid:point_id>/", HaccpControlPointDetailView.as_view(), name="haccp-control-point-detail"),
+    path("haccp/controls/", HaccpControlRecordListView.as_view(), name="haccp-control-list"),
     path(
         "haccp/non-conformities/<uuid:nc_id>/",
         HaccpNonConformityDetailView.as_view(),
