@@ -18,6 +18,8 @@ from apps.integration.api.v1.haccp_views import (
     HaccpTemperatureReadingListView,
     HaccpTracciaReconciliationOverviewView,
     HaccpScheduleDetailView,
+    HaccpNonConformityDetailView,
+    HaccpNonConformityListView,
     HaccpScheduleListCreateView,
 )
 from apps.integration.api.v1.connector_views import (
@@ -215,6 +217,12 @@ urlpatterns = [
         "haccp/schedules/<uuid:schedule_id>/",
         HaccpScheduleDetailView.as_view(),
         name="haccp-schedule-detail",
+    ),
+    path("haccp/non-conformities/", HaccpNonConformityListView.as_view(), name="haccp-non-conformity-list"),
+    path(
+        "haccp/non-conformities/<uuid:nc_id>/",
+        HaccpNonConformityDetailView.as_view(),
+        name="haccp-non-conformity-detail",
     ),
     path(
         "haccp/cleaning/sites/<uuid:site_id>/product-habits/",

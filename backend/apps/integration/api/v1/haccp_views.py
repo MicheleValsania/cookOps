@@ -734,6 +734,46 @@ class HaccpScheduleDetailView(APIView):
             return _proxy_error(exc)
 
 
+class HaccpNonConformityListView(APIView):
+    """Non-conformities of a site, kept in Traccia (where temperatures and tasks are recorded)."""
+
+    def get(self, request):
+        site_id = (request.query_params.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        params = {"site": site_id, "status": (request.query_params.get("status") or "todo").strip()}
+        try:
+            code, payload = TracciaClient().request_json(
+                "GET", "/api/v1/haccp/non-conformities/", params=params, headers=_pass_through_headers(request)
+            )
+            return Response(payload, status=code)
+        except TracciaClientError as exc:
+            return _proxy_error(exc)
+
+
+class HaccpNonConformityDetailView(APIView):
+    """Close, verify or reopen: the role is checked here (managers and up), Traccia records the name."""
+
+    FIELDS = ("action", "root_cause", "corrective_action", "immediate_action", "verification_note")
+
+    def patch(self, request, nc_id):
+        site_id = str(request.query_params.get("site") or "").strip()
+        if not site_id:
+            return Response({"detail": "site is required."}, status=status.HTTP_400_BAD_REQUEST)
+        _validate_tenant_site(request, site_id)
+        data = {key: request.data.get(key) for key in self.FIELDS if key in request.data}
+        user = getattr(request.user, "user", None)
+        data["actor_name"] = (user.get_full_name() or user.email) if user else ""
+        try:
+            code, payload = TracciaClient().request_json(
+                "PATCH", f"/api/v1/haccp/non-conformities/{nc_id}/", data=data, headers=_pass_through_headers(request)
+            )
+            return Response(payload, status=code)
+        except TracciaClientError as exc:
+            return _proxy_error(exc)
+
+
 class HaccpLabelProfileListCreateView(APIView):
     def get(self, request):
         site_id = (request.query_params.get("site") or "").strip()
