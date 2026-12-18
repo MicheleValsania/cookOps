@@ -1856,6 +1856,7 @@ function App() {
     }
   }
 
+  /** The chosen site is known in this session (warns and returns false otherwise). */
   async function ensureHaccpSiteSynced(targetSiteId?: string) {
     const resolvedSiteId = (targetSiteId || siteId || "").trim();
     if (!resolvedSiteId) {
@@ -1870,26 +1871,9 @@ function App() {
       notifyWarn(t("msg.siteNotInSession", { id: resolvedSiteId }));
       return false;
     }
-    const res = await apiFetch("/haccp/traccia/sites/sync/", {
-      method: "POST",
-      body: JSON.stringify({
-        sites: [
-          {
-            external_id: resolvedSiteId,
-            code: site.code,
-            name: site.name,
-            timezone: "Europe/Paris",
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      // Read-only roles cannot push the site to Traccia: the site is already there, reading goes on.
-      if (res.status === 403 && (body as { code?: string } | null)?.code === "role_forbidden") return true;
-      notifyFailure("op.syncSiteHaccp", body);
-      return false;
-    }
+    // Since the backends were merged (cookOps #59) the kitchen uses the CookOps sites themselves: the former
+    // copy of the site to Traccia (/haccp/traccia/sites/sync/) answers without doing anything, so it is no
+    // longer called before every HACCP action.
     return true;
   }
 
