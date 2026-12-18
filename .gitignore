@@ -26,3 +26,6 @@ frontend/.env
 frontend/*.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts
+
+# Local UI test settings (never committed)
+backend/config/_ui_settings.py
