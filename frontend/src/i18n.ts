@@ -4,7 +4,7 @@ export const LANG_STORAGE_KEY = "cookops:lang";
 
 type TranslationVars = Record<string, string | number>;
 
-const messages: Record<Lang, Record<string, string>> = {
+export const messages: Record<Lang, Record<string, string>> = {
   it: {
     "connectors.addInbound": "Aggiungi un indirizzo dedicato",
     "connectors.kindInbound": "Indirizzo dedicato",
@@ -826,6 +826,7 @@ const messages: Record<Lang, Record<string, string>> = {
     "common.previewUnavailable": "Anteprima non disponibile.",
     "trace.field.originLot": "Lotto origine",
     "trace.field.supplierLot": "Lotto fornitore",
+    "trace.field.productionDate": "Data di produzione",
     "trace.field.dlc": "DLC",
     "trace.field.weight": "Peso",
     "trace.field.packaging": "Confezione",
@@ -2319,6 +2320,7 @@ const messages: Record<Lang, Record<string, string>> = {
     "common.previewUnavailable": "Aperçu non disponible.",
     "trace.field.originLot": "Lot d'origine",
     "trace.field.supplierLot": "Lot fournisseur",
+    "trace.field.productionDate": "Date de production",
     "trace.field.dlc": "DLC",
     "trace.field.weight": "Poids",
     "trace.field.packaging": "Conditionnement",
@@ -3812,6 +3814,7 @@ const messages: Record<Lang, Record<string, string>> = {
     "common.previewUnavailable": "Preview not available.",
     "trace.field.originLot": "Origin lot",
     "trace.field.supplierLot": "Supplier lot",
+    "trace.field.productionDate": "Production date",
     "trace.field.dlc": "Use-by date",
     "trace.field.weight": "Weight",
     "trace.field.packaging": "Packaging",

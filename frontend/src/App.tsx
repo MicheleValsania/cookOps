@@ -4601,7 +4601,7 @@ function App() {
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/\"/g, "&quot;")
+      .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
   }
 
@@ -4866,7 +4866,7 @@ function App() {
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/\"/g, "&quot;");
+        .replace(/"/g, "&quot;");
     const headerHtml = headers.map((item) => `<th>${escapeHtml(item)}</th>`).join("");
     const bodyHtml = rows
       .map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`)
