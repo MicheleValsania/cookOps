@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from apps.catalog.models import Supplier
 from apps.core.models import Organization, Site
-from apps.integration.models import CleaningCategory, CleaningElement
+from apps.integration.models import CleaningCategory, CleaningElement, InvoiceConnector
 from apps.inventory.models import InventorySector
 from apps.purchasing.models import Invoice
 from apps.traccia.models import ColdPoint, ColdSector, NonConformity
@@ -25,6 +25,10 @@ class ResetTestDataTests(TestCase):
         self.category = CleaningCategory.objects.create(organization=org, name="Enceintes froides")
         CleaningElement.objects.create(site=self.site, name="Table réfrigérée", category=self.category)
         InventorySector.objects.create(site=self.site, name="Réserve")
+        self.connector = InvoiceConnector.objects.create(
+            site=self.site, kind="email_imap", name="Boîte factures", config={"host": "imap.example.test"},
+            cursor={"last_uid": 120}, last_status="ok",
+        )
 
     def test_dry_run_changes_nothing_and_confirmation_is_required(self):
         call_command("reset_test_data", stdout=StringIO())
@@ -35,6 +39,11 @@ class ResetTestDataTests(TestCase):
 
     def test_execute_empties_records_and_keeps_configuration(self):
         call_command("reset_test_data", "--execute", "--confirm", "SVUOTA", stdout=StringIO())
+        # The mailbox connector stays, with its settings, and reads the mailbox again from the start.
+        self.connector.refresh_from_db()
+        self.assertEqual(self.connector.config, {"host": "imap.example.test"})
+        self.assertEqual(self.connector.cursor, {})
+        self.assertEqual(self.connector.last_status, "never")
         self.assertEqual(Invoice.objects.count(), 0)
         self.assertEqual(NonConformity.objects.count(), 0)
         self.assertTrue(Site.objects.filter(pk=self.site.pk).exists())
