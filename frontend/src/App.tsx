@@ -300,8 +300,6 @@ type TraceabilityReconciliationDecision = {
   updated_at?: string | null;
 };
 
-type HaccpViewKey = "temperature" | "labels" | "cleaning" | "controls" | "nonconformities";
-
 type EntryScheduleMode = "permanent" | "date_specific" | "recurring_weekly";
 
 type MenuSpaceType = "recipes" | "supplier_products" | "mixed";
@@ -891,13 +889,6 @@ function normalizeHaccpTemperatureReadingRows(body: unknown): HaccpTemperatureRe
     .filter((row) => row.id.trim().length > 0);
 }
 
-function createClientUuid() {
-  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  return `haccp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function normalizeHaccpReconciliationOverview(body: unknown, context?: { siteId?: string; siteName?: string }): HaccpReconciliationOverview {
   const record = asRecord(body);
   const summary = asRecord(record.summary);
@@ -1051,7 +1042,6 @@ function App() {
   const [haccpReconciliationOverview, setHaccpReconciliationOverview] = useState<HaccpReconciliationOverview | null>(null);
   const [isHaccpLoading, setIsHaccpLoading] = useState(false);
   const [isHaccpSaving, setIsHaccpSaving] = useState(false);
-  const [haccpView, setHaccpView] = useState<HaccpViewKey>("temperature");
   const [selectedHaccpDocumentId, setSelectedHaccpDocumentId] = useState("");
   const [traceabilityImportStatus, setTraceabilityImportStatus] = useState("");
   // Reports open on today; the other filters are remembered.
@@ -1085,31 +1075,6 @@ function App() {
     error_count: number;
     extracted_count: number;
   } | null>(null);
-  const [newHaccpTaskType, setNewHaccpTaskType] = useState<"label_print" | "temperature_register" | "cleaning">("label_print");
-  const [newHaccpTitle, setNewHaccpTitle] = useState("");
-  const [newHaccpArea, setNewHaccpArea] = useState("");
-  const [selectedHaccpSectorId, setSelectedHaccpSectorId] = useState("");
-  const [selectedHaccpColdPointId, setSelectedHaccpColdPointId] = useState("");
-  const [newHaccpSectorName, setNewHaccpSectorName] = useState("");
-  const [editingHaccpSectorId, setEditingHaccpSectorId] = useState("");
-  const [newHaccpColdPointName, setNewHaccpColdPointName] = useState("");
-  const [newHaccpColdPointEquipmentType, setNewHaccpColdPointEquipmentType] = useState<"FRIDGE" | "FREEZER" | "COLD_ROOM" | "OTHER">("FRIDGE");
-  const [editingHaccpColdPointId, setEditingHaccpColdPointId] = useState("");
-  const [newHaccpStartsAt, setNewHaccpStartsAt] = useState("");
-  const [newHaccpEndsAt, setNewHaccpEndsAt] = useState("");
-  const [newLabelProfileName, setNewLabelProfileName] = useState("");
-  const [newLabelProfileCategory, setNewLabelProfileCategory] = useState("Carni");
-  const [editingLabelProfileId, setEditingLabelProfileId] = useState("");
-  const [newLabelTemplateType, setNewLabelTemplateType] = useState<HaccpLabelProfile["template_type"]>("PREPARATION");
-  const [newLabelShelfLifeValue, setNewLabelShelfLifeValue] = useState("3");
-  const [newLabelShelfLifeUnit, setNewLabelShelfLifeUnit] = useState<NonNullable<HaccpLabelProfile["shelf_life_unit"]>>("days");
-  const [newLabelPackaging, setNewLabelPackaging] = useState("");
-  const [newLabelStorageHint, setNewLabelStorageHint] = useState("");
-  const [newLabelAllergensText, setNewLabelAllergensText] = useState("");
-  const [selectedLabelProfileId, setSelectedLabelProfileId] = useState("");
-  const [selectedLabelPlannedScheduleId, setSelectedLabelPlannedScheduleId] = useState("");
-  const [newLabelSessionQuantity, setNewLabelSessionQuantity] = useState("12");
-  const [newLabelSessionSourceLotCode, setNewLabelSessionSourceLotCode] = useState("");
 
   const [serviceDate, setServiceDate] = useState(getTodayIsoDate());
   const [comandaDateFrom, setComandaDateFrom] = useState(getTodayIsoDate());
@@ -1217,27 +1182,6 @@ function App() {
   const hasManualExtractionChanges = useMemo(() => {
     return normalizedPayload.trim() !== latestNormalizedPayloadText.trim();
   }, [latestNormalizedPayloadText, normalizedPayload]);
-  const selectedHaccpSector = useMemo(
-    () => haccpSectors.find((item) => item.id === selectedHaccpSectorId) ?? null,
-    [haccpSectors, selectedHaccpSectorId]
-  );
-
-  const filteredHaccpColdPoints = useMemo(
-    () =>
-      haccpColdPoints.filter((item) => {
-        if (!selectedHaccpSectorId) return true;
-        return (
-          item.sector === selectedHaccpSectorId ||
-          (!!selectedHaccpSector?.internal_id && item.sector === selectedHaccpSector.internal_id)
-        );
-      }),
-    [haccpColdPoints, selectedHaccpSectorId, selectedHaccpSector]
-  );
-  const labelPlanningSchedules = useMemo(
-    () => haccpSchedules.filter((item) => item.task_type === "label_print"),
-    [haccpSchedules]
-  );
-
   useEffect(() => {
     localStorage.setItem(LANG_STORAGE_KEY, lang);
   }, [lang]);
@@ -1344,68 +1288,12 @@ function App() {
   }, [documents, selectedHaccpDocumentId]);
 
   useEffect(() => {
-    if (!haccpSectors.length) {
-      setSelectedHaccpSectorId("");
-      return;
-    }
-    if (selectedHaccpSectorId && haccpSectors.some((item) => item.id === selectedHaccpSectorId)) {
-      return;
-    }
-    setSelectedHaccpSectorId(haccpSectors[0].id);
-  }, [haccpSectors, selectedHaccpSectorId]);
-
-  useEffect(() => {
     // The suppliers' names are needed by the purchases pages and the Suppliers page; they were loaded
     // only by the "refresh" button before.
     if (nav !== "acquisti" && nav !== "fornitori") return;
     void loadSuppliers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);
-
-  useEffect(() => {
-    if (!filteredHaccpColdPoints.length) {
-      setSelectedHaccpColdPointId("");
-      return;
-    }
-    if (selectedHaccpColdPointId && filteredHaccpColdPoints.some((item) => item.id === selectedHaccpColdPointId)) {
-      return;
-    }
-    setSelectedHaccpColdPointId(filteredHaccpColdPoints[0].id);
-  }, [filteredHaccpColdPoints, selectedHaccpColdPointId]);
-
-  useEffect(() => {
-    if (editingHaccpSectorId && !haccpSectors.some((item) => item.id === editingHaccpSectorId)) {
-      resetHaccpSectorForm();
-    }
-  }, [editingHaccpSectorId, haccpSectors]);
-
-  useEffect(() => {
-    if (editingHaccpColdPointId && !haccpColdPoints.some((item) => item.id === editingHaccpColdPointId)) {
-      resetHaccpColdPointForm();
-    }
-  }, [editingHaccpColdPointId, haccpColdPoints]);
-
-  useEffect(() => {
-    if (!haccpLabelProfiles.length) {
-      setSelectedLabelProfileId("");
-      return;
-    }
-    if (selectedLabelProfileId && haccpLabelProfiles.some((item) => item.id === selectedLabelProfileId)) {
-      return;
-    }
-    setSelectedLabelProfileId(haccpLabelProfiles[0].id);
-  }, [haccpLabelProfiles, selectedLabelProfileId]);
-
-  useEffect(() => {
-    if (!labelPlanningSchedules.length) {
-      setSelectedLabelPlannedScheduleId("");
-      return;
-    }
-    if (selectedLabelPlannedScheduleId && labelPlanningSchedules.some((item) => item.id === selectedLabelPlannedScheduleId)) {
-      return;
-    }
-    setSelectedLabelPlannedScheduleId(labelPlanningSchedules[0].id);
-  }, [labelPlanningSchedules, selectedLabelPlannedScheduleId]);
 
   useEffect(() => {
     const selected = documents.find((doc) => doc.id === selectedDocId) ?? null;
@@ -2887,232 +2775,6 @@ function App() {
     await loadDocuments();
   }
 
-  function resetHaccpSectorForm() {
-    setEditingHaccpSectorId("");
-    setNewHaccpSectorName("");
-  }
-
-  function resetHaccpColdPointForm() {
-    setEditingHaccpColdPointId("");
-    setNewHaccpColdPointName("");
-    setNewHaccpColdPointEquipmentType("FRIDGE");
-  }
-
-  function onEditHaccpSector(sectorId: string) {
-    const sector = haccpSectors.find((item) => item.id === sectorId);
-    if (!sector) return;
-    setSelectedHaccpSectorId(sector.id);
-    setEditingHaccpSectorId(sector.id);
-    setNewHaccpSectorName(sector.name);
-  }
-
-  async function onDeleteHaccpSector(sectorId: string) {
-    const sector = haccpSectors.find((item) => item.id === sectorId);
-    const targetId = sector?.internal_id || sectorId;
-    if (!window.confirm(t("haccp.confirmDeleteSector"))) {
-      return;
-    }
-    setIsHaccpSaving(true);
-    try {
-      const res = await apiFetch(`/haccp/traccia/sectors/${targetId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
-      const body = res.status === 204 ? {} : await res.json();
-      if (!res.ok) {
-        notifyFailure("op.deleteHaccpSector", body);
-        return;
-      }
-      if (editingHaccpSectorId === sectorId) {
-        resetHaccpSectorForm();
-      }
-      if (selectedHaccpSectorId === sectorId) {
-        setSelectedHaccpSectorId("");
-        setSelectedHaccpColdPointId("");
-      }
-      notifyOk(t("msg.haccpSectorDeleted"));
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.deleteHaccpSector", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  async function onCreateHaccpSector(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) {
-      notifyWarn(t("validation.selectSite"));
-      return;
-    }
-    if (!newHaccpSectorName.trim()) {
-      notifyWarn(t("msg.enterSector"));
-      return;
-    }
-    setIsHaccpSaving(true);
-    const synced = await ensureHaccpSiteSynced(siteId);
-    if (!synced) {
-      setIsHaccpSaving(false);
-      return;
-    }
-    try {
-      const payload = {
-        site: siteId,
-        external_code: newHaccpSectorName.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 64),
-        name: newHaccpSectorName.trim(),
-        sort_order: haccpSectors.length + 1,
-        is_active: true,
-      };
-      const editingSector = haccpSectors.find((item) => item.id === editingHaccpSectorId);
-      const editTargetId = editingSector?.internal_id || editingHaccpSectorId;
-      const res = await apiFetch(editingHaccpSectorId ? `/haccp/traccia/sectors/${editTargetId}/` : "/haccp/traccia/sectors/sync/", {
-        method: editingHaccpSectorId ? "PATCH" : "POST",
-        body: JSON.stringify(
-          editingHaccpSectorId
-            ? payload
-            : {
-                sectors: [
-                  {
-                    external_id: createClientUuid(),
-                    ...payload,
-                  },
-                ],
-              }
-        ),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.saveHaccpSector", body);
-        return;
-      }
-      const savedSectorId =
-        editingHaccpSectorId ||
-        String(
-          (body as Record<string, unknown>).id ||
-            ((body as { results?: Array<{ id?: string }> }).results?.[0]?.id ?? "")
-        );
-      notifyOk(t(editingHaccpSectorId ? "msg.haccpSectorUpdated" : "msg.haccpSectorCreated", { name: newHaccpSectorName.trim() }));
-      resetHaccpSectorForm();
-      await loadHaccpData();
-      if (savedSectorId) {
-        setSelectedHaccpSectorId(savedSectorId);
-      }
-    } catch (err) {
-      notifyCaught("op.saveHaccpSector", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  function onEditHaccpColdPoint(pointId: string) {
-    const point = haccpColdPoints.find((item) => item.id === pointId);
-    if (!point) return;
-    if (point.sector) {
-      const sectorMatch = haccpSectors.find((item) => item.id === point.sector || item.internal_id === point.sector);
-      setSelectedHaccpSectorId(sectorMatch?.id || point.sector);
-    }
-    setEditingHaccpColdPointId(point.id);
-    setNewHaccpColdPointName(point.name);
-    setNewHaccpColdPointEquipmentType((point.equipment_type || "FRIDGE") as "FRIDGE" | "FREEZER" | "COLD_ROOM" | "OTHER");
-  }
-
-  async function onDeleteHaccpColdPoint(pointId: string) {
-    const point = haccpColdPoints.find((item) => item.id === pointId);
-    const targetId = point?.internal_id || pointId;
-    if (!window.confirm(t("haccp.confirmDeleteColdPoint"))) {
-      return;
-    }
-    setIsHaccpSaving(true);
-    try {
-      const res = await apiFetch(`/haccp/traccia/cold-points/${targetId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
-      const body = res.status === 204 ? {} : await res.json();
-      if (!res.ok) {
-        notifyFailure("op.deleteColdPoint", body);
-        return;
-      }
-      if (editingHaccpColdPointId === pointId) {
-        resetHaccpColdPointForm();
-      }
-      if (selectedHaccpColdPointId === pointId) {
-        setSelectedHaccpColdPointId("");
-      }
-      notifyOk(t("msg.coldPointDeleted"));
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.deleteColdPoint", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  async function onCreateHaccpColdPoint(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) {
-      notifyWarn(t("validation.selectSite"));
-      return;
-    }
-    if (!selectedHaccpSectorId) {
-      notifyWarn(t("msg.selectSectorFirst"));
-      return;
-    }
-    if (!newHaccpColdPointName.trim()) {
-      notifyWarn(t("msg.enterColdPoint"));
-      return;
-    }
-    setIsHaccpSaving(true);
-    const synced = await ensureHaccpSiteSynced(siteId);
-    if (!synced) {
-      setIsHaccpSaving(false);
-      return;
-    }
-    try {
-      const payload = {
-        site: siteId,
-        sector: selectedHaccpSector?.internal_id || selectedHaccpSectorId,
-        external_code: newHaccpColdPointName.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 64),
-        name: newHaccpColdPointName.trim(),
-        equipment_type: newHaccpColdPointEquipmentType,
-        sort_order: filteredHaccpColdPoints.length + 1,
-        is_active: true,
-      };
-      const editingPoint = haccpColdPoints.find((item) => item.id === editingHaccpColdPointId);
-      const editTargetId = editingPoint?.internal_id || editingHaccpColdPointId;
-      const res = await apiFetch(editingHaccpColdPointId ? `/haccp/traccia/cold-points/${editTargetId}/` : "/haccp/traccia/cold-points/sync/", {
-        method: editingHaccpColdPointId ? "PATCH" : "POST",
-        body: JSON.stringify(
-          editingHaccpColdPointId
-            ? payload
-            : {
-                cold_points: [
-                  {
-                    external_id: createClientUuid(),
-                    ...payload,
-                  },
-                ],
-              }
-        ),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.saveColdPoint", body);
-        return;
-      }
-      const savedPointId =
-        editingHaccpColdPointId ||
-        String(
-          (body as Record<string, unknown>).id ||
-            ((body as { results?: Array<{ id?: string }> }).results?.[0]?.id ?? "")
-        );
-      notifyOk(t(editingHaccpColdPointId ? "msg.coldPointUpdated" : "msg.coldPointCreated", { name: newHaccpColdPointName.trim() }));
-      resetHaccpColdPointForm();
-      await loadHaccpData();
-      if (savedPointId) {
-        setSelectedHaccpColdPointId(savedPointId);
-      }
-    } catch (err) {
-      notifyCaught("op.saveColdPoint", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
   async function onValidateHaccpOcr(
     documentId: string,
     statusValue: "validated" | "rejected",
@@ -3168,293 +2830,6 @@ function App() {
       await loadHaccpData();
     } catch (err) {
       notifyCaught("op.deletePhoto", err);
-    }
-  }
-
-  async function onCreateHaccpSchedule(
-    e: FormEvent,
-    forcedTaskType?: "label_print" | "temperature_register" | "cleaning"
-  ) {
-    e.preventDefault();
-    if (!siteId) {
-      notifyWarn(t("validation.selectSite"));
-      return;
-    }
-    if (!newHaccpTitle.trim()) {
-      notifyWarn(t("validation.entryTitleRequired"));
-      return;
-    }
-    if (!newHaccpStartsAt.trim()) {
-      notifyWarn(t("msg.enterStart"));
-      return;
-    }
-    const startDate = new Date(newHaccpStartsAt);
-    if (Number.isNaN(startDate.getTime())) {
-      notifyWarn(t("msg.invalidStart"));
-      return;
-    }
-    const startsAtIso = startDate.toISOString();
-    let endsAtIso: string | null = null;
-    if (newHaccpEndsAt.trim()) {
-      const endDate = new Date(newHaccpEndsAt);
-      if (Number.isNaN(endDate.getTime())) {
-        notifyWarn(t("msg.invalidEnd"));
-        return;
-      }
-      endsAtIso = endDate.toISOString();
-    }
-    setIsHaccpSaving(true);
-    const synced = await ensureHaccpSiteSynced(siteId);
-    if (!synced) {
-      setIsHaccpSaving(false);
-      return;
-    }
-    const taskType = forcedTaskType ?? newHaccpTaskType;
-    const selectedSector = selectedHaccpSector;
-    const selectedColdPoint =
-      taskType === "temperature_register"
-        ? filteredHaccpColdPoints.find((item) => item.id === selectedHaccpColdPointId) ?? null
-        : null;
-    if ((taskType === "temperature_register" || taskType === "label_print") && !selectedSector) {
-      notifyWarn(t("msg.selectHaccpSector"));
-      setIsHaccpSaving(false);
-      return;
-    }
-    if (taskType === "temperature_register" && !selectedColdPoint) {
-      notifyWarn(t("msg.selectColdPoint"));
-      setIsHaccpSaving(false);
-      return;
-    }
-    const derivedArea = [selectedSector?.name || "", selectedColdPoint?.name || ""].filter(Boolean).join(" / ");
-    try {
-      const res = await apiFetch("/haccp/schedules/", {
-        method: "POST",
-        body: JSON.stringify({
-          site: siteId,
-          task_type: taskType,
-          title: newHaccpTitle.trim(),
-          area: derivedArea || newHaccpArea.trim() || null,
-          sector: selectedSector?.id || null,
-          sector_code: selectedSector?.external_code || "",
-          sector_label: selectedSector?.name || "",
-          cold_point: selectedColdPoint?.id || null,
-          cold_point_code: selectedColdPoint?.external_code || "",
-          cold_point_label: selectedColdPoint?.name || "",
-          equipment_type: selectedColdPoint?.equipment_type || "",
-          starts_at: startsAtIso,
-          ends_at: endsAtIso,
-          status: "planned",
-          recurrence_rule: {},
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.createHaccpTask", body);
-        return;
-      }
-      notifyOk(t("msg.haccpTaskCreated", { title: String(body.title ?? "") }));
-      setNewHaccpTitle("");
-      setNewHaccpArea("");
-      setSelectedHaccpColdPointId("");
-      setNewHaccpStartsAt("");
-      setNewHaccpEndsAt("");
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.createHaccpTask", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  async function onCreateHaccpLabelProfile(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) {
-      notifyWarn(t("validation.selectSite"));
-      return;
-    }
-    if (!newLabelProfileName.trim()) {
-      notifyWarn(t("msg.enterLabelProfileName"));
-      return;
-    }
-    const shelfLifeValue = newLabelShelfLifeValue.trim() ? Number(newLabelShelfLifeValue) : null;
-    if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue < 0)) {
-      notifyWarn(t("msg.invalidShelfLife"));
-      return;
-    }
-    setIsHaccpSaving(true);
-    const synced = await ensureHaccpSiteSynced(siteId);
-    if (!synced) {
-      setIsHaccpSaving(false);
-      return;
-    }
-    try {
-      const res = await apiFetch(editingLabelProfileId ? `/haccp/label-profiles/${editingLabelProfileId}/?site=${encodeURIComponent(siteId)}` : "/haccp/label-profiles/", {
-        method: editingLabelProfileId ? "PATCH" : "POST",
-        body: JSON.stringify({
-          site: siteId,
-          name: newLabelProfileName.trim(),
-          category: newLabelProfileCategory.trim(),
-          template_type: newLabelTemplateType,
-          shelf_life_value: shelfLifeValue,
-          shelf_life_unit: newLabelShelfLifeUnit,
-          packaging: newLabelPackaging.trim(),
-          storage_hint: newLabelStorageHint.trim(),
-          allergens_text: newLabelAllergensText.trim(),
-          is_active: true,
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.saveLabelProfile", body);
-        return;
-      }
-      notifyOk(t(editingLabelProfileId ? "msg.labelProfileUpdated" : "msg.labelProfileCreated", { name: String(body.name ?? newLabelProfileName.trim()) }));
-      setNewLabelProfileName("");
-      setNewLabelProfileCategory("Carni");
-      setEditingLabelProfileId("");
-      setNewLabelTemplateType("PREPARATION");
-      setNewLabelShelfLifeValue("3");
-      setNewLabelShelfLifeUnit("days");
-      setNewLabelPackaging("");
-      setNewLabelStorageHint("");
-      setNewLabelAllergensText("");
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.saveLabelProfile", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  function onEditHaccpLabelProfile(profileId: string) {
-    const profile = haccpLabelProfiles.find((item) => item.id === profileId);
-    if (!profile) return;
-    setEditingLabelProfileId(profile.id);
-    setNewLabelProfileName(profile.name);
-    setNewLabelProfileCategory((profile.category || "Carni").trim() || "Carni");
-    setNewLabelTemplateType(profile.template_type);
-    setNewLabelShelfLifeValue(profile.shelf_life_value == null ? "3" : String(profile.shelf_life_value));
-    setNewLabelShelfLifeUnit(profile.shelf_life_unit || "days");
-    setNewLabelPackaging(profile.packaging || "");
-    setNewLabelStorageHint(profile.storage_hint || "");
-    setNewLabelAllergensText(profile.allergens_text || "");
-  }
-
-  async function onDeleteHaccpLabelProfile(profileId: string) {
-    if (!window.confirm(t("haccp.confirmDeleteLabelProfile"))) {
-      return;
-    }
-    setIsHaccpSaving(true);
-    try {
-      const res = await apiFetch(`/haccp/label-profiles/${profileId}/?site=${encodeURIComponent(siteId)}`, { method: "DELETE" });
-      const body = res.status === 204 ? {} : await res.json();
-      if (!res.ok) {
-        notifyFailure("op.deleteLabelProfile", body);
-        return;
-      }
-      if (editingLabelProfileId === profileId) {
-        setEditingLabelProfileId("");
-        setNewLabelProfileName("");
-        setNewLabelProfileCategory("Carni");
-        setNewLabelTemplateType("PREPARATION");
-        setNewLabelShelfLifeValue("3");
-        setNewLabelShelfLifeUnit("days");
-        setNewLabelPackaging("");
-        setNewLabelStorageHint("");
-        setNewLabelAllergensText("");
-      }
-      notifyOk(t("msg.labelProfileDeleted"));
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.deleteLabelProfile", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  async function onCreateHaccpLabelSession(e: FormEvent) {
-    e.preventDefault();
-    if (!siteId) {
-      notifyWarn(t("validation.selectSite"));
-      return;
-    }
-    if (!selectedLabelProfileId) {
-      notifyWarn(t("msg.selectLabelProfile"));
-      return;
-    }
-    const quantity = Number(newLabelSessionQuantity);
-    if (!Number.isInteger(quantity) || quantity <= 0) {
-      notifyWarn(t("msg.invalidLabelQty"));
-      return;
-    }
-    setIsHaccpSaving(true);
-    const synced = await ensureHaccpSiteSynced(siteId);
-    if (!synced) {
-      setIsHaccpSaving(false);
-      return;
-    }
-    try {
-      const res = await apiFetch("/haccp/label-sessions/", {
-        method: "POST",
-        body: JSON.stringify({
-          site: siteId,
-          profile_id: selectedLabelProfileId,
-          planned_schedule_id: selectedLabelPlannedScheduleId || null,
-          source_lot_code: newLabelSessionSourceLotCode.trim(),
-          quantity,
-          status: "planned",
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.createLabelSession", body);
-        return;
-      }
-      notifyOk(t("msg.labelSessionCreated"));
-      setNewLabelSessionQuantity("12");
-      setNewLabelSessionSourceLotCode("");
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.createLabelSession", err);
-    } finally {
-      setIsHaccpSaving(false);
-    }
-  }
-
-  async function onSetHaccpScheduleStatus(scheduleId: string, statusValue: "planned" | "done" | "skipped" | "cancelled") {
-    if (!siteId) return;
-    try {
-      const res = await apiFetch(`/haccp/schedules/${scheduleId}/?site=${encodeURIComponent(siteId)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: statusValue }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.updateHaccpTask", body);
-        return;
-      }
-      notifyOk(t("msg.haccpTaskUpdated", { title: String(body.title ?? scheduleId) }));
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.updateHaccpTask", err);
-    }
-  }
-
-  async function onDeleteHaccpSchedule(scheduleId: string) {
-    if (!siteId) return;
-    try {
-      const res = await apiFetch(`/haccp/schedules/${scheduleId}/?site=${encodeURIComponent(siteId)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const body = await res.json();
-        notifyFailure("op.deleteHaccpTask", body);
-        return;
-      }
-      notifyOk(t("msg.haccpTaskDeleted"));
-      await loadHaccpData();
-    } catch (err) {
-      notifyCaught("op.deleteHaccpTask", err);
     }
   }
 
@@ -6428,73 +5803,19 @@ function App() {
               }
               siteId={siteId}
               isHaccpLoading={isHaccpLoading}
-              isHaccpSaving={isHaccpSaving}
-              haccpView={haccpView}
-              setHaccpView={setHaccpView}
               haccpOcrQueue={haccpLabelCaptureQueue}
               haccpSchedules={haccpSchedules}
               haccpLabelProfiles={haccpLabelProfiles}
               haccpLabelSessions={haccpLabelSessions}
               haccpSectors={haccpSectors}
-              haccpColdPoints={filteredHaccpColdPoints}
-              newHaccpTitle={newHaccpTitle}
-              setNewHaccpTitle={setNewHaccpTitle}
-              selectedHaccpSectorId={selectedHaccpSectorId}
-              setSelectedHaccpSectorId={setSelectedHaccpSectorId}
-              selectedHaccpColdPointId={selectedHaccpColdPointId}
-              setSelectedHaccpColdPointId={setSelectedHaccpColdPointId}
-              newHaccpSectorName={newHaccpSectorName}
-              setNewHaccpSectorName={setNewHaccpSectorName}
-              editingHaccpSectorId={editingHaccpSectorId}
-              newHaccpColdPointName={newHaccpColdPointName}
-              setNewHaccpColdPointName={setNewHaccpColdPointName}
-              newHaccpColdPointEquipmentType={newHaccpColdPointEquipmentType}
-              setNewHaccpColdPointEquipmentType={setNewHaccpColdPointEquipmentType}
-              editingHaccpColdPointId={editingHaccpColdPointId}
-              newHaccpStartsAt={newHaccpStartsAt}
-              setNewHaccpStartsAt={setNewHaccpStartsAt}
-              newHaccpEndsAt={newHaccpEndsAt}
-              setNewHaccpEndsAt={setNewHaccpEndsAt}
-              newLabelProfileName={newLabelProfileName}
-              setNewLabelProfileName={setNewLabelProfileName}
-              newLabelProfileCategory={newLabelProfileCategory}
-              setNewLabelProfileCategory={setNewLabelProfileCategory}
-              newLabelTemplateType={newLabelTemplateType}
-              setNewLabelTemplateType={setNewLabelTemplateType}
-              newLabelShelfLifeValue={newLabelShelfLifeValue}
-              setNewLabelShelfLifeValue={setNewLabelShelfLifeValue}
-              newLabelShelfLifeUnit={newLabelShelfLifeUnit}
-              setNewLabelShelfLifeUnit={setNewLabelShelfLifeUnit}
-              newLabelPackaging={newLabelPackaging}
-              setNewLabelPackaging={setNewLabelPackaging}
-              newLabelStorageHint={newLabelStorageHint}
-              setNewLabelStorageHint={setNewLabelStorageHint}
-              newLabelAllergensText={newLabelAllergensText}
-              setNewLabelAllergensText={setNewLabelAllergensText}
-              editingLabelProfileId={editingLabelProfileId}
-              selectedLabelProfileId={selectedLabelProfileId}
-              setSelectedLabelProfileId={setSelectedLabelProfileId}
-              selectedLabelPlannedScheduleId={selectedLabelPlannedScheduleId}
-              setSelectedLabelPlannedScheduleId={setSelectedLabelPlannedScheduleId}
-              newLabelSessionQuantity={newLabelSessionQuantity}
-              setNewLabelSessionQuantity={setNewLabelSessionQuantity}
-              newLabelSessionSourceLotCode={newLabelSessionSourceLotCode}
-              setNewLabelSessionSourceLotCode={setNewLabelSessionSourceLotCode}
+              allHaccpColdPoints={haccpColdPoints}
               loadHaccpData={loadHaccpData}
-              onSetHaccpScheduleStatus={onSetHaccpScheduleStatus}
-              onDeleteHaccpSchedule={onDeleteHaccpSchedule}
-              onCreateHaccpSector={onCreateHaccpSector}
-              onEditHaccpSector={onEditHaccpSector}
-              onDeleteHaccpSector={onDeleteHaccpSector}
-              onCreateHaccpColdPoint={onCreateHaccpColdPoint}
-              onEditHaccpColdPoint={onEditHaccpColdPoint}
-              onDeleteHaccpColdPoint={onDeleteHaccpColdPoint}
-              onCreateHaccpSchedule={onCreateHaccpSchedule}
-              onCreateHaccpLabelProfile={onCreateHaccpLabelProfile}
-              onEditHaccpLabelProfile={onEditHaccpLabelProfile}
-              onDeleteHaccpLabelProfile={onDeleteHaccpLabelProfile}
-              onCreateHaccpLabelSession={onCreateHaccpLabelSession}
+              ensureHaccpSiteSynced={ensureHaccpSiteSynced}
               t={t}
+              notifyOk={notifyOk}
+              notifyWarn={notifyWarn}
+              notifyFailure={notifyFailure}
+              notifyCaught={notifyCaught}
             />
           )}
 
