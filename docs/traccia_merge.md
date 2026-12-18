@@ -32,9 +32,8 @@ work closed on 28/02/2027 (long-keeping production starts in March, camping open
    limits), fryers and label profiles from the CookOps HACCP screens, the cleaning equipment and plans
    (wizard), the inventory sectors and stock points, then run
    `python manage.py generate_cleaning_schedules --horizon-days 14`.
-   Then reset the mailbox connectors' read position, otherwise they do not read again the messages whose
-   documents were just emptied: `python manage.py shell -c "from apps.integration.models import InvoiceConnector as C;
-   C.objects.update(cursor={}, last_run_at=None, last_status='never', last_result={}, last_error='')"`.
+   `reset_test_data` also resets the mailbox connectors' read position, so they read again the messages whose
+   documents were just emptied (on 17/12 this was still done by hand).
    On Railway, run commands with `railway ssh` and `/app/.venv/bin/python` (`python` is not on the PATH).
 6. Stop the Traccia service (keep its last backup).
 
