@@ -3684,3 +3684,85 @@ p.cleaning-warning {
 .controls-light--green { background: #e3f3e8; color: #1f6b3a; }
 .controls-light--orange { background: #fdf1dd; color: #8a5410; }
 .controls-light--red { background: #fde8eb; color: #9c2333; }
+
+/* Review of an extracted invoice / delivery note (components/PurchaseReview.tsx) */
+.purchase-check__supplier {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+  margin-bottom: 10px;
+}
+
+.purchase-check__supplier label {
+  display: grid;
+  gap: 4px;
+  min-width: 220px;
+  flex: 1 1 220px;
+}
+
+.purchase-check__supplier label span {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.purchase-check__warn {
+  display: block;
+  margin: 4px 0;
+  color: #9a3412;
+  font-size: 0.85rem;
+}
+
+.purchase-check__ok {
+  margin: 4px 0;
+  color: #3f6212;
+  font-size: 0.85rem;
+}
+
+.purchase-check__lines {
+  overflow-x: auto;
+}
+
+.purchase-check__lines table {
+  min-width: 980px;
+}
+
+.purchase-check__name {
+  min-width: 260px;
+}
+
+.purchase-check__name textarea {
+  resize: vertical;
+  font: inherit;
+  /* Grows with the name where supported (Chrome, Edge), so long names are read whole. */
+  field-sizing: content;
+  min-height: 2.2em;
+}
+
+.purchase-check .table-input.purchase-check__num {
+  min-width: 72px;
+  width: 84px;
+  text-align: right;
+}
+
+.purchase-check .table-input.purchase-check__code {
+  min-width: 90px;
+  width: 110px;
+}
+
+.purchase-check .table-input.purchase-check__unit {
+  min-width: 64px;
+  width: 72px;
+}
+
+.purchase-check__row--warn td {
+  background: #fff7ed;
+}
+
+.purchase-check__confirm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  font-weight: 600;
+}
