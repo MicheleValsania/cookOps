@@ -13,6 +13,7 @@ import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
 import { PurchaseReview, reviewStatus } from "./components/PurchaseReview";
+import { ReportWorkspace } from "./components/ReportWorkspace";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { Panel } from "./components/Panel";
 import { StockWorkspace } from "./components/StockWorkspace";
@@ -20,7 +21,7 @@ import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
-import { localIsoDate } from "./lib/dates";
+import { changeRangeEnd, changeRangeStart, localIsoDate } from "./lib/dates";
 import { printHtml, tableHtml } from "./lib/print";
 import { escapeHtml, normalizeSearchText } from "./lib/text";
 
@@ -386,7 +387,6 @@ const MENU_SPACES_STORAGE_KEY = "cookops_menu_spaces_v1";
 const MENU_SPACES_CACHE_STORAGE_KEY = "cookops_menu_spaces_cache_v1";
 const MENU_ADVANCED_STORAGE_KEY = "cookops_menu_advanced_v1";
 const SELECTED_SITE_STORAGE_KEY = "cookops_selected_site_v1";
-const REPORT_FILTERS_STORAGE_KEY = "cookops_report_filters_v1";
 const TRACEABILITY_RECONCILIATION_HASH = "#traceability-reconciliation";
 
 function parseTraceabilityReconciliationHash(rawHash: string) {
@@ -680,31 +680,6 @@ function recipeSuggestionKey(item: RecipeTitleSuggestion): string {
 
 function getTodayIsoDate() {
   return localIsoDate();
-}
-
-/**
- * Date ranges: the end follows the start. Choosing a start after the end moves the end to the start;
- * choosing an end before the start moves the start to the end. ISO dates compare as strings.
- */
-function changeRangeStart(value: string, end: string, setStart: (v: string) => void, setEnd: (v: string) => void) {
-  setStart(value);
-  if (value && end && end < value) setEnd(value);
-}
-
-function changeRangeEnd(value: string, start: string, setStart: (v: string) => void, setEnd: (v: string) => void) {
-  setEnd(value);
-  if (value && start && value < start) setStart(value);
-}
-
-function readReportFilters() {
-  try {
-    const raw = localStorage.getItem(REPORT_FILTERS_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 function normalizeHaccpOcrQueueRowsFromDocuments(documents: DocumentItem[]): HaccpOcrQueueItem[] {
@@ -1054,15 +1029,6 @@ function App() {
   const [haccpView, setHaccpView] = useState<HaccpViewKey>("temperature");
   const [selectedHaccpDocumentId, setSelectedHaccpDocumentId] = useState("");
   const [traceabilityImportStatus, setTraceabilityImportStatus] = useState("");
-  // Reports open on today; the other filters are remembered.
-  const [reportDateFrom, setReportDateFrom] = useState(getTodayIsoDate);
-  const [reportDateTo, setReportDateTo] = useState(getTodayIsoDate);
-  const [reportReviewStatus, setReportReviewStatus] = useState(() => String(readReportFilters()?.review_status ?? "all"));
-  const [reportSearch, setReportSearch] = useState(() => String(readReportFilters()?.search ?? ""));
-  const [reportOnlyAnomalies, setReportOnlyAnomalies] = useState(() => Boolean(readReportFilters()?.only_anomalies ?? false));
-  const [reportSupplierSearch, setReportSupplierSearch] = useState(() => String(readReportFilters()?.supplier_search ?? ""));
-  const [reportProductSearch, setReportProductSearch] = useState(() => String(readReportFilters()?.product_search ?? ""));
-  const [reportLotSearch, setReportLotSearch] = useState(() => String(readReportFilters()?.lot_search ?? ""));
   const [reconciliationInitialSiteId, setReconciliationInitialSiteId] = useState(
     () => parseTraceabilityReconciliationHash(window.location.hash).siteId || String(localStorage.getItem(SELECTED_SITE_STORAGE_KEY) ?? "")
   );
@@ -1275,21 +1241,6 @@ function App() {
     }
   }, [siteId]);
 
-  useEffect(() => {
-    localStorage.setItem(
-      REPORT_FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        date_from: reportDateFrom,
-        date_to: reportDateTo,
-        review_status: reportReviewStatus,
-        search: reportSearch,
-        only_anomalies: reportOnlyAnomalies,
-        supplier_search: reportSupplierSearch,
-        product_search: reportProductSearch,
-        lot_search: reportLotSearch,
-      })
-    );
-  }, [reportDateFrom, reportDateTo, reportReviewStatus, reportSearch, reportOnlyAnomalies, reportSupplierSearch, reportProductSearch, reportLotSearch]);
 
   useEffect(() => {
     void loadSites();
@@ -4061,56 +4012,6 @@ function App() {
       };
     });
   }, [haccpTemperatureReadings]);
-  const filteredTraceabilityReportRows = useMemo(() => {
-    const q = reportSearch.trim().toLowerCase();
-    const supplierQ = reportSupplierSearch.trim().toLowerCase();
-    const productQ = reportProductSearch.trim().toLowerCase();
-    const lotQ = reportLotSearch.trim().toLowerCase();
-    return traceabilityReportRows.filter((row) => {
-      const createdAt = String(row.created_at || "").slice(0, 10);
-      if (reportDateFrom && createdAt && createdAt < reportDateFrom) return false;
-      if (reportDateTo && createdAt && createdAt > reportDateTo) return false;
-      if (reportReviewStatus !== "all" && row.validation_status !== reportReviewStatus) return false;
-      if (reportOnlyAnomalies && row.validation_status !== "rejected" && row.validation_status !== "failed" && row.validation_status !== "pending_review") {
-        return false;
-      }
-      if (supplierQ && !String(row.supplierName || "").toLowerCase().includes(supplierQ)) return false;
-      if (productQ && !String(row.productGuess || "").toLowerCase().includes(productQ)) return false;
-      if (
-        lotQ
-        && !String(row.originLotCode || "").toLowerCase().includes(lotQ)
-        && !String(row.supplierLotCode || "").toLowerCase().includes(lotQ)
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return [
-        row.filename,
-        row.productGuess,
-        row.supplierName,
-        row.originLotCode,
-        row.supplierLotCode,
-        row.dlcDate,
-        row.reviewNotes,
-      ].some((value) => String(value || "").toLowerCase().includes(q));
-    });
-  }, [traceabilityReportRows, reportDateFrom, reportDateTo, reportReviewStatus, reportSearch, reportOnlyAnomalies, reportSupplierSearch, reportProductSearch, reportLotSearch]);
-  const filteredTemperatureReportRows = useMemo(() => {
-    const q = reportSearch.trim().toLowerCase();
-    return temperatureReportRows.filter((row) => {
-      const observedAt = String(row.observed_at || "").slice(0, 10);
-      if (reportDateFrom && observedAt && observedAt < reportDateFrom) return false;
-      if (reportDateTo && observedAt && observedAt > reportDateTo) return false;
-      if ((reportReviewStatus === "alert_only" || reportOnlyAnomalies) && !row.isAlert) return false;
-      if (!q) return true;
-      return [
-        row.sector_name,
-        row.cold_point_name,
-        row.register_name,
-        row.source,
-      ].some((value) => String(value || "").toLowerCase().includes(q));
-    });
-  }, [temperatureReportRows, reportDateFrom, reportDateTo, reportReviewStatus, reportSearch, reportOnlyAnomalies]);
   const filteredReconciliationRows = useMemo(() => {
     const q = reconciliationSearch.trim().toLowerCase();
     return (centralReconciliationOverview?.results ?? []).filter((row) => {
@@ -4341,172 +4242,6 @@ function App() {
     });
     const label = `${group.title} | ${String(first.recipe_category ?? first.section ?? t("label.noCategory"))}`;
     printChecklistTable(`${t("orders.recipeChecklist")}: ${label}`, headers, rows);
-  }
-
-  function exportCsv(filename: string, headers: string[], rows: string[][]) {
-    const escapeCell = (value: string) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const csv = [headers.map(escapeCell).join(";"), ...rows.map((row) => row.map(escapeCell).join(";"))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  function exportPdfReport(title: string, headers: string[], rows: string[][]) {
-    const popup = window.open("", "_blank", "width=1200,height=900");
-    if (!popup) {
-      notifyError(t("msg.pdfWindowBlocked"));
-      return;
-    }
-    const escapeHtml = (value: string) =>
-      String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    const headerHtml = headers.map((item) => `<th>${escapeHtml(item)}</th>`).join("");
-    const bodyHtml = rows
-      .map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`)
-      .join("");
-    const printedAt = new Date().toLocaleString("it-IT");
-    popup.document.write(`<!doctype html>
-<html lang="it">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>
-    body { font-family: Arial, sans-serif; color: #0f172a; margin: 24px; }
-    h1 { font-size: 24px; margin: 0 0 8px; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: top; }
-    th { background: #eef5df; }
-    .meta { display: flex; gap: 16px; margin-bottom: 16px; font-size: 12px; color: #475569; }
-    .meta strong { display: block; font-size: 11px; text-transform: uppercase; color: #64748b; }
-    @page { size: A4 landscape; margin: 12mm; }
-  </style>
-</head>
-<body>
-  <h1>${escapeHtml(title)}</h1>
-  <div class="meta">
-    <div><strong>Sito</strong>${escapeHtml(activeSite?.name ?? "-")}</div>
-    <div><strong>Generato il</strong>${escapeHtml(printedAt)}</div>
-    <div><strong>Filtri</strong>${escapeHtml(`${reportDateFrom || "all"} -> ${reportDateTo || "all"} / ${reportReviewStatus}`)}</div>
-  </div>
-  <table>
-    <thead><tr>${headerHtml}</tr></thead>
-    <tbody>${bodyHtml || `<tr><td colspan="${headers.length}">Nessun dato</td></tr>`}</tbody>
-  </table>
-</body>
-</html>`);
-    popup.document.close();
-    popup.focus();
-    popup.print();
-  }
-
-  function resetReportFilters() {
-    setReportDateFrom(getTodayIsoDate());
-    setReportDateTo(getTodayIsoDate());
-    setReportReviewStatus("all");
-    setReportSearch("");
-    setReportOnlyAnomalies(false);
-    setReportSupplierSearch("");
-    setReportProductSearch("");
-    setReportLotSearch("");
-  }
-
-  function setReportToday() {
-    const today = getTodayIsoDate();
-    setReportDateFrom(today);
-    setReportDateTo(today);
-  }
-
-  function setReportCurrentMonth() {
-    const today = getTodayIsoDate();
-    setReportDateFrom(`${today.slice(0, 8)}01`);
-    setReportDateTo(today);
-  }
-
-  function reportStatusLabel(value: string) {
-    const normalized = String(value || "").trim().toLowerCase();
-    return normalized === "validated"
-        ? t("trace.status.validated")
-        : normalized === "rejected"
-          ? t("trace.status.rejected")
-          : normalized === "pending_review"
-            ? t("report.status.pending")
-            : normalized === "failed"
-              ? t("trace.status.failed")
-              : normalized || "-";
-  }
-
-  function renderReportStatusChip(value: string) {
-    const normalized = String(value || "").trim().toLowerCase();
-    return <span className={`status-chip status-chip--report-${normalized || "neutral"}`}>{reportStatusLabel(value)}</span>;
-  }
-
-  function renderTemperatureStatusChip(isAlert: boolean) {
-    return (
-      <span className={`status-chip ${isAlert ? "status-chip--report-alert" : "status-chip--report-ok"}`}>
-        {t(isAlert ? "report.temp.alert" : "report.temp.ok")}
-      </span>
-    );
-  }
-
-  // Source of a reading as Traccia sends it (backend/core/serializers.py, SOURCE_CHOICES there).
-  function temperatureSourceLabel(source: string | null | undefined) {
-    const key = String(source || "").trim().toUpperCase();
-    if (key === "MANUAL_PRESET") return t("report.temp.sourceManual");
-    if (key === "MANUAL_OUT_OF_RANGE") return t("report.temp.sourceManualOutOfRange");
-    if (key === "OCR_PHOTO_CONFIRMED") return t("report.temp.sourcePhoto");
-    return source || "-";
-  }
-
-  // Same columns, in the same order, on screen, in print/PDF and in the CSV export.
-  function traceabilityReportHeaders() {
-    return [
-      t("common.photo"),
-      t("table.product"),
-      t("table.supplier"),
-      t("trace.field.originLot"),
-      t("trace.field.supplierLot"),
-      t("trace.field.productionDate"),
-      t("trace.field.dlc"),
-      t("report.trace.allocatedQty"),
-      t("report.trace.linkedDocument"),
-      t("common.ocr"),
-      t("report.trace.validation"),
-      t("trace.field.reviewNotes"),
-      t("report.trace.reviewedAt"),
-    ];
-  }
-
-  function temperatureReportHeaders() {
-    return [
-      t("report.temp.sector"),
-      t("report.temp.coldPoint"),
-      t("report.temp.temperature"),
-      t("report.temp.status"),
-      t("report.temp.reference"),
-      t("report.temp.observedAt"),
-      t("report.temp.source"),
-    ];
-  }
-
-  function temperatureReportCells(row: (typeof filteredTemperatureReportRows)[number]) {
-    return [
-      row.sector_name || "-",
-      row.cold_point_name || row.register_name || "-",
-      `${row.temperature_celsius || "-"} ${row.unit || "C"}`,
-      t(row.isAlert ? "report.temp.alert" : "report.temp.ok"),
-      row.reference_temperature_celsius || "-",
-      String(row.observed_at ?? "-").replace("T", " ").slice(0, 19),
-      temperatureSourceLabel(row.source),
-    ];
   }
 
   function renderReconciliationStatusChip(value: string) {
@@ -6524,237 +6259,14 @@ function App() {
           )}
 
           {nav === "report" && (
-            <div className="grid grid-single">
-              <Panel
-                id="report.filters"
-                t={t}
-                title={t("report.filtersTitle")}
-                subtitle={t("report.filtersIntro")}
-                canExpand={false}
-                actions={
-                  <>
-                    <button type="button" onClick={setReportToday}>{t("report.today")}</button>
-                    <button type="button" onClick={setReportCurrentMonth}>{t("report.currentMonth")}</button>
-                    <button type="button" onClick={resetReportFilters}>{t("report.resetFilters")}</button>
-                    <button type="button" onClick={() => window.print()}>{t("report.printPage")}</button>
-                  </>
-                }
-              >
-              <div className="filters-grid">
-                <div>
-                  <label>{t("report.dateFrom")}</label>
-                  <input type="date" value={reportDateFrom} onChange={(e) => changeRangeStart(e.target.value, reportDateTo, setReportDateFrom, setReportDateTo)} />
-                </div>
-                <div>
-                  <label>{t("report.dateTo")}</label>
-                  <input type="date" value={reportDateTo} min={reportDateFrom || undefined} onChange={(e) => changeRangeEnd(e.target.value, reportDateFrom, setReportDateFrom, setReportDateTo)} />
-                </div>
-                <div>
-                  <label>{t("report.statusFilter")}</label>
-                  <select value={reportReviewStatus} onChange={(e) => setReportReviewStatus(e.target.value)}>
-                    <option value="all">{t("report.status.all")}</option>
-                    <option value="pending_review">{t("report.status.pending")}</option>
-                    <option value="validated">{t("report.status.validated")}</option>
-                    <option value="rejected">{t("report.status.rejected")}</option>
-                    <option value="failed">{t("report.status.ocrFailed")}</option>
-                    <option value="alert_only">{t("report.status.alertOnly")}</option>
-                  </select>
-                </div>
-                <div>
-                  <label>{t("report.search")}</label>
-                  <input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder={t("report.searchPlaceholder")} />
-                </div>
-                <div>
-                  <label>{t("report.supplierFilter")}</label>
-                  <input value={reportSupplierSearch} onChange={(e) => setReportSupplierSearch(e.target.value)} placeholder="Marée Provençale..." />
-                </div>
-                <div>
-                  <label>{t("report.productFilter")}</label>
-                  <input value={reportProductSearch} onChange={(e) => setReportProductSearch(e.target.value)} placeholder="Dorade, filet..." />
-                </div>
-                <div>
-                  <label>{t("report.lotFilter")}</label>
-                  <input value={reportLotSearch} onChange={(e) => setReportLotSearch(e.target.value)} placeholder="TOURN-2026-003..." />
-                </div>
-                <div className="checkline report-checkline">
-                  <input type="checkbox" checked={reportOnlyAnomalies} onChange={(e) => setReportOnlyAnomalies(e.target.checked)} />
-                  <span>{t("report.onlyAnomalies")}</span>
-                </div>
-              </div>
-
-              </Panel>
-
-              <Panel
-                id="report.traceability"
-                t={t}
-                title={`1. ${t("report.traceTitle")}`}
-                subtitle={t("report.traceIntro")}
-                actions={
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        exportPdfReport(
-                          t("report.traceTitle"),
-                          traceabilityReportHeaders(),
-                          filteredTraceabilityReportRows.map((row) => [
-                            row.filename,
-                            row.productGuess,
-                            row.supplierName,
-                            row.originLotCode,
-                            row.supplierLotCode,
-                            row.productionDate,
-                            row.dlcDate,
-                            row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-",
-                            row.linkedDocumentName,
-                            String(row.extraction?.status || row.document_status || "-"),
-                            reportStatusLabel(row.validation_status),
-                            row.reviewNotes,
-                            String(row.reviewedAt || "-").replace("T", " ").slice(0, 19),
-                          ])
-                        )
-                      }
-                    >
-                      {t("report.pdf")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        exportCsv(
-                          `report-tracciabilita-${reportDateFrom || "all"}-${reportDateTo || "all"}.csv`,
-                          traceabilityReportHeaders(),
-                          filteredTraceabilityReportRows.map((row) => [
-                            row.filename,
-                            row.productGuess,
-                            row.supplierName,
-                            row.originLotCode,
-                            row.supplierLotCode,
-                            row.productionDate,
-                            row.dlcDate,
-                            row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-",
-                            row.linkedDocumentName,
-                            String(row.extraction?.status || row.document_status || "-"),
-                            reportStatusLabel(row.validation_status),
-                            row.reviewNotes,
-                            String(row.reviewedAt || "-").replace("T", " ").slice(0, 19),
-                          ])
-                        )
-                      }
-                    >
-                      {t("report.csv")}
-                    </button>
-                  </>
-                }
-              >
-                {filteredTraceabilityReportRows.length === 0 ? (
-                  traceabilityReportRows.length === 0 ? (
-                    <p className="muted">{t("report.trace.empty")}</p>
-                  ) : (
-                    <div className="muted">
-                      <p>{t("report.trace.noMatch")}</p>
-                      <p>{t("report.trace.totalCount", { count: traceabilityReportRows.length })}</p>
-                    </div>
-                  )
-                ) : (
-                  <div className="sheet-wrap">
-                    <table className="sheet-table">
-                      <thead>
-                        <tr>
-                          {traceabilityReportHeaders().map((label) => (
-                            <th key={label}>{label}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredTraceabilityReportRows.slice(0, 80).map((row) => (
-                          <tr key={row.document_id}>
-                            <td>{row.filename}</td>
-                            <td>{row.productGuess}</td>
-                            <td>{row.supplierName}</td>
-                            <td>{row.originLotCode}</td>
-                            <td>{row.supplierLotCode}</td>
-                            <td>{row.productionDate}</td>
-                            <td>{row.dlcDate}</td>
-                            <td>{row.allocatedQty !== "-" ? `${row.allocatedQty} ${row.allocatedUnit !== "-" ? row.allocatedUnit : ""}`.trim() : "-"}</td>
-                            <td>{row.linkedDocumentName}</td>
-                            <td>{String(row.extraction?.status || row.document_status || "-")}</td>
-                            <td>{renderReportStatusChip(row.validation_status)}</td>
-                            <td className="report-note-cell">{row.reviewNotes}</td>
-                            <td>{String(row.reviewedAt || "-").replace("T", " ").slice(0, 19)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-              </Panel>
-
-              <Panel
-                id="report.temperature"
-                t={t}
-                title={`2. ${t("report.temp.title")}`}
-                subtitle={t("report.temp.intro")}
-                actions={
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        exportPdfReport(
-                          t("report.temp.title"),
-                          temperatureReportHeaders(),
-                          filteredTemperatureReportRows.map(temperatureReportCells)
-                        )
-                      }
-                    >
-                      {t("report.pdf")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        exportCsv(
-                          `report-temperature-${reportDateFrom || "all"}-${reportDateTo || "all"}.csv`,
-                          temperatureReportHeaders(),
-                          filteredTemperatureReportRows.map(temperatureReportCells)
-                        )
-                      }
-                    >
-                      {t("report.csv")}
-                    </button>
-                  </>
-                }
-              >
-                {filteredTemperatureReportRows.length === 0 ? (
-                  <p className="muted">{t("report.temp.empty")}</p>
-                ) : (
-                  <div className="sheet-wrap">
-                    <table className="sheet-table">
-                      <thead>
-                        <tr>
-                          {temperatureReportHeaders().map((header) => (
-                            <th key={header}>{header}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredTemperatureReportRows.slice(0, 120).map((row) => (
-                          <tr key={row.id} className={row.isAlert ? "report-row--alert" : undefined}>
-                            <td>{row.sector_name || "-"}</td>
-                            <td>{row.cold_point_name || row.register_name || "-"}</td>
-                            <td>{row.temperature_celsius || "-"} {row.unit || "C"}</td>
-                            <td>{renderTemperatureStatusChip(row.isAlert)}</td>
-                            <td>{row.reference_temperature_celsius || "-"}</td>
-                            <td>{String(row.observed_at ?? "-").replace("T", " ").slice(0, 19)}</td>
-                            <td>{temperatureSourceLabel(row.source)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-              </Panel>
-            </div>
+            <ReportWorkspace
+              traceabilityRows={traceabilityReportRows}
+              temperatureRows={temperatureReportRows}
+              siteName={activeSite?.name ?? ""}
+              locale={lang === "fr" ? "fr-FR" : lang === "it" ? "it-IT" : "en-GB"}
+              t={t}
+              notifyError={notifyError}
+            />
           )}
 
           {nav === "report" && (

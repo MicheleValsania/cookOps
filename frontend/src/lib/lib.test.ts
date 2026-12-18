@@ -60,3 +60,24 @@ describe("stock search", () => {
     expect(filterStockRows(rows, "poisson")).toEqual([]);
   });
 });
+
+describe("csv", () => {
+  it("quotes every cell and doubles quotes, with ; separators", async () => {
+    const { csvText } = await import("./export");
+    expect(csvText(["A", "B"], [["1", 'say "hi"']])).toBe('"A";"B"\n"1";"say ""hi"""');
+  });
+});
+
+describe("date ranges", () => {
+  it("moves the other end when the range would be reversed", async () => {
+    const { changeRangeEnd, changeRangeStart } = await import("./dates");
+    let start = "2026-12-10";
+    let end = "2026-12-12";
+    const setStart = (v: string) => (start = v);
+    const setEnd = (v: string) => (end = v);
+    changeRangeStart("2026-12-15", end, setStart, setEnd);
+    expect([start, end]).toEqual(["2026-12-15", "2026-12-15"]);
+    changeRangeEnd("2026-12-01", start, setStart, setEnd);
+    expect([start, end]).toEqual(["2026-12-01", "2026-12-01"]);
+  });
+});
