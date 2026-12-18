@@ -11,6 +11,7 @@ import { TraceabilityWorkspace } from "./components/TraceabilityWorkspace";
 import { FichesLinksWorkspace } from "./components/FichesLinksWorkspace";
 import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
+import { PurchaseReview, reviewStatus } from "./components/PurchaseReview";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { Panel } from "./components/Panel";
 import { StockWorkspace } from "./components/StockWorkspace";
@@ -1220,9 +1221,15 @@ function App() {
       return {};
     }
   }, [normalizedPayload]);
-  const normalizedMeta = useMemo(() => asRecord(normalizedData.metadata), [normalizedData]);
 
   const previewLines = useMemo(() => asArray(normalizedData.lines), [normalizedData]);
+  const ownCompanyNames = useMemo(() => sites.map((site) => site.name), [sites]);
+  const reviewState = useMemo(() => reviewStatus(normalizedData, ownCompanyNames), [normalizedData, ownCompanyNames]);
+  const [reviewChecksConfirmed, setReviewChecksConfirmed] = useState(false);
+  useEffect(() => {
+    // A new document or a new extraction asks for a new confirmation.
+    setReviewChecksConfirmed(false);
+  }, [selectedDocId, selectedExtractionId]);
   const latestNormalizedPayloadText = useMemo(() => {
     const selected = documents.find((doc) => doc.id === selectedDocId) ?? null;
     const latest = selected?.latest_extraction;
@@ -1314,6 +1321,10 @@ function App() {
     if (!selectedDocId) return;
     if (isClaudeExtracting) return;
     if (selectedExtractionId) return;
+    // A document already read is not sent to the AI again (cost, and the review would be replaced):
+    // this effect runs before the one that selects the document's latest extraction.
+    const selected = documents.find((doc) => doc.id === selectedDocId);
+    if (selected?.latest_extraction?.status === "succeeded") return;
     void onExtractWithClaude(selectedDocId);
   }, [nav, selectedDocId]);
 
@@ -4792,21 +4803,6 @@ function App() {
     }
   }
 
-  function updateNormalizedLineField(index: number, field: string, value: string) {
-    const nextPayload = {
-      ...normalizedData,
-      lines: previewLines.map((line, lineIndex) =>
-        lineIndex === index
-          ? {
-              ...line,
-              [field]: value,
-            }
-          : line
-      ),
-    };
-    setNormalizedPayload(JSON.stringify(nextPayload, null, 2));
-  }
-
   function renderNavButton(key: NavKey) {
     const item = NAV_ITEMS.find((entry) => entry.key === key);
     if (!item) return null;
@@ -6336,6 +6332,8 @@ function App() {
                       value={selectedDocId}
                       onChange={(e) => {
                         const id = e.target.value;
+                        // Browsers may report the same choice twice (input + change): keep the extraction.
+                        if (id === selectedDocId) return;
                         setSelectedDocId(id);
                         setSelectedExtractionId("");
                         const doc = intakeDocuments.find((d) => d.id === id);
@@ -6398,23 +6396,9 @@ function App() {
                       {t("purchases.duplicateDetected", { count: selectedDocumentDuplicateCount })}
                     </p>
                   ) : null}
-                  <div className="doc-preview__grid">
-                    <div><span>{t("purchases.supplier")}</span><b>{String(normalizedData.supplier_name ?? normalizedData.supplier ?? normalizedMeta.supplier_name ?? "-")}</b></div>
-                    <div><span>{t("purchases.documentNumber")}</span><b>{String(normalizedData.document_number ?? normalizedData.invoice_number ?? normalizedData.delivery_note_number ?? "-")}</b></div>
-                    <div><span>{t("purchases.documentDate")}</span><b>{String(normalizedData.document_date ?? normalizedData.invoice_date ?? "-")}</b></div>
-                    <div><span>{t("purchases.receivedAt")}</span><b>{String(normalizedData.received_at ?? "-")}</b></div>
-                    <div><span>{t("purchases.total")}</span><b>{String(normalizedData.total_amount ?? normalizedData.total ?? normalizedMeta.total_amount ?? "-")}</b></div>
-                    <div><span>{t("purchases.vat")}</span><b>{String(normalizedData.vat_amount ?? normalizedData.vat ?? normalizedMeta.vat_amount ?? "-")}</b></div>
-                    <div><span>{t("purchases.currency")}</span><b>{String(normalizedData.currency ?? normalizedMeta.currency ?? "-")}</b></div>
-                    <div><span>{t("purchases.totalNet")}</span><b>{String(normalizedData.total_ht ?? normalizedMeta.total_ht ?? "-")}</b></div>
-                    <div><span>{t("purchases.dueDate")}</span><b>{String(normalizedData.due_date ?? normalizedMeta.due_date ?? "-")}</b></div>
-                  </div>
-                  <h4>{t("purchases.lines")}</h4>
-                  {selectedDocType === "invoice" && previewLines.length > 0 ? (
+                  {previewLines.length > 0 ? (
                     <div className="purchase-correction-panel">
-                      <p className="muted">
-                        {t("purchases.correctionHint")}
-                      </p>
+                      <p className="muted">{t("purchases.correctionHint")}</p>
                       <div className="entry-actions">
                         <button type="button" onClick={() => void onCreateExtraction()} disabled={!selectedDocId || isSavingManualExtraction || !hasManualExtractionChanges}>
                           {isSavingManualExtraction ? t("common.saving") : t("purchases.saveOcrCorrections")}
@@ -6423,86 +6407,32 @@ function App() {
                       </div>
                     </div>
                   ) : null}
-                  {previewLines.length === 0 ? (
-                    <p className="muted">{t("purchases.noLines")}</p>
-                  ) : (
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>{t("table.supplierCode")}</th>
-                          <th>{t("table.ingredient")}</th>
-                          <th>{t("suppliers.tableCategory")}</th>
-                          <th>{t("table.unit")}</th>
-                          <th>{t("table.qty")}</th>
-                          <th>{t("purchases.unitPrice")}</th>
-                          <th>{t("purchases.lineTotal")}</th>
-                          <th>{t("purchases.vat")}</th>
-                          <th>{t("report.lotFilter")}</th>
-                          <th>{t("purchases.dlcDlm")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {previewLines.map((line, idx) => (
-                          <tr key={`line-${idx}`}>
-                            <td>
-                              {selectedDocType === "invoice" ? (
-                                <input
-                                  className="table-input"
-                                  type="text"
-                                  value={String(line.supplier_code ?? line.supplier_sku ?? line.code ?? "")}
-                                  placeholder={t("table.supplierCode")}
-                                  onChange={(e) => updateNormalizedLineField(idx, "supplier_code", e.target.value)}
-                                />
-                              ) : (
-                                String(line.supplier_code ?? line.supplier_sku ?? line.code ?? "-")
-                              )}
-                            </td>
-                            <td>
-                              {selectedDocType === "invoice" ? (
-                                <input
-                                  className="table-input"
-                                  type="text"
-                                  value={String(line.raw_product_name ?? line.description ?? line.name ?? line.product_name ?? "")}
-                                  placeholder={t("table.ingredient")}
-                                  onChange={(e) => updateNormalizedLineField(idx, "raw_product_name", e.target.value)}
-                                />
-                              ) : (
-                                String(line.raw_product_name ?? line.description ?? line.name ?? line.product_name ?? "-")
-                              )}
-                            </td>
-                            <td>
-                              {selectedDocType === "invoice" ? (
-                                <select
-                                  className="table-input"
-                                  value={String(line.product_category ?? "")}
-                                  onChange={(e) => updateNormalizedLineField(idx, "product_category", e.target.value)}
-                                >
-                                  {PRODUCT_CATEGORY_OPTIONS.map((value) => (
-                                    <option key={value || "empty"} value={value}>
-                                      {value || "-"}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                String(line.product_category ?? "-")
-                              )}
-                            </td>
-                            <td>{String(line.qty_unit ?? line.unit ?? "-")}</td>
-                            <td>{String(line.qty_value ?? line.quantity ?? "-")}</td>
-                            <td>{String(line.unit_price ?? "-")}</td>
-                            <td>{String(line.line_total ?? line.total ?? "-")}</td>
-                            <td title={line.vat_code ? t("ocr.vatCodeHint") : undefined}>
-                              {line.vat_rate ? String(line.vat_rate) : line.vat_code ? `${t("ocr.vatCode")} ${String(line.vat_code)}` : "-"}
-                            </td>
-                            <td>{String(line.supplier_lot_code ?? line.lot ?? "-")}</td>
-                            <td>{String(line.dlc_date ?? line.expiry_date ?? "-")}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
+                  <PurchaseReview
+                    payload={normalizedData}
+                    onChange={(next) => setNormalizedPayload(JSON.stringify(next, null, 2))}
+                    categories={PRODUCT_CATEGORY_OPTIONS}
+                    ownNames={ownCompanyNames}
+                    t={t}
+                    notifyFailure={notifyFailure}
+                  />
+                  {reviewState.issueCount > 0 && !reviewState.supplierMissing ? (
+                    <label className="purchase-check__confirm no-print">
+                      <input type="checkbox" checked={reviewChecksConfirmed} onChange={(e) => setReviewChecksConfirmed(e.target.checked)} />
+                      {t("purchases.check.confirm", { count: reviewState.issueCount })}
+                    </label>
+                  ) : null}
                   <div className="entry-actions no-print">
-                    <button type="button" onClick={onIngestExtraction} disabled={!selectedExtractionId || intakeStage === "ingesting"}>
+                    <button
+                      type="button"
+                      onClick={onIngestExtraction}
+                      disabled={
+                        !selectedExtractionId ||
+                        intakeStage === "ingesting" ||
+                        reviewState.supplierMissing ||
+                        (reviewState.issueCount > 0 && !reviewChecksConfirmed)
+                      }
+                      title={reviewState.supplierMissing ? t("purchases.supplierMissing") : undefined}
+                    >
                       {t("purchases.registerDocument")}
                     </button>
                   </div>
