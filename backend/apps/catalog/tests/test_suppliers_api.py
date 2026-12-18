@@ -94,3 +94,36 @@ class SupplierApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         product.refresh_from_db()
         self.assertEqual(product.category, "surgeles")
+
+
+class SupplierDeleteApiTests(APITestCase):
+    """A supplier can be deleted with its products, never while invoices or delivery notes point to it."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.supplier = Supplier.objects.create(name="Fournisseur créé par erreur")
+        SupplierProduct.objects.create(supplier=self.supplier, name="Produit 1", uom="kg")
+        SupplierProduct.objects.create(supplier=self.supplier, name="Produit 2", uom="pc")
+
+    def test_unused_supplier_is_deleted_with_its_products(self):
+        response = self.client.delete(f"/api/v1/suppliers/{self.supplier.id}/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.json(), {"deleted_products": 2})
+        self.assertFalse(Supplier.objects.filter(id=self.supplier.id).exists())
+        self.assertEqual(SupplierProduct.objects.count(), 0)
+
+    def test_supplier_with_an_invoice_is_kept(self):
+        from apps.core.models import Site
+        from apps.purchasing.models import Invoice
+
+        site = Site.objects.create(name="Site test", code="SITE-DEL")
+        Invoice.objects.create(site=site, supplier=self.supplier, invoice_number="F-1", invoice_date="2026-12-18")
+
+        response = self.client.delete(f"/api/v1/suppliers/{self.supplier.id}/")
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(response.json()["code"], "supplier_in_use")
+        self.assertEqual(response.json()["invoices"], 1)
+        self.assertTrue(Supplier.objects.filter(id=self.supplier.id).exists())
+        self.assertEqual(SupplierProduct.objects.count(), 2)

@@ -82,6 +82,41 @@ export function SuppliersWorkspace({
     await onSuppliersChanged();
   }
 
+  const [isDeletingSupplier, setIsDeletingSupplier] = useState(false);
+
+  async function onDeleteSupplier() {
+    if (!selectedSupplier) return;
+    const supplier = selectedSupplier;
+    if (!window.confirm(t("suppliers.deleteConfirm", { name: supplier.name }))) return;
+    setIsDeletingSupplier(true);
+    try {
+      const res = await apiFetch(`/suppliers/${encodeURIComponent(supplier.id)}/`, { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409 && body?.code === "supplier_in_use") {
+        notifyWarn(
+          t("suppliers.deleteInUse", {
+            name: supplier.name,
+            invoices: Number(body.invoices ?? 0),
+            receipts: Number(body.goods_receipts ?? 0),
+          }),
+        );
+        return;
+      }
+      if (!res.ok) {
+        notifyFailure("op.deleteSupplier", body);
+        return;
+      }
+      setSelectedSupplierId("");
+      if (newSupplierProductSupplierId === supplier.id) setNewSupplierProductSupplierId("");
+      notifyOk(t("suppliers.deleted", { name: supplier.name, products: Number(body.deleted_products ?? 0) }));
+      await onSuppliersChanged();
+    } catch (err) {
+      notifyCaught("op.deleteSupplier", err);
+    } finally {
+      setIsDeletingSupplier(false);
+    }
+  }
+
   async function onSaveSupplierRules(e: FormEvent) {
     e.preventDefault();
     if (!selectedSupplier) {
@@ -346,6 +381,11 @@ export function SuppliersWorkspace({
             </p>
           </div>
           <div className="library-actions">
+            {selectedSupplierId ? (
+              <button type="button" className="danger-btn" onClick={() => void onDeleteSupplier()} disabled={isDeletingSupplier}>
+                {isDeletingSupplier ? t("action.loading") : t("suppliers.delete")}
+              </button>
+            ) : null}
             <button type="button" className="btn btn-outline" disabled>
               {t("suppliers.syncPreview")}
             </button>
