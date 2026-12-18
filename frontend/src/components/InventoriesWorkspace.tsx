@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { readApiError } from "../api/errors";
 import type { Notice } from "../notice";
+import { escapeHtml } from "../lib/text";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -82,10 +83,6 @@ function editDistance(a: string, b: string): number {
     }
   }
   return row[b.length];
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 }
 
 export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; siteName: string; t: Translate }) {
