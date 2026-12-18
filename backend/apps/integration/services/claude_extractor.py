@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from apps.integration.services.line_checks import apply_line_checks
 from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import DocumentType, IntegrationDocument
 from apps.integration.services import einvoice
@@ -62,6 +63,11 @@ def _build_schema_hint(document_type: str) -> dict[str, Any]:
         "description": None,
         "qty_value": "0.000",
         "qty_unit": "kg|g|l|ml|cl|pc",
+        "weight_value": None,
+        "weight_unit": None,
+        "pieces_value": None,
+        "packages_value": None,
+        "billed_unit": None,
         "unit_price": None,
         "line_total": None,
         "vat_rate": None,
@@ -105,6 +111,8 @@ def _build_schema_hint(document_type: str) -> dict[str, Any]:
         "vat_amount": None,
         "vat_rate": None,
         "payment_terms": None,
+        "other_charges": [{"label": "string", "amount": None, "vat_rate": None}],
+        "vat_summary": [{"vat_code": None, "vat_rate": None, "base_ht": None, "vat_amount": None}],
         "metadata": {},
         "lines": [line_base],
     }
@@ -161,6 +169,48 @@ def _read_document_bytes(document: IntegrationDocument) -> bytes:
     return file_bytes
 
 
+# Model used when ANTHROPIC_MODEL is not set on the server.
+DEFAULT_MODEL = "claude-sonnet-5-5"
+
+
+def _buyer_names(document: IntegrationDocument) -> list[str]:
+    """Names of the restaurant (organization and sites): the buyer, never the supplier."""
+    from apps.core.models import Site
+
+    site = document.site
+    names = [site.organization.name] if getattr(site, "organization", None) else []
+    names += list(Site.objects.filter(organization_id=site.organization_id).values_list("name", flat=True))
+    return sorted({name.strip() for name in names if name and name.strip()})
+
+
+def _purchase_rules(document: IntegrationDocument) -> str:
+    """Rules for invoices and delivery notes, learned on real documents (Sysco, ATS, Laurent Primeurs)."""
+    buyer = "; ".join(_buyer_names(document)) or "the restaurant"
+    return (
+        "SUPPLIER: supplier_name is the company that ISSUED the document (letterhead, logo text, seller's SIRET/VAT, "
+        "'reglement a adresser', bank details). The BUYER is never the supplier: ignore the names in 'Adresse de facturation', "
+        "'Adresse de livraison', 'Client', 'Facture a', 'Livre a' and the customer number. "
+        f"The buyer of this document is: {buyer} (also with legal forms such as EURL/SARL and other spellings). "
+        "If the issuer's name is not printed anywhere, set supplier_name to null; never use the buyer's name. "
+        "supplier_vat is the issuer's VAT number only; ignore the buyer's ('V/TVA', 'Votre TVA', 'TVA client'). "
+        "LINES: supplier_code is the supplier's article code printed on the line (Code, Ref., Code PDT, Article), copied exactly "
+        "with leading zeros, letters and dashes; null when the line has none. "
+        "QUANTITIES: copy every quantity column printed on the line, without converting anything: qty_value = the quantity "
+        "column (QT, Qte, Quantite); weight_value and weight_unit = the net weight column (Poids, Poid, Poids net) when printed; "
+        "pieces_value = the pieces column (Pieces totales); packages_value = the packages column (Colis, Nombre colis, Cartons); "
+        "billed_unit = the billing unit printed for the line (U.F., Unite facturee: KG, PC, ST, SE, K, P...). "
+        "Sizes in the product name ('170G', '5KG', '24X33CL', '8X150GR') are part of the name: never turn them into quantities. "
+        "qty_unit is the unit of qty_value as printed (pc when the document gives none). "
+        "unit_price is the net unit price after discounts as printed; line_total is the line amount excluding VAT as printed. "
+        "Section headings printed between lines (Frais, Surgeles, Epicerie, Non alimentaire...) help product_category. "
+        "TOTALS: total_ht, vat_amount and total_amount as printed. Amounts included in the total excluding VAT that are not "
+        "article lines (INTERFEL, TFP, transport, fees) go in other_charges with label, amount and vat_rate. "
+        "vat_summary is the VAT table printed at the bottom (code, rate, base, amount), one entry per rate. "
+        "A VAT column on the lines holds a VAT code only when the document's VAT table or legend uses that code; "
+        "otherwise (e.g. a running number) leave vat_code and vat_rate null. "
+    )
+
+
 def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> ClaudeExtractionResult:
     api_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
     if not api_key:
@@ -181,7 +231,7 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
             error_message="anthropic SDK not installed.",
         )
 
-    model = os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest").strip()
+    model = (os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL).strip()
     try:
         max_tokens = int((os.getenv("ANTHROPIC_MAX_TOKENS", "12000") or "12000").strip())
     except ValueError:
@@ -209,6 +259,7 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
         "then put that value in vat_code and leave vat_rate null; never convert a code into a rate. "
         "Return compact JSON (single line) and omit optional fields that are null at line level. "
         "If supplier/site UUIDs are not present in the file, keep them as null. "
+        f"{_purchase_rules(document) if document.document_type in (DocumentType.INVOICE, DocumentType.GOODS_RECEIPT) else ''}"
         f"Target schema: {json.dumps(schema_hint)}"
     )
     content_type = (document.content_type or "application/pdf").strip().lower()
@@ -300,7 +351,9 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
         status="succeeded",
         raw_payload={"response_text": output_text},
         # A VAT code read as a rate (e.g. "4" on ATS invoices) is moved to vat_code: see services/vat.py.
-        normalized_payload=clean_payload_vat(normalized),
+        # The billed quantity of each line is the printed one for which quantity x price = total,
+        # and what does not add up is reported in `checks`: see services/line_checks.py.
+        normalized_payload=apply_line_checks(clean_payload_vat(normalized)),
         confidence=None,
         extractor_version=model,
     )
