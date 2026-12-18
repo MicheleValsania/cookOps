@@ -17,8 +17,8 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.catalog.models import Supplier, SupplierProduct
-from apps.core.models import Site
+from apps.catalog.models import Supplier, SupplierProduct, normalize_supplier_name
+from apps.core.models import Organization, Site
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.integration.services.vat import split_vat
 from apps.integration.api.v1.serializers import (
@@ -332,6 +332,20 @@ def _preferred_uom_from_history(*, product: SupplierProduct | None, supplier_id:
     return None
 
 
+def _base_unit(unit) -> tuple[str | None, Decimal | None]:
+    """(kg | l | pc | unit, factor to that unit): 170 g = 0.170 kg, 75 cl = 0.75 l."""
+    normalized = str(unit or "").strip().lower()
+    factors = {
+        "kg": ("kg", Decimal("1")),
+        "g": ("kg", Decimal("0.001")),
+        "l": ("l", Decimal("1")),
+        "cl": ("l", Decimal("0.01")),
+        "ml": ("l", Decimal("0.001")),
+        "pc": ("pc", Decimal("1")),
+    }
+    return factors.get(normalized, (normalized or None, None))
+
+
 def _canonicalize_line_with_product(line_obj, product: SupplierProduct | None, raw_name: str, category: str | None = None):
     inferred_pack_qty, inferred_uom = _infer_packaging_from_name(raw_name)
     update_fields: list[str] = []
@@ -366,21 +380,50 @@ def _canonicalize_line_with_product(line_obj, product: SupplierProduct | None, r
             line_qty = Decimal(str(line_obj.qty_value or "0"))
             if pack_uom and current_pack_qty is not None and line_unit == pack_uom and current_pack_qty:
                 converted = line_qty / current_pack_qty
-                if converted == converted.quantize(Decimal("1.000")):
+                if converted == converted.quantize(Decimal("1.000")) and converted > 0:
                     line_obj.qty_value = converted.quantize(Decimal("1.000"))
                     line_obj.qty_unit = "pc"
                     update_fields.extend(["qty_value", "qty_unit"])
+                    # The price follows the quantity: same invoiced amount, now per piece.
+                    old_price = getattr(line_obj, "unit_price", None)
+                    if old_price is not None:
+                        line_total = getattr(line_obj, "line_total", None)
+                        amount = Decimal(str(line_total)) if line_total is not None else Decimal(str(old_price)) * line_qty
+                        line_obj.unit_price = (amount / converted).quantize(Decimal("0.0001"))
+                        update_fields.append("unit_price")
         else:
             # Variable-weight goods (meat, fish, vegetables) are tracked in their real unit:
-            # "2 x 1KG ENTRECOTE" invoiced as pieces becomes 2 kg, not 2 pc.
-            if inferred_uom and inferred_uom != "pc" and canonical_uom in (None, "pc"):
-                product.uom = inferred_uom
-                canonical_uom = inferred_uom
-                product_update_fields.append("uom")
-            if canonical_uom and canonical_uom != "pc" and str(line_obj.qty_unit or "").strip().lower() == "pc" and current_pack_qty is not None:
-                line_obj.qty_value = Decimal(str(line_obj.qty_value or "0")) * current_pack_qty
-                line_obj.qty_unit = canonical_uom
-                update_fields.extend(["qty_value", "qty_unit"])
+            # "2 x 1KG ENTRECOTE" invoiced as pieces becomes 2 kg, not 2 pc. Grams and millilitres
+            # become kg and l ("10 x 170G" = 1.7 kg), and the unit price follows the quantity so that
+            # quantity x price is still the invoiced amount (before, 10 x 170G at 3.75 per piece became
+            # 1 700 g at 3.75 per gram).
+            base_unit, factor = _base_unit(inferred_uom)
+            if base_unit and base_unit != "pc" and canonical_uom in (None, "pc", inferred_uom):
+                if canonical_uom != base_unit:
+                    product.uom = base_unit
+                    product_update_fields.append("uom")
+                canonical_uom = base_unit
+            line_unit = str(line_obj.qty_unit or "").strip().lower()
+            if (
+                canonical_uom
+                and canonical_uom != "pc"
+                and line_unit == "pc"
+                and current_pack_qty is not None
+                and current_pack_qty > 0
+            ):
+                pack_in_base = current_pack_qty * (_base_unit(product_metadata.get("pack_uom") or inferred_uom)[1] or Decimal("1"))
+                old_qty = Decimal(str(line_obj.qty_value or "0"))
+                new_qty = old_qty * pack_in_base
+                if new_qty > 0:
+                    line_obj.qty_value = new_qty.quantize(Decimal("0.001"))
+                    line_obj.qty_unit = canonical_uom
+                    update_fields.extend(["qty_value", "qty_unit"])
+                    old_price = getattr(line_obj, "unit_price", None)
+                    if old_price is not None:
+                        line_total = getattr(line_obj, "line_total", None)
+                        amount = Decimal(str(line_total)) if line_total is not None else Decimal(str(old_price)) * old_qty
+                        line_obj.unit_price = (amount / new_qty).quantize(Decimal("0.0001"))
+                        update_fields.append("unit_price")
 
         deduped = []
         for field in product_update_fields:
@@ -862,6 +905,26 @@ def _normalize_supplier_code(value, rules: dict | None = None):
     return raw
 
 
+def _own_company_names(organization_id) -> set[str]:
+    """Normalized names of the buyer (organization and its sites), never a supplier."""
+    names = set()
+    organization = Organization.objects.filter(id=organization_id).first()
+    if organization:
+        names.add(normalize_supplier_name(organization.name))
+    for site_name in Site.objects.filter(organization_id=organization_id).values_list("name", flat=True):
+        names.add(normalize_supplier_name(site_name))
+    # Short names ("BAR") would match unrelated suppliers: only distinctive ones are kept.
+    return {name for name in names if len(name) >= 6}
+
+
+def is_own_company_name(supplier_name: str | None, organization_id) -> bool:
+    """True when the name read as supplier is the restaurant itself (bill-to / ship-to block)."""
+    normalized = normalize_supplier_name(supplier_name)
+    if not normalized:
+        return False
+    return any(own in normalized or normalized in own for own in _own_company_names(organization_id))
+
+
 def _resolve_supplier_id(source: dict, supplier_id, organization_id):
     if supplier_id:
         supplier_uuid = _safe_uuid(supplier_id)
@@ -892,6 +955,11 @@ def _resolve_supplier_id(source: dict, supplier_id, organization_id):
                 if _supplier_siren(candidate) == supplier_siren:
                     _remember_supplier_ids(candidate, vat=supplier_vat, siren=supplier_siren)
                     return str(candidate.id)
+
+    if supplier_name and is_own_company_name(supplier_name, organization_id):
+        # Some documents (ATS) print no supplier at all: the only company name is the buyer's.
+        # It is never matched or created as a supplier; the review asks for the supplier instead.
+        supplier_name = ""
 
     if supplier_name:
         existing = Supplier.objects.filter(
@@ -1466,6 +1534,13 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             return Response(result.get("data", {}), status=result.get("status_code", status.HTTP_200_OK))
 
         payload = _normalize_payload_for_ingest(extraction.normalized_payload, target, document)
+        if not payload.get("supplier"):
+            # Never guessed: some documents print no supplier (only the restaurant's own name).
+            message = "No supplier found on the document: choose the supplier before recording it."
+            return Response(
+                {"code": "supplier_missing", "detail": message, "field_errors": {"supplier": [message]}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if target == "invoice":
             existing_duplicate, duplicate_reason = _find_existing_invoice_duplicate(document=document, payload=payload)
             if existing_duplicate:

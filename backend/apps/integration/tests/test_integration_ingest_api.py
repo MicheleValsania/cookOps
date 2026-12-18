@@ -898,3 +898,72 @@ class IntegrationIngestApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         invoice = Invoice.objects.get(invoice_number="03527411")
         self.assertEqual(invoice.metadata.get("document_kind"), "credit_note")
+
+
+class PurchaseLineAmountsIngestTests(APITestCase):
+    """Fixed after the tartare of 18/12/2026: 10 x 170 g at 3.75 became 1 700 g at 3.75 (6 375 EUR)."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Jardin des Tests", code="SITE-AMOUNTS")
+        self.supplier = Supplier.objects.create(name="Grossiste Test")
+
+    def _ingest(self, payload, key):
+        document = IntegrationDocument.objects.create(
+            site=self.site, document_type="invoice", source="api", filename=f"{key}.json", status="extracted"
+        )
+        extraction = DocumentExtraction.objects.create(
+            document=document, extractor_name="claude", status="succeeded", normalized_payload=payload
+        )
+        return self.client.post(
+            f"/api/v1/integration/documents/{document.id}/ingest/",
+            {"extraction_id": str(extraction.id), "idempotency_key": key, "target": "invoice"},
+            format="json",
+        )
+
+    def test_weighed_portions_keep_the_invoiced_amount(self):
+        response = self._ingest(
+            {
+                "site": str(self.site.id),
+                "supplier": str(self.supplier.id),
+                "invoice_number": "INV-PORTIONS-1",
+                "invoice_date": "2026-10-27",
+                "lines": [
+                    {
+                        "supplier_code": "TART-1",
+                        "raw_product_name": "170G TARTARE BOEUF",
+                        "product_category": "viande",
+                        "qty_value": "10.000",
+                        "qty_unit": "pc",
+                        "unit_price": "3.75",
+                        "line_total": "37.50",
+                    }
+                ],
+            },
+            "inv-portions-1",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        line = InvoiceLine.objects.get(invoice__invoice_number="INV-PORTIONS-1")
+        self.assertEqual(line.qty_unit, "kg")
+        self.assertEqual(str(line.qty_value), "1.700")
+        self.assertAlmostEqual(float(line.qty_value * line.unit_price), 37.50, places=2)
+        self.assertEqual(line.supplier_product.uom, "kg")
+
+    def test_the_restaurant_is_never_created_as_supplier(self):
+        # ATS documents print no supplier: the only company name is the buyer's.
+        response = self._ingest(
+            {
+                "site": str(self.site.id),
+                "supplier_name": "EURL LE JARDIN DES TESTS / LA PAILLOTTE",
+                "invoice_number": "INV-NO-SUPPLIER-1",
+                "invoice_date": "2026-10-27",
+                "lines": [{"raw_product_name": "1KG FARINE", "qty_value": "1", "qty_unit": "pc", "unit_price": "1", "line_total": "1"}],
+            },
+            "inv-no-supplier-1",
+        )
+
+        self.assertFalse(Supplier.objects.filter(name__icontains="JARDIN DES TESTS").exists())
+        self.assertFalse(Invoice.objects.filter(invoice_number="INV-NO-SUPPLIER-1").exists())
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+        self.assertEqual(response.data["code"], "supplier_missing")

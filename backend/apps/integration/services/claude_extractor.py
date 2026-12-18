@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from apps.integration.services.line_checks import apply_line_checks
 from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import DocumentType, IntegrationDocument
 from apps.integration.services import einvoice
@@ -300,7 +301,9 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
         status="succeeded",
         raw_payload={"response_text": output_text},
         # A VAT code read as a rate (e.g. "4" on ATS invoices) is moved to vat_code: see services/vat.py.
-        normalized_payload=clean_payload_vat(normalized),
+        # The billed quantity of each line is the printed one for which quantity x price = total,
+        # and what does not add up is reported in `checks`: see services/line_checks.py.
+        normalized_payload=apply_line_checks(clean_payload_vat(normalized)),
         confidence=None,
         extractor_version=model,
     )
