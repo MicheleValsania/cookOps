@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, clearAccessToken, getAccessToken, getApiBase, getAuthHeaders } from "./api/client";
 import { describeApiError, errorMessage, isNetworkError } from "./api/errors";
+import { PRODUCT_CATEGORY_OPTIONS } from "./lib/categories";
 import AuthPortal, { takeAuthLinkFromUrl } from "./components/AuthPortal";
 import TeamWorkspace from "./components/TeamWorkspace";
 import NonConformityWorkspace from "./components/NonConformityWorkspace";
@@ -17,7 +18,6 @@ import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
-import { PRODUCT_CATEGORY_OPTIONS } from "./lib/categories";
 
 const FICHES_RECETTES_URL = (import.meta.env.VITE_FICHES_RECETTES_URL ?? "").toString().trim();
 
