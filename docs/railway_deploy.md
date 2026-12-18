@@ -40,9 +40,12 @@ Important:
 - Public domain: no
 - Cron schedule: `0 2 * * *` (03:00 in Paris in winter, 04:00 in summer)
 
-Purpose: keeps Traccia's cleaning tasks generated 14 days ahead for every active plan
-(`manage.py generate_cleaning_schedules`). Safe to run several times: it never duplicates tasks.
-Needs the same variables as the web service, including `TRACCIA_API_BASE_URL` and `TRACCIA_API_KEY`.
+Purpose: keeps the cleaning tasks generated 14 days ahead for every active plan
+(`manage.py generate_cleaning_schedules`) and processes expiry alerts (`manage.py process_alerts`). Safe to run
+several times: it never duplicates tasks. Without it, tasks stop 14 days after the last plan change.
+Needs the same variables as the web service (copy them with the Raw Editor), with
+`DATABASE_URL=${{Postgres.DATABASE_URL}}` as a reference and `TRACCIA_IN_PROCESS=true`. In production this
+service is `cookops-cron` (created 18/12/2026).
 
 ### 4. Invoice connectors cron service
 
