@@ -13,9 +13,13 @@ import { InventoriesWorkspace } from "./components/InventoriesWorkspace";
 import { InvoiceConnectorsPanel } from "./components/InvoiceConnectorsPanel";
 import { NoticeBanner } from "./components/NoticeBanner";
 import { Panel } from "./components/Panel";
+import { StockWorkspace } from "./components/StockWorkspace";
 import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
+import { localIsoDate } from "./lib/dates";
+import { printHtml, tableHtml } from "./lib/print";
+import { escapeHtml, normalizeSearchText } from "./lib/text";
 
 const FICHES_RECETTES_URL = (import.meta.env.VITE_FICHES_RECETTES_URL ?? "").toString().trim();
 
@@ -98,26 +102,6 @@ type SiteItem = {
   name: string;
   code: string;
   is_active: boolean;
-};
-
-type StockSummaryItem = {
-  product_key: string;
-  product_label: string;
-  product_name?: string | null;
-  supplier_code?: string | null;
-  supplier_name?: string | null;
-  product_category?: string | null;
-  qty_unit: string;
-  total_in: string;
-  total_out: string;
-  in_from_docs?: string;
-  in_from_invoice_fallback?: string;
-  out_from_inventory?: string;
-  out_other?: string;
-  current_stock: string;
-  weighted_avg_cost?: string | null;
-  stock_value?: string | null;
-  last_movement_at?: string | null;
 };
 
 type HaccpOcrQueueItem = {
@@ -512,14 +496,6 @@ function writeMenuSpacesCache(cache: Record<string, MenuSpace[]>) {
   localStorage.setItem(MENU_SPACES_CACHE_STORAGE_KEY, JSON.stringify(cache));
 }
 
-function normalizeSearchText(value: unknown): string {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
 function normalizeWeekdays(rawValue: unknown): number[] {
   if (!Array.isArray(rawValue)) return [];
   const normalized = new Set<number>();
@@ -708,11 +684,7 @@ function recipeSuggestionKey(item: RecipeTitleSuggestion): string {
 }
 
 function getTodayIsoDate() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return localIsoDate();
 }
 
 /**
@@ -1086,10 +1058,6 @@ function App() {
   const [salesDate, setSalesDate] = useState(getTodayIsoDate());
   const [posSourceId, setPosSourceId] = useState("");
   const [salesLines, setSalesLines] = useState('[{"pos_name":"Pizza Margherita","qty":12}]');
-  const [stockSummaryRows, setStockSummaryRows] = useState<StockSummaryItem[]>([]);
-  const [isInventoryLoading, setIsInventoryLoading] = useState(false);
-  const [isRebuildingStock, setIsRebuildingStock] = useState(false);
-  const [stockSearch, setStockSearch] = useState("");
   const [isBulkIngesting, setIsBulkIngesting] = useState<"goods_receipt" | "invoice" | null>(null);
   const [bulkIngestErrors, setBulkIngestErrors] = useState<Record<string, string[]>>({});
   const [lastIngestError, setLastIngestError] = useState("");
@@ -1356,12 +1324,6 @@ function App() {
       return;
     }
     void loadDocuments();
-  }, [nav, siteId]);
-
-  useEffect(() => {
-    if (nav !== "inventario") return;
-    if (!siteId) return;
-    void loadStockSummary();
   }, [nav, siteId]);
 
   useEffect(() => {
@@ -2736,9 +2698,6 @@ function App() {
     }
     setIntakeStage("review");
     notifyOk(t("notice.documentIngested", { id: body.id }));
-    if (siteId && (selectedDocType === "invoice" || selectedDocType === "goods_receipt")) {
-      await loadStockSummary();
-    }
   }
 
   function isDocumentIngested(doc: DocumentItem) {
@@ -2795,9 +2754,6 @@ function App() {
         notifyOk(t("msg.documentsRecorded", { done: ingested, total: candidates.length }));
       }
       await loadDocuments({ silent: true });
-      if (siteId && ingested > 0) {
-        await loadStockSummary();
-      }
     } catch (err) {
       notifyCaught("op.bulkIngest", err);
     } finally {
@@ -2834,9 +2790,6 @@ function App() {
         setSelectedExtractionId("");
       }
       await loadDocuments();
-      if (siteId) {
-        await loadStockSummary();
-      }
       await loadCentralTraceabilityReconciliation();
       notifyOk(t("msg.documentDeleted", { name: doc.filename }));
     } catch (err) {
@@ -2940,47 +2893,6 @@ function App() {
       return;
     }
     notifyOk(t("notice.salesImported", { id: body.id }));
-  }
-
-  async function loadStockSummary() {
-    if (!siteId) return;
-    setIsInventoryLoading(true);
-    try {
-      const res = await apiFetch(`/inventory/stock-summary/?site=${encodeURIComponent(siteId)}`);
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.loadStock", body);
-        return;
-      }
-      const rows = Array.isArray(body?.results) ? (body.results as StockSummaryItem[]) : [];
-      setStockSummaryRows(rows);
-    } catch (err) {
-      notifyCaught("op.loadStock", err);
-    } finally {
-      setIsInventoryLoading(false);
-    }
-  }
-
-  async function rebuildStockFromPurchasing() {
-    if (!siteId) return;
-    setIsRebuildingStock(true);
-    try {
-      const res = await apiFetch("/inventory/rebuild-from-purchasing/", {
-        method: "POST",
-        body: JSON.stringify({ site: siteId }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        notifyFailure("op.rebuildStock", body);
-        return;
-      }
-      notifyOk(t("msg.stockRebuilt", { receipts: Number(body.created_goods_receipts ?? 0), fallbacks: Number(body.created_invoice_fallbacks ?? 0) }));
-      await loadStockSummary();
-    } catch (err) {
-      notifyCaught("op.rebuildStock", err);
-    } finally {
-      setIsRebuildingStock(false);
-    }
   }
 
   async function loadHaccpData() {
@@ -4552,21 +4464,6 @@ function App() {
     });
   }, [recipeChecklistGroups, recipeSearch]);
 
-  const filteredStockRows = useMemo(() => {
-    const q = normalizeSearchText(stockSearch);
-    if (!q) return stockSummaryRows;
-    return stockSummaryRows.filter((row) => {
-      return (
-        normalizeSearchText(row.product_label).includes(q) ||
-        normalizeSearchText(row.product_key).includes(q) ||
-        normalizeSearchText(row.qty_unit).includes(q) ||
-        normalizeSearchText(row.product_name).includes(q) ||
-        normalizeSearchText(row.supplier_name).includes(q) ||
-        normalizeSearchText(row.product_category).includes(q)
-      );
-    });
-  }, [stockSummaryRows, stockSearch]);
-
   function renderSourceBadge(row: Record<string, unknown>) {
     const sourceType = String(row.source_type ?? "direct");
     const sourceRecipeTitle = String(row.source_recipe_title ?? "").trim();
@@ -4596,63 +4493,12 @@ function App() {
     return flowType;
   }
 
-  function escapeHtml(text: string): string {
-    return text
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
   function printChecklistTable(title: string, headers: string[], rows: string[][]) {
     const siteLabel = activeSite?.name ?? t("app.selectSite");
     const dateLabel = comandaDateFrom === comandaDateTo ? comandaDateFrom : `${comandaDateFrom} -> ${comandaDateTo}`;
-    const headerHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
-    const rowsHtml = rows
-      .map((cells) => `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`)
-      .join("");
-
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(title)}</title>
-      <style>
-        body { font-family: Arial, sans-serif; padding: 16px; color: #111827; }
-        h1 { font-size: 20px; margin: 0 0 6px; }
-        p { margin: 0 0 10px; color: #475569; font-size: 13px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        th, td { border: 1px solid #cbd5e1; padding: 8px; font-size: 12px; text-align: left; }
-        th { background: #eef5df; }
-      </style></head><body>
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(siteLabel)} | ${escapeHtml(dateLabel)}</p>
-      <table><thead><tr>${headerHtml}</tr></thead>
-      <tbody>${rowsHtml}</tbody></table></body></html>`;
-
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      document.body.removeChild(iframe);
+    if (!printHtml(tableHtml({ title, subtitle: `${siteLabel} | ${dateLabel}`, headers, rows }))) {
       notifyError(t("error.printOpen"));
-      return;
     }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-    iframe.contentWindow.focus();
-    iframe.contentWindow.print();
-    window.setTimeout(() => {
-      if (iframe.parentNode) {
-        iframe.parentNode.removeChild(iframe);
-      }
-    }, 1000);
   }
 
   function printSupplierOrderCard(group: { supplier: string; rows: Array<Record<string, unknown>> }) {
@@ -4670,130 +4516,6 @@ function App() {
       return cells;
     });
     printChecklistTable(`${t("orders.supplierOrderCard")}: ${group.supplier}`, headers, rows);
-  }
-
-  function stockSummaryHeaders() {
-    return [
-      t("stock.col.label"),
-      t("table.supplierCode"),
-      t("stock.col.itemName"),
-      t("table.supplier"),
-      t("suppliers.productFormCategory"),
-      t("table.unit"),
-      t("stock.col.inDocs"),
-      t("stock.col.inInvoiceFallback"),
-      t("stock.col.outInventory"),
-      t("stock.col.outOther"),
-      t("stock.col.totalIn"),
-      t("stock.col.totalOut"),
-      t("stock.col.current"),
-      t("stock.col.avgCost"),
-      t("stock.col.value"),
-      t("stock.col.lastMovement"),
-    ];
-  }
-
-  function printStockSummaryPdf() {
-    const headers = stockSummaryHeaders();
-    const rows = filteredStockRows.map((row) => [
-      String(row.product_label ?? "-"),
-      String(row.supplier_code ?? "-"),
-      String(row.product_name ?? "-"),
-      String(row.supplier_name ?? "-"),
-      String(row.product_category ?? "-"),
-      String(row.qty_unit ?? "-"),
-      String(row.in_from_docs ?? "0.000"),
-      String(row.in_from_invoice_fallback ?? "0.000"),
-      String(row.out_from_inventory ?? "0.000"),
-      String(row.out_other ?? "0.000"),
-      String(row.total_in ?? "0.000"),
-      String(row.total_out ?? "0.000"),
-      String(row.current_stock ?? "0.000"),
-      String(row.weighted_avg_cost ?? "-"),
-      String(row.stock_value ?? "-"),
-      String(row.last_movement_at ?? "-").replace("T", " ").slice(0, 19),
-    ]);
-    const suffix = stockSearch.trim() ? t("stock.filterSuffix", { filter: stockSearch.trim() }) : "";
-    printChecklistTable(`${t("stock.pdfTitle")}${suffix}`, headers, rows);
-  }
-
-  function printInventorySheetPdf() {
-    const title = `${t("stock.inventorySheetTitle")}${stockSearch.trim() ? t("stock.filterSuffix", { filter: stockSearch.trim() }) : ""}`;
-    const siteLabel = activeSite?.name ?? t("app.selectSite");
-    const dateLabel = new Date().toISOString().slice(0, 10);
-    const headers = [
-      t("stock.sheet.productCode"),
-      t("suppliers.productFormName"),
-      t("table.unit"),
-      t("stock.sheet.unitCost"),
-      t("stock.sheet.theoretical"),
-      t("stock.sheet.counted"),
-      t("stock.sheet.variance"),
-    ];
-    const headerHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
-    const rowsHtml = filteredStockRows
-      .map((row) => {
-        const cells = [
-          String(row.supplier_code ?? row.product_label ?? "-"),
-          String(row.product_name ?? row.product_label ?? "-"),
-          String(row.qty_unit ?? "-"),
-          String(row.weighted_avg_cost ?? "-"),
-          String(row.current_stock ?? "0.000"),
-          "",
-          "",
-        ];
-        return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
-      })
-      .join("");
-
-    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(title)}</title>
-      <style>
-        @page { size: A4 landscape; margin: 10mm; }
-        body { font-family: Arial, sans-serif; padding: 0; color: #111827; }
-        h1 { font-size: 18px; margin: 0 0 4px; }
-        p { margin: 0 0 8px; color: #475569; font-size: 11px; }
-        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        th, td { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 10px; text-align: left; vertical-align: middle; line-height: 1.15; }
-        th { background: #eef5df; }
-        th:nth-child(1), td:nth-child(1) { width: 10%; }
-        th:nth-child(2), td:nth-child(2) { width: 38%; }
-        th:nth-child(3), td:nth-child(3) { width: 6%; text-align: center; }
-        th:nth-child(4), td:nth-child(4) { width: 10%; text-align: right; }
-        th:nth-child(5), td:nth-child(5) { width: 10%; text-align: right; }
-        th:nth-child(6), td:nth-child(6) { width: 13%; }
-        th:nth-child(7), td:nth-child(7) { width: 13%; }
-        td:nth-child(6), td:nth-child(7) { height: 18px; }
-      </style></head><body>
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(siteLabel)} | ${escapeHtml(dateLabel)}</p>
-      <table><thead><tr>${headerHtml}</tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
-
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      document.body.removeChild(iframe);
-      notifyError(t("error.printOpen"));
-      return;
-    }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-    iframe.contentWindow.focus();
-    iframe.contentWindow.print();
-    window.setTimeout(() => {
-      if (iframe.parentNode) {
-        iframe.parentNode.removeChild(iframe);
-      }
-    }, 1000);
   }
 
   function printSectorOrderCard(group: { section: string; rows: Array<Record<string, unknown>> }) {
@@ -7130,72 +6852,15 @@ function App() {
           )}
 
           {nav === "inventario" && (
-            <Panel
-              id="stock.stock-resultats-entrees-sorties"
+            <StockWorkspace
+              siteId={siteId}
+              siteName={activeSite?.name ?? ""}
               t={t}
-              title={t("stock.title")}
-              actions={
-                <>
-                  <button type="button" onClick={printStockSummaryPdf} disabled={!filteredStockRows.length}>
-                    {t("action.pdf")}
-                  </button>
-                  <button type="button" onClick={printInventorySheetPdf} disabled={!filteredStockRows.length}>
-                    {t("stock.inventoryPdf")}
-                  </button>
-                  <button type="button" onClick={rebuildStockFromPurchasing} disabled={!siteId || isRebuildingStock}>
-                    {isRebuildingStock ? t("purchases.processing") : t("stock.rebuild")}
-                  </button>
-                  <button type="button" onClick={loadStockSummary} disabled={!siteId || isInventoryLoading}>
-                    {isInventoryLoading ? t("purchases.processing") : t("suppliers.refreshList")}
-                  </button>
-                </>
-              }
-            >
-              <div className="sheet-toolbar">
-                <input
-                  value={stockSearch}
-                  onChange={(e) => setStockSearch(e.target.value)}
-                  placeholder={t("stock.searchPlaceholder")}
-                />
-              </div>
-              {filteredStockRows.length === 0 ? (
-                <p className="muted">{t("stock.empty")}</p>
-              ) : (
-                <div className="sheet-wrap">
-                <table className="sheet-table">
-                  <thead>
-                    <tr>
-                      {stockSummaryHeaders().map((label) => (
-                        <th key={label}>{label}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStockRows.map((row) => (
-                      <tr key={`${row.product_key}-${row.qty_unit}`}>
-                        <td>{row.product_label}</td>
-                        <td>{row.supplier_code || "-"}</td>
-                        <td>{row.product_name || "-"}</td>
-                        <td>{row.supplier_name || "-"}</td>
-                        <td>{row.product_category || "-"}</td>
-                        <td>{row.qty_unit}</td>
-                        <td>{row.in_from_docs ?? "0.000"}</td>
-                        <td>{row.in_from_invoice_fallback ?? "0.000"}</td>
-                        <td>{row.out_from_inventory ?? "0.000"}</td>
-                        <td>{row.out_other ?? "0.000"}</td>
-                        <td>{row.total_in}</td>
-                        <td>{row.total_out}</td>
-                        <td>{row.current_stock}</td>
-                        <td>{row.weighted_avg_cost ?? "-"}</td>
-                        <td>{row.stock_value ?? "-"}</td>
-                        <td>{String(row.last_movement_at ?? "-").replace("T", " ").slice(0, 19)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              )}
-            </Panel>
+              notifyOk={notifyOk}
+              notifyError={notifyError}
+              notifyFailure={notifyFailure}
+              notifyCaught={notifyCaught}
+            />
           )}
 
           {nav === "equipe" && <TeamWorkspace t={t} lang={lang} notify={notify} />}
