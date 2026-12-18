@@ -1,4 +1,17 @@
-﻿# CookOps Frontend Roadmap
+# CookOps Frontend Roadmap
+
+## 0. Controlli del codice (dal 18/12/2026)
+Da `frontend/`, prima di ogni PR (la CI li esegue nel job `frontend-checks`):
+- `npm run lint`: ESLint (`eslint.config.js`). Gli errori bloccano; gli avvisi esistenti (23, quasi tutti
+  `react-hooks/exhaustive-deps` in `App.tsx`) sono il debito registrato: il numero non può crescere
+  (`--max-warnings`) e va abbassato quando si estrae una pagina.
+- `npm test`: Vitest. Oggi controlla le traduzioni: stesse chiavi e stessi `{segnaposto}` in it/fr/en,
+  nessun testo vuoto, nessuna chiave scritta nel codice che manchi nei dizionari. I file `*.test.ts` sono
+  esclusi dal type check dell'app.
+- `npm run build`: type check e build.
+
+Il piano di lavoro aggiornato (estrazione delle pagine da `App.tsx`, percorsi guidati, microcopy) è nel
+documento di progetto «Piano frontend CookOps»; le sezioni seguenti sono la roadmap di aprile 2026.
 
 ## 1. Obiettivo
 Costruire un frontend professionale, scalabile e orientato a utenti operativi (chef, manager, magazzino), con navigazione chiara per area funzionale.
