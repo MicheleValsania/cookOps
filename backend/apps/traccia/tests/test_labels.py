@@ -16,6 +16,15 @@ from apps.traccia.tests.helpers import default_organization
 PARIS = ZoneInfo("Europe/Paris")
 
 
+class SiteShortCodeTests(TestCase):
+    def test_short_mark_fits_a_label(self):
+        from apps.traccia.labels import site_short_code
+
+        self.assertEqual(site_short_code("LE_JARDIN_DES_PINS"), "LJDP")
+        self.assertEqual(site_short_code("MAIN"), "MAIN")
+        self.assertEqual(site_short_code("compta-centrale"), "CC")
+
+
 class UseByRuleTests(TestCase):
     def test_hours_give_date_and_time(self):
         made = datetime(2026, 7, 14, 22, 30, tzinfo=PARIS)
@@ -57,9 +66,9 @@ class PrintLabelServiceTests(TestCase):
     def test_sensitive_product_gets_a_production_lot_linked_to_its_origin(self):
         first = print_label(self.dorade, origin_lots=[self.supplier_lot])
         second = print_label(self.dorade, label_name="Dorade (2e arrivage)")
-        today = timezone.localdate().strftime("%Y%m%d")
-        self.assertEqual(first.production_lot.internal_lot_code, f"JDP-{today}-0001")
-        self.assertEqual(second.production_lot.internal_lot_code, f"JDP-{today}-0002")
+        today = timezone.localdate().strftime("%y%m%d")
+        self.assertEqual(first.production_lot.internal_lot_code, f"JDP-{today}-01")
+        self.assertEqual(second.production_lot.internal_lot_code, f"JDP-{today}-02")
         self.assertEqual(list(first.production_lot.origin_lots.all()), [self.supplier_lot])
         self.assertEqual(list(first.origin_lots.all()), [self.supplier_lot])
         self.assertEqual(first.production_lot.dlc_date, first.dlc_date)
@@ -180,3 +189,18 @@ class KitchenAppLabelPrintTests(TestCase):
             format="json",
         )
         self.assertEqual((resp.status_code, resp.json()["code"]), (400, "produced_at_in_future"))
+
+
+class PrintedModelDeleteTests(TestCase):
+    def test_printed_model_is_kept_for_the_register(self):
+        client = APIClient()
+        organization = default_organization()
+        client.credentials(HTTP_X_API_KEY="dev-api-key", HTTP_X_ORGANIZATION_ID=str(organization.id))
+        site = Site.objects.create(organization=organization, code="DELP", name="Del")
+        printed = LabelProfile.objects.create(site=site, name="Tajine")
+        unused = LabelProfile.objects.create(site=site, name="Essai")
+        print_label(printed)
+        resp = client.delete(f"/api/traccia/v1/haccp/label-profiles/{printed.id}/?site={site.id}")
+        self.assertEqual((resp.status_code, resp.json()["code"]), (409, "label_profile_in_use"))
+        resp = client.delete(f"/api/traccia/v1/haccp/label-profiles/{unused.id}/?site={site.id}")
+        self.assertIn(resp.status_code, (200, 204))

@@ -270,12 +270,18 @@ class HaccpLabelProfileSerializer(serializers.Serializer):
     site = serializers.UUIDField()
     name = serializers.CharField(max_length=255)
     category = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
-    template_type = serializers.ChoiceField(choices=("PREPARATION", "RAW_MATERIAL", "TRANSFORMATION"))
+    template_type = serializers.ChoiceField(
+        choices=("PREPARATION", "RAW_MATERIAL", "TRANSFORMATION", "VACUUM", "FREEZE", "THAW", "OPENING", "TAKEAWAY")
+    )
     shelf_life_value = serializers.IntegerField(required=False, allow_null=True)
     shelf_life_unit = serializers.ChoiceField(choices=("hours", "days", "months"), required=False, default="days")
     packaging = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
     storage_hint = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
     allergens_text = serializers.CharField(required=False, allow_blank=True, default="")
+    # No default: a partial update without them leaves them as they are.
+    creates_production_lot = serializers.BooleanField(required=False)
+    supplier_product = serializers.UUIDField(required=False, allow_null=True)
+    fiche_product = serializers.UUIDField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False, default=True)
 
 
@@ -286,6 +292,9 @@ class HaccpLabelSessionSerializer(serializers.Serializer):
     source_lot_code = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
     quantity = serializers.IntegerField(min_value=1)
     status = serializers.ChoiceField(choices=("planned", "done", "cancelled"), required=False, default="planned")
+    produced_at = serializers.DateTimeField(required=False)
+    label_name = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    origin_lot_codes = serializers.ListField(child=serializers.CharField(max_length=64), required=False, max_length=30)
 
 
 class CleaningRoutineSerializer(serializers.ModelSerializer):

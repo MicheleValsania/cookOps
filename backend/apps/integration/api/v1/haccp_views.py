@@ -1,3 +1,4 @@
+import uuid
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
@@ -873,7 +874,8 @@ class HaccpLabelProfileDetailView(APIView):
             code, payload = client.request_json(
                 "PATCH",
                 f"/api/v1/haccp/label-profiles/{profile_id}/",
-                data=serializer.data,
+                # Only the fields sent: serializer.data fails on a partial body (missing required fields).
+                data={key: str(value) if isinstance(value, uuid.UUID) else value for key, value in serializer.validated_data.items()},
                 headers=_pass_through_headers(request),
             )
             return Response(payload, status=code)

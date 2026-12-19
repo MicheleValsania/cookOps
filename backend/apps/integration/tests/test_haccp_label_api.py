@@ -113,3 +113,34 @@ class HaccpLabelApiTests(APITestCase):
         )
         self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(create_response.json()["id"], "sess-2")
+
+    @patch("apps.integration.api.v1.haccp_views.TracciaClient.request_json")
+    def test_new_label_fields_are_forwarded(self, request_json_mock):
+        request_json_mock.return_value = (status.HTTP_201_CREATED, {"id": "x"})
+        self.client.post(
+            "/api/v1/haccp/label-profiles/",
+            {"site": str(self.site.id), "name": "Dorade sous vide", "template_type": "VACUUM", "creates_production_lot": True},
+            format="json",
+        )
+        sent = request_json_mock.call_args.kwargs["data"]
+        self.assertEqual((sent["template_type"], sent["creates_production_lot"]), ("VACUUM", True))
+
+        self.client.post(
+            "/api/v1/haccp/label-sessions/",
+            {"site": str(self.site.id), "profile_id": "11111111-1111-1111-1111-111111111111", "quantity": 2, "status": "done",
+             "label_name": "Dorade", "produced_at": "2026-07-14T08:30:00Z", "origin_lot_codes": ["REC-7"]},
+            format="json",
+        )
+        sent = request_json_mock.call_args.kwargs["data"]
+        self.assertEqual((sent["label_name"], sent["origin_lot_codes"]), ("Dorade", ["REC-7"]))
+        self.assertTrue(sent["produced_at"].startswith("2026-07-14T08:30"))
+
+    @patch("apps.integration.api.v1.haccp_views.TracciaClient.request_json")
+    def test_partial_profile_update_does_not_reset_production_lot(self, request_json_mock):
+        request_json_mock.return_value = (status.HTTP_200_OK, {"id": "x"})
+        self.client.patch(
+            f"/api/v1/haccp/label-profiles/22222222-2222-2222-2222-222222222222/?site={self.site.id}",
+            {"site": str(self.site.id), "name": "Renamed"},
+            format="json",
+        )
+        self.assertNotIn("creates_production_lot", request_json_mock.call_args.kwargs["data"])
