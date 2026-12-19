@@ -47,7 +47,7 @@ def line_purchase_unit_price(line) -> Decimal | None:
     without touching ``unit_price``, while the line total stays correct.
     """
     qty = _decimal_or_none(line.qty_value)
-    total = _decimal_or_none(line.line_total)
+    total = _decimal_or_none(getattr(line, "line_total", None))  # Delivery-note lines have no total.
     if qty and qty > 0 and total is not None and total > 0:
         return (total / qty).quantize(Decimal("0.0001"))
     unit_price = _decimal_or_none(line.unit_price)
