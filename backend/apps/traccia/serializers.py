@@ -298,6 +298,9 @@ class LabelProfileSerializer(serializers.ModelSerializer):
             "show_internal_lot",
             "show_supplier_lot",
             "allergen_text",
+            "creates_production_lot",
+            "fiche_product",
+            "supplier_product",
             "is_active",
             "created_at",
             "updated_at",
@@ -316,6 +319,9 @@ class LabelProfileWriteSerializer(serializers.Serializer):
     show_internal_lot = serializers.BooleanField(required=False, default=True)
     show_supplier_lot = serializers.BooleanField(required=False, default=False)
     allergen_text = serializers.CharField(required=False, allow_blank=True, default="")
+    creates_production_lot = serializers.BooleanField(required=False, default=False)
+    fiche_product = serializers.UUIDField(required=False, allow_null=True)
+    supplier_product = serializers.UUIDField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False, default=True)
 
 
@@ -330,6 +336,9 @@ class LabelProfileUpdateSerializer(serializers.Serializer):
     show_internal_lot = serializers.BooleanField(required=False)
     show_supplier_lot = serializers.BooleanField(required=False)
     allergen_text = serializers.CharField(required=False, allow_blank=True)
+    creates_production_lot = serializers.BooleanField(required=False)
+    fiche_product = serializers.UUIDField(required=False, allow_null=True)
+    supplier_product = serializers.UUIDField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False)
 
 
@@ -338,11 +347,23 @@ class LabelPrintRequestSerializer(serializers.Serializer):
     profile_id = serializers.UUIDField()
     lot_id = serializers.UUIDField(required=False)
     copies = serializers.IntegerField(required=False, min_value=1, max_value=200, default=1)
+    # Optional: preparation time (default now), name typed for this print, lots it was made from.
+    produced_at = serializers.DateTimeField(required=False)
+    label_name = serializers.CharField(required=False, allow_blank=True, max_length=160, default="")
+    origin_lot_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=30)
 
 
 class LabelPrintJobSerializer(serializers.ModelSerializer):
     site_code = serializers.CharField(source="site.code", read_only=True)
     profile_name = serializers.CharField(source="profile.name", read_only=True)
+    production_lot_code = serializers.SerializerMethodField()
+    origin_lot_codes = serializers.SerializerMethodField()
+
+    def get_production_lot_code(self, job) -> str:
+        return job.production_lot.internal_lot_code if job.production_lot_id else ""
+
+    def get_origin_lot_codes(self, job) -> list[str]:
+        return [lot.internal_lot_code for lot in job.origin_lots.all()]
 
     class Meta:
         model = LabelPrintJob
@@ -355,6 +376,12 @@ class LabelPrintJobSerializer(serializers.ModelSerializer):
             "lot_internal_code",
             "production_date",
             "dlc_date",
+            "produced_at",
+            "dlc_at",
+            "label_name",
+            "template_type",
+            "production_lot_code",
+            "origin_lot_codes",
             "copies",
             "payload",
             "created_at",
