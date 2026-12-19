@@ -798,6 +798,23 @@ function StructureView({ siteId, sectors, points, reload, setNotice, t }: Struct
     return true;
   }
 
+  // Delete a zone (with its stock points) or a point: only while no inventory counted in it.
+  async function remove(kind: "sectors" | "stock-points", id: string, name: string) {
+    const confirmKey = kind === "sectors" ? "inv2.confirmDeleteZone" : "inv2.confirmDeletePoint";
+    if (!window.confirm(t(confirmKey, { name }))) return;
+    const response = await apiFetch(`/inventory/${kind}/${id}/`, { method: "DELETE" });
+    if (response.status === 409) {
+      setNotice({ tone: "error", text: t(kind === "sectors" ? "inv2.deleteZoneInUse" : "inv2.deletePointInUse", { name }) });
+      return;
+    }
+    if (!response.ok) {
+      setNotice({ tone: "error", text: await readApiError(response) });
+      return;
+    }
+    setNotice({ tone: "ok", text: t("inv2.deleted", { name }) });
+    await reload();
+  }
+
   async function merge(drop: StockPoint, keep: StockPoint) {
     if (!window.confirm(t("inv2.confirmMerge", { from: drop.name, into: keep.name }))) return;
     if (await send(`/inventory/stock-points/${drop.id}/merge/`, "POST", { into: keep.id })) {
@@ -847,6 +864,9 @@ function StructureView({ siteId, sectors, points, reload, setNotice, t }: Struct
               <button type="button" className="btn btn-outline inv-small" onClick={() => void send(`/inventory/sectors/${sector.id}/`, "PATCH", { is_active: !sector.is_active })}>
                 {sector.is_active ? t("inv2.deactivate") : t("inv2.activate")}
               </button>
+              <button type="button" className="btn btn-outline inv-small" onClick={() => void remove("sectors", sector.id, sector.name)}>
+                {t("inv2.delete")}
+              </button>
             </div>
             {sectorPoints.map((point) => (
               <div key={point.id} className={`inv-structure-row is-point${point.is_active ? "" : " is-inactive"}`}>
@@ -888,6 +908,9 @@ function StructureView({ siteId, sectors, points, reload, setNotice, t }: Struct
                 </select>
                 <button type="button" className="btn btn-outline inv-small" onClick={() => void send(`/inventory/stock-points/${point.id}/`, "PATCH", { is_active: !point.is_active })}>
                   {point.is_active ? t("inv2.deactivate") : t("inv2.activate")}
+                </button>
+                <button type="button" className="btn btn-outline inv-small" onClick={() => void remove("stock-points", point.id, point.name)}>
+                  {t("inv2.delete")}
                 </button>
               </div>
             ))}
