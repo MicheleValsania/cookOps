@@ -150,6 +150,12 @@ export function SuppliersWorkspace({
     return Array.isArray(raw) ? raw.map((value) => String(value)) : [];
   }, [selectedSupplier]);
 
+  // Names read on documents and recorded with this supplier (e.g. a brand): shown, read-only.
+  const nameAliases = useMemo(() => {
+    const raw = selectedSupplier?.metadata?.name_aliases;
+    return Array.isArray(raw) ? raw.map((value) => String(value)) : [];
+  }, [selectedSupplier]);
+
   const normalizedSupplierRulePrefixes = useMemo(
     () =>
       supplierRulePrefixesInput
@@ -261,6 +267,9 @@ export function SuppliersWorkspace({
                 ? t("suppliers.customerNumbers", { list: customerNumbers.join(", ") })
                 : t("suppliers.customerNumbersNone")}
             </p>
+            {nameAliases.length ? (
+              <p className="muted">{t("suppliers.nameAliases", { list: nameAliases.join(", ") })}</p>
+            ) : null}
             <section className="panel" style={{ marginBottom: 16 }}>
               <h3 className="section-title">{t("suppliers.rulesTitle")}</h3>
               <p className="muted">{t("suppliers.rulesDesc")}</p>

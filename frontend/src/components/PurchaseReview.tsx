@@ -172,6 +172,9 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
         {text(payload.supplier_source) === "customer_number" && supplierId ? (
           <p className="purchase-check__ok">{t("purchases.supplierFromCustomerNumber", { number: text(payload.customer_number) })}</p>
         ) : null}
+        {text(payload.supplier_source) === "name_alias" && supplierId ? (
+          <p className="purchase-check__ok">{t("purchases.supplierFromNameAlias", { name: text(payload.supplier_name_read) })}</p>
+        ) : null}
         {readIsBuyer ? (
           <p className="purchase-check__warn">{t("purchases.supplierIsBuyer", { name: supplierName })}</p>
         ) : !supplierId && !supplierName ? (
