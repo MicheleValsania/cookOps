@@ -3241,6 +3241,33 @@ function App() {
     () => duplicateDocuments.filter((doc) => doc.document_type === "invoice"),
     [duplicateDocuments]
   );
+  // Duplicates point to the record (invoice / receipt) made from another document: show that document's name.
+  const documentNameByRecordId = useMemo(() => {
+    const names = new Map<string, string>();
+    documents.forEach((doc) => {
+      if (doc.status === "archived_duplicate") return;
+      const recordId = String(asRecord(asRecord(doc.metadata).ingest).record_id ?? "");
+      if (recordId) names.set(recordId, doc.filename);
+    });
+    return names;
+  }, [documents]);
+  const describeDuplicate = (doc: DocumentItem): { original: string; reason: string } => {
+    const meta = asRecord(doc.metadata);
+    const dup = asRecord(meta.duplicate);
+    const ingest = asRecord(meta.ingest);
+    const recordId = String(dup.duplicate_of ?? ingest.duplicate_of ?? "");
+    const reason = String(dup.reason ?? ingest.duplicate_reason ?? "");
+    const reasonKey =
+      reason === "invoice_file_sha256"
+        ? "purchases.dupReason.sameFile"
+        : reason === "invoice_number_normalized"
+          ? "purchases.dupReason.sameNumber"
+          : "purchases.dupReason.other";
+    return {
+      original: documentNameByRecordId.get(recordId) ?? t("purchases.dupOriginalNotListed"),
+      reason: t(reasonKey),
+    };
+  };
   const documentDuplicateCounts = useMemo(() => {
     const counts = new Map<string, number>();
     intakeDocuments.forEach((doc) => {
@@ -5317,11 +5344,7 @@ function App() {
                       <tbody>
                         {duplicateDeliveryNotes.map((doc) => {
                           const url = getDocumentFileUrl(doc);
-                          const meta = asRecord(doc.metadata);
-                          const dup = asRecord(meta.duplicate);
-                          const ingest = asRecord(meta.ingest);
-                          const duplicateOf = String(dup.duplicate_of ?? ingest.duplicate_of ?? "-");
-                          const reason = String(dup.reason ?? ingest.duplicate_reason ?? "-");
+                          const { original: duplicateOf, reason } = describeDuplicate(doc);
                           return (
                             <tr key={doc.id}>
                               <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
@@ -5381,11 +5404,7 @@ function App() {
                       <tbody>
                         {duplicateInvoices.map((doc) => {
                           const url = getDocumentFileUrl(doc);
-                          const meta = asRecord(doc.metadata);
-                          const dup = asRecord(meta.duplicate);
-                          const ingest = asRecord(meta.ingest);
-                          const duplicateOf = String(dup.duplicate_of ?? ingest.duplicate_of ?? "-");
-                          const reason = String(dup.reason ?? ingest.duplicate_reason ?? "-");
+                          const { original: duplicateOf, reason } = describeDuplicate(doc);
                           return (
                             <tr key={doc.id}>
                               <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
