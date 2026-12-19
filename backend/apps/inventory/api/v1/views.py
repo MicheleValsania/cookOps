@@ -29,10 +29,12 @@ from apps.inventory.models import (
     MovementType,
     StockPoint,
 )
+from apps.inventory.valuation import period_consumption, value_session
 from apps.inventory.sessions import (
     close_session,
     current_stock_map,
     merge_stock_points,
+    session_covers_whole_site,
     session_suggestions,
     session_summary,
 )
@@ -533,6 +535,40 @@ def _tenant_session(request, session_id, *, lock=False):
 class InventorySessionSummaryView(APIView):
     def get(self, request, session_id):
         return Response(session_summary(_tenant_session(request, session_id)))
+
+
+class InventorySessionValuationView(APIView):
+    """Counted quantities valued at the last purchase price at the session date."""
+
+    def get(self, request, session_id):
+        return Response(value_session(_tenant_session(request, session_id)))
+
+
+class InventorySessionConsumptionView(APIView):
+    """Consumption between the previous closed whole-site inventory (or ?opening=<id>) and this one."""
+
+    def get(self, request, session_id):
+        closing = _tenant_session(request, session_id)
+        if closing.status != InventorySessionStatus.CLOSED or not session_covers_whole_site(closing):
+            return Response(
+                {"detail": "consumption needs a closed inventory of the whole site.", "code": "not_closed_whole_site"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        opening = None
+        opening_id = (request.query_params.get("opening") or "").strip()
+        if opening_id:
+            opening = _tenant_session(request, opening_id)
+            if (
+                opening.site_id != closing.site_id
+                or opening.status != InventorySessionStatus.CLOSED
+                or not session_covers_whole_site(opening)
+                or opening.closed_at >= closing.closed_at
+            ):
+                return Response(
+                    {"detail": "opening must be an earlier closed inventory of the same whole site.", "code": "invalid_opening"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        return Response(period_consumption(closing, opening))
 
 
 class InventorySessionSuggestionsView(APIView):
