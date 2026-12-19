@@ -48,6 +48,7 @@ from apps.integration.services.document_intake import create_document_from_bytes
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_client import DriveClientError
 from apps.integration.services.drive_importer import import_drive_assets_for_site
+from apps.integration.services.supplier_memory import remember_customer_number, supplier_for_customer_number
 from apps.integration.services.fiches_price_sync import push_invoice_prices_to_fiches
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
 from apps.inventory.models import InventoryMovement, Lot, LotStatus, MovementType, SourceType
@@ -726,6 +727,7 @@ def _build_metadata(payload: dict, target: str, document: IntegrationDocument | 
         # so that the purchases of a period can be totalled from the documents.
         "other_charges",
         "vat_summary",
+        "customer_number",
     ]
     for key in keys_to_keep:
         value = payload.get(key)
@@ -959,6 +961,13 @@ def _resolve_supplier_id(source: dict, supplier_id, organization_id):
                 if _supplier_siren(candidate) == supplier_siren:
                     _remember_supplier_ids(candidate, vat=supplier_vat, siren=supplier_siren)
                     return str(candidate.id)
+
+    known = supplier_for_customer_number(
+        organization_id, _pick_first(source, "customer_number", default=metadata.get("customer_number"))
+    )
+    if known and (not supplier_name or is_own_company_name(supplier_name, organization_id)):
+        # Document without a printed supplier, but with the customer number the chef already linked to one.
+        return known.id
 
     if supplier_name and is_own_company_name(supplier_name, organization_id):
         # Some documents (ATS) print no supplier at all: the only company name is the buyer's.
@@ -1581,6 +1590,10 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             import_serializer = import_serializer_class(data=payload, context={"request": request})
             import_serializer.is_valid(raise_exception=True)
             instance = import_serializer.save()
+            # The customer number printed on the document now designates this supplier (see supplier_memory).
+            customer_number = payload.get("customer_number") or _as_dict(payload.get("metadata")).get("customer_number")
+            if instance.supplier_id and customer_number:
+                remember_customer_number(instance.supplier, customer_number)
             created_lines = getattr(instance, "_created_lines", None)
             line_objects = list(created_lines) if created_lines is not None else list(instance.lines.order_by("id"))
             for line_payload, line_obj in zip(lines, line_objects):
