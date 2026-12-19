@@ -3671,6 +3671,16 @@ function App() {
     window.open(targetUrl, "_blank", "noopener,noreferrer");
   }
 
+  // "Ouvrir" in the documents tables (at the bottom of the page): select the document and bring its
+  // preview and extraction into view.
+  function openDocumentForReview(doc: DocumentItem) {
+    setSelectedDocId(doc.id);
+    setSelectedDocType(doc.document_type);
+    window.requestAnimationFrame(() => {
+      document.getElementById("purchase-review")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   async function openDocumentPdfInNewTab(doc: DocumentItem) {
     const resolvedUrl = getDocumentFileUrl(doc);
     if (!resolvedUrl) {
@@ -3696,16 +3706,6 @@ function App() {
     } catch (err) {
       notifyCaught("op.loadPdf", err);
     }
-  }
-
-  // "Ouvrir" in the documents tables (at the bottom of the page): select the document and bring its
-  // preview and extraction into view.
-  function openDocumentForReview(doc: DocumentItem) {
-    setSelectedDocId(doc.id);
-    setSelectedDocType(doc.document_type);
-    window.requestAnimationFrame(() => {
-      document.getElementById("purchase-review")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
   }
 
   function renderNavButton(key: NavKey) {
