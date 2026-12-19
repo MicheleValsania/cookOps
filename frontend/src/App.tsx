@@ -3686,7 +3686,10 @@ function App() {
       }
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
-      const popup = window.open(blobUrl, "_blank", "noopener,noreferrer");
+      // No "noopener" feature here: with it window.open returns null even when the tab opens, which showed
+      // "pop-up blocked" by mistake and revoked the PDF too early. The new tab is detached right after.
+      const popup = window.open(blobUrl, "_blank");
+      if (popup) popup.opener = null;
       if (!popup) {
         URL.revokeObjectURL(blobUrl);
         notifyError(t("msg.pdfWindowBlocked"));
@@ -3696,6 +3699,12 @@ function App() {
     } catch (err) {
       notifyCaught("op.loadPdf", err);
     }
+  }
+
+  // The file address needs the session token: a plain link opens a 401 page. Fetch it with the token instead.
+  function openSelectedDocumentPdf(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    if (selectedDocument) void openDocumentPdfInNewTab(selectedDocument);
   }
 
   function renderNavButton(key: NavKey) {
@@ -5088,13 +5097,13 @@ function App() {
                           <p className="muted">
                             {t("purchases.previewFallback")}
                             {" "}
-                            <a href={originalDocumentUrl} target="_blank" rel="noreferrer">{t("purchases.openNewTab")}</a>
+                            <a href={originalDocumentUrl} onClick={openSelectedDocumentPdf}>{t("purchases.openNewTab")}</a>
                           </p>
                         </object>
                       ) : (
                         <p className="muted">{t("purchases.previewFallback")}</p>
                       )}
-                      <a className="doc-open-link" href={originalDocumentUrl} target="_blank" rel="noreferrer">
+                      <a className="doc-open-link" href={originalDocumentUrl} onClick={openSelectedDocumentPdf}>
                         {t("purchases.openNewTab")}
                       </a>
                     </div>
