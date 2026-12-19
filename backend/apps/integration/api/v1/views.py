@@ -48,7 +48,12 @@ from apps.integration.services.document_intake import create_document_from_bytes
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_client import DriveClientError
 from apps.integration.services.drive_importer import import_drive_assets_for_site
-from apps.integration.services.supplier_memory import remember_customer_number, supplier_for_customer_number
+from apps.integration.services.supplier_memory import (
+    remember_customer_number,
+    remember_name_alias,
+    supplier_for_customer_number,
+    supplier_for_name_alias,
+)
 from apps.integration.services.fiches_price_sync import push_invoice_prices_to_fiches
 from apps.integration.services.traccia_client import TracciaClient, TracciaClientError
 from apps.inventory.models import InventoryMovement, Lot, LotStatus, MovementType, SourceType
@@ -938,6 +943,19 @@ def is_own_company_name(supplier_name: str | None, organization_id) -> bool:
     return any(own in normalized or normalized in own for own in _own_company_names(organization_id))
 
 
+def _supplier_name_read(document: IntegrationDocument, payload: dict) -> str:
+    """Supplier name as read on the document: kept by the extraction, else from its first AI reading."""
+    read = str(payload.get("supplier_name_read") or "").strip()
+    if read:
+        return read
+    first = (
+        DocumentExtraction.objects.filter(document=document, extractor_name="claude", status="succeeded")
+        .order_by("created_at")
+        .first()
+    )
+    return str(_as_dict(first.normalized_payload).get("supplier_name") or "").strip() if first else ""
+
+
 def _resolve_supplier_id(source: dict, supplier_id, organization_id):
     if supplier_id:
         supplier_uuid = _safe_uuid(supplier_id)
@@ -989,6 +1007,10 @@ def _resolve_supplier_id(source: dict, supplier_id, organization_id):
         if existing:
             _remember_supplier_ids(existing, vat=supplier_vat, siren=supplier_siren)
             return str(existing.id)
+        # A name the chef already linked to a supplier (e.g. the brand "ANGELA MARCO" for "AEM").
+        aliased = supplier_for_name_alias(organization_id, supplier_name)
+        if aliased:
+            return str(aliased.id)
 
         try:
             created_metadata = {"source": "claude_auto"}
@@ -1622,6 +1644,10 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             customer_number = payload.get("customer_number") or _as_dict(payload.get("metadata")).get("customer_number")
             if instance.supplier_id and customer_number:
                 remember_customer_number(instance.supplier, customer_number)
+            # The supplier name read on the document, when the chef recorded it with another supplier name.
+            read_name = _supplier_name_read(document, _as_dict(extraction.normalized_payload))
+            if instance.supplier_id and read_name and not is_own_company_name(read_name, organization_id):
+                remember_name_alias(instance.supplier, read_name)
             created_lines = getattr(instance, "_created_lines", None)
             line_objects = list(created_lines) if created_lines is not None else list(instance.lines.order_by("id"))
             for line_payload, line_obj in zip(lines, line_objects):

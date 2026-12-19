@@ -1110,3 +1110,76 @@ class RecordSameDocumentAgainTests(APITestCase):
             bad = self._record(19, "keep-2")
         self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST, bad.data)
         self.assertEqual(Invoice.objects.get(invoice_number="17927003-902876").lines.get().qty_value, Decimal("20.000"))
+
+
+class SupplierNameAliasTests(APITestCase):
+    """AEM invoices print the brand "ANGELA MARCO": chosen once as AEM, proposed as AEM the next times."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Site Alias", code="SITE-ALIAS")
+        self.aem = Supplier.objects.create(name="AEM")
+
+    def _ingest(self, payload, key):
+        document = IntegrationDocument.objects.create(
+            site=self.site, document_type="invoice", source="api", filename=f"{key}.pdf", status="extracted"
+        )
+        extraction = DocumentExtraction.objects.create(
+            document=document, extractor_name="claude", status="succeeded", normalized_payload=payload
+        )
+        return self.client.post(
+            f"/api/v1/integration/documents/{document.id}/ingest/",
+            {"extraction_id": str(extraction.id), "idempotency_key": key, "target": "invoice"},
+            format="json",
+        )
+
+    def _payload(self, number, **extra):
+        return {
+            "site": str(self.site.id),
+            "supplier_name": "ANGELA MARCO",
+            "invoice_number": number,
+            "invoice_date": "2026-04-24",
+            "lines": [{"raw_product_name": "TROFIE 1 kg", "qty_value": "3", "qty_unit": "kg", "unit_price": "5.89", "line_total": "17.67"}],
+            **extra,
+        }
+
+    def test_chosen_once_then_proposed_and_recorded(self):
+        from apps.integration.services.supplier_memory import propose_supplier
+
+        # Before: unknown name, nothing proposed.
+        self.assertNotIn("supplier", propose_supplier(self._payload("2606-1"), self.aem.organization_id))
+        # The chef picks AEM; the review replaced the name with the supplier's, the read name is kept.
+        chosen = self._payload("2606-1", supplier=str(self.aem.id), supplier_name="AEM", supplier_name_read="ANGELA MARCO")
+        self.assertEqual(self._ingest(chosen, "alias-1").status_code, status.HTTP_201_CREATED)
+        self.aem.refresh_from_db()
+        self.assertEqual(self.aem.metadata["name_aliases"], ["ANGELAMARCO"])
+        # Next document: proposed in the review, and recorded with AEM even without choosing (no new supplier).
+        proposed = propose_supplier(self._payload("2606-2"), self.aem.organization_id)
+        self.assertEqual((proposed["supplier"], proposed["supplier_source"]), (str(self.aem.id), "name_alias"))
+        self.assertEqual(self._ingest(self._payload("2606-3"), "alias-2").status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Invoice.objects.get(invoice_number="2606-3").supplier_id, self.aem.id)
+        self.assertEqual(Supplier.objects.filter(name__iexact="ANGELA MARCO").count(), 0)
+
+    def test_read_name_taken_from_first_extraction_when_not_kept(self):
+        payload = self._payload("2606-4")
+        document = IntegrationDocument.objects.create(
+            site=self.site, document_type="invoice", source="api", filename="old.pdf", status="extracted"
+        )
+        DocumentExtraction.objects.create(document=document, extractor_name="claude", status="succeeded", normalized_payload=payload)
+        corrected = DocumentExtraction.objects.create(
+            document=document, extractor_name="manual", status="succeeded",
+            normalized_payload={**payload, "supplier": str(self.aem.id), "supplier_name": "AEM"},
+        )
+        response = self.client.post(
+            f"/api/v1/integration/documents/{document.id}/ingest/",
+            {"extraction_id": str(corrected.id), "idempotency_key": "alias-old", "target": "invoice"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.aem.refresh_from_db()
+        self.assertEqual(self.aem.metadata["name_aliases"], ["ANGELAMARCO"])
+
+    def test_same_name_as_supplier_is_not_an_alias(self):
+        from apps.integration.services.supplier_memory import remember_name_alias
+
+        self.assertFalse(remember_name_alias(self.aem, "aem"))
