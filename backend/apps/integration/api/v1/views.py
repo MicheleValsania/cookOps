@@ -1127,6 +1127,10 @@ def _ensure_invoice_fallback_movements(invoice: Invoice):
 def _delete_linked_ingest_record(instance: IntegrationDocument):
     metadata = _as_dict(instance.metadata)
     ingest = _as_dict(metadata.get("ingest"))
+    # A duplicate points to the invoice or receipt recorded from ANOTHER document: deleting the duplicate
+    # must never delete that record (nor its stock movements).
+    if metadata.get("duplicate") or ingest.get("duplicate_of") or instance.status == DocumentStatus.ARCHIVED_DUPLICATE:
+        return
     target = str(ingest.get("target") or "").strip()
     record_id = str(ingest.get("record_id") or "").strip()
     if not target or not record_id:
