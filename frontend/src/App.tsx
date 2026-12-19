@@ -19,6 +19,7 @@ import { Panel } from "./components/Panel";
 import { StockWorkspace } from "./components/StockWorkspace";
 import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWorkspace";
+import { ProductsWorkspace } from "./components/ProductsWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
 import { changeRangeEnd, changeRangeStart, localIsoDate } from "./lib/dates";
@@ -33,6 +34,7 @@ type NavKey =
   | "inventari"
   | "acquisti"
   | "fornitori"
+  | "prodotti"
   | "ricette"
   | "comande"
   | "riconciliazioni"
@@ -336,6 +338,7 @@ const NAV_ITEMS: Array<{ key: NavKey; labelKey: string; helpKey: string }> = [
   { key: "inventari", labelKey: "nav.inventories", helpKey: "nav.inventoriesHelp" },
   { key: "acquisti", labelKey: "nav.purchases", helpKey: "nav.purchasesHelp" },
   { key: "fornitori", labelKey: "nav.suppliers", helpKey: "nav.suppliersHelp" },
+  { key: "prodotti", labelKey: "nav.products", helpKey: "nav.productsHelp" },
   { key: "ricette", labelKey: "nav.recipes", helpKey: "nav.recipesHelp" },
   { key: "comande", labelKey: "nav.orders", helpKey: "nav.ordersHelp" },
   { key: "riconciliazioni", labelKey: "nav.reconciliations", helpKey: "nav.reconciliationsHelp" },
@@ -347,7 +350,7 @@ const NAV_ITEMS: Array<{ key: NavKey; labelKey: string; helpKey: string }> = [
 
 // The menu groups the pages in the five areas of the kitchen's work; the dashboard stays on top.
 const NAV_AREAS: Array<{ key: string; labelKey: string; items: NavKey[] }> = [
-  { key: "purchasing", labelKey: "nav.area.purchasing", items: ["comande", "acquisti", "riconciliazioni", "fornitori"] },
+  { key: "purchasing", labelKey: "nav.area.purchasing", items: ["comande", "acquisti", "riconciliazioni", "fornitori", "prodotti"] },
   { key: "storage", labelKey: "nav.area.storage", items: ["inventario", "inventari"] },
   { key: "production", labelKey: "nav.area.production", items: ["ricette"] },
   { key: "haccp", labelKey: "nav.area.haccp", items: ["haccp", "tracciabilita"] },
@@ -366,6 +369,7 @@ const NAV_PATHS: Record<NavKey, string> = {
   acquisti: "/purchases",
   riconciliazioni: "/reconciliations",
   fornitori: "/suppliers",
+  prodotti: "/products",
   inventario: "/stock",
   inventari: "/inventories",
   ricette: "/recipes",
@@ -1241,7 +1245,7 @@ function App() {
   useEffect(() => {
     // The suppliers' names are needed by the purchases pages and the Suppliers page; they were loaded
     // only by the "refresh" button before.
-    if (nav !== "acquisti" && nav !== "fornitori") return;
+    if (nav !== "acquisti" && nav !== "fornitori" && nav !== "prodotti") return;
     void loadSuppliers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);
@@ -4564,7 +4568,7 @@ function App() {
                 </>
               )}
             </div>
-          ) : nav !== "ricette" && nav !== "comande" && nav !== "acquisti" && nav !== "inventario" && nav !== "inventari" && nav !== "haccp" && nav !== "tracciabilita" && nav !== "fornitori" ? (
+          ) : nav !== "ricette" && nav !== "comande" && nav !== "acquisti" && nav !== "inventario" && nav !== "inventari" && nav !== "haccp" && nav !== "tracciabilita" && nav !== "fornitori" && nav !== "prodotti" ? (
             <section className="panel page-head">
               <h2>{t(NAV_ITEMS.find((item) => item.key === nav)?.labelKey ?? "")}</h2>
               <p>{t("app.pageHead", { site: activeSite?.name ?? t("app.siteNotSelected"), api: getApiBase() })}</p>
@@ -4991,11 +4995,23 @@ function App() {
 
           {nav === "fornitori" && (
             <div className="grid">
-              <FichesLinksWorkspace t={t} />
               <SuppliersWorkspace
                 suppliers={suppliers}
                 onSuppliersChanged={loadSuppliers}
                 onSupplierUpdated={(updated) => setSuppliers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))}
+                t={t}
+                notifyOk={notifyOk}
+                notifyWarn={notifyWarn}
+                notifyFailure={notifyFailure}
+                notifyCaught={notifyCaught}
+              />
+            </div>
+          )}
+
+          {nav === "prodotti" && (
+            <div className="grid grid-single">
+              <ProductsWorkspace
+                suppliers={suppliers}
                 onProductCreated={() => void loadSupplierProductSuggestions()}
                 t={t}
                 notifyOk={notifyOk}
@@ -5003,6 +5019,7 @@ function App() {
                 notifyFailure={notifyFailure}
                 notifyCaught={notifyCaught}
               />
+              <FichesLinksWorkspace t={t} />
             </div>
           )}
 
