@@ -234,3 +234,32 @@ class InventorySessionsApiTests(APITestCase):
         self.assertFalse(InventorySession.objects.filter(id=session.id).exists())
         self.assertFalse(InventoryMovement.objects.filter(id=adjustment.id).exists())
         self.assertTrue(InventoryMovement.objects.filter(id=unrelated_movement.id).exists())
+
+
+class InventoryStructureDeleteTests(APITestCase):
+    """Zones and stock points can be deleted while unused; once counted in, only deactivated or merged."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Del Site", code="DEL")
+        supplier = Supplier.objects.create(name="Del Supplier")
+        self.product = SupplierProduct.objects.create(supplier=supplier, name="Polpa", uom="pc")
+        self.sector = InventorySector.objects.create(site=self.site, name="Economat - sec")
+        self.point = StockPoint.objects.create(site=self.site, sector=self.sector, name="sec")
+        self.spare = StockPoint.objects.create(site=self.site, sector=self.sector, name="sec bis")
+
+    def test_unused_point_and_zone_are_deleted(self):
+        self.assertEqual(self.client.delete(f"/api/v1/inventory/stock-points/{self.spare.id}/").status_code, status.HTTP_204_NO_CONTENT)
+        response = self.client.delete(f"/api/v1/inventory/sectors/{self.sector.id}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["deleted_stock_points"], 1)
+        self.assertFalse(StockPoint.objects.filter(site=self.site).exists())
+
+    def test_counted_point_and_its_zone_are_kept(self):
+        session = InventorySession.objects.create(site=self.site)
+        InventoryCountLine.objects.create(session=session, stock_point=self.point, supplier_product=self.product, qty_value="2", qty_unit="pc")
+        response = self.client.delete(f"/api/v1/inventory/stock-points/{self.point.id}/")
+        self.assertEqual((response.status_code, response.json()["code"]), (status.HTTP_409_CONFLICT, "stock_point_in_use"))
+        response = self.client.delete(f"/api/v1/inventory/sectors/{self.sector.id}/")
+        self.assertEqual((response.status_code, response.json()["code"]), (status.HTTP_409_CONFLICT, "sector_in_use"))
+        self.assertTrue(StockPoint.objects.filter(pk=self.point.pk).exists())
