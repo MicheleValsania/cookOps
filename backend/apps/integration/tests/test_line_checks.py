@@ -97,6 +97,13 @@ class DocumentChecksTests(SimpleTestCase):
         )
         self.assertNotIn("checks", payload)
 
+    def test_a_small_missing_fee_on_a_large_invoice_is_reported(self):
+        # 2 EUR of administrative fees missing on 1 000 EUR: 0.2 % would have hidden it.
+        payload = apply_line_checks(
+            {"total_ht": "1002.00", "lines": [{"qty_value": "100", "qty_unit": "pc", "unit_price": "10", "line_total": "1000"}]}
+        )
+        self.assertEqual(payload["checks"][0]["code"], DOC_LINES_TOTAL_MISMATCH)
+
     def test_missing_line_is_reported(self):
         payload = apply_line_checks(
             {

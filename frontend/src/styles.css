@@ -3766,3 +3766,25 @@ p.cleaning-warning {
   margin: 8px 0;
   font-weight: 600;
 }
+
+.purchase-check__charges {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.purchase-check__charges-title {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.purchase-check__charge {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 100px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.purchase-check__charges .link-btn {
+  justify-self: start;
+}

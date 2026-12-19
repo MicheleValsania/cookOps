@@ -21,9 +21,14 @@ export function toAmount(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-/** Equal to the cent, allowing the supplier's rounding (2 cents or 0.2 %). */
+/** A line: equal to the cent, allowing the supplier's rounding of weights and prices (2 cents or 0.2 %). */
 export function amountsMatch(expected: number, actual: number): boolean {
   return Math.abs(expected - actual) <= Math.max(0.02, Math.abs(actual) * 0.002) + 1e-9;
+}
+
+/** A document: lines are already rounded, so their sum is the printed total to a few cents. */
+export function totalsMatch(expected: number, actual: number): boolean {
+  return Math.abs(expected - actual) <= 0.05 + 1e-9;
 }
 
 export type LineIssue =
@@ -63,7 +68,7 @@ export function documentIssue(payload: Record<string, unknown>, lines: PurchaseL
   const computed =
     (totals as number[]).reduce((sum, value) => sum + value, 0) +
     otherCharges(payload).reduce((sum, charge) => sum + charge.amount, 0);
-  return amountsMatch(computed, expected) ? null : { code: "lines_total_mismatch", expected, computed };
+  return totalsMatch(computed, expected) ? null : { code: "lines_total_mismatch", expected, computed };
 }
 
 /** True when the supplier read on the document is one of the restaurant's own names (bill-to block). */

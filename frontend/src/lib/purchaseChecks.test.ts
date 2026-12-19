@@ -46,6 +46,10 @@ describe("documentIssue", () => {
     expect(documentIssue(payload, lines)).toBeNull();
   });
 
+  it("reports a small missing fee on a large invoice", () => {
+    expect(documentIssue({ total_ht: "1002" }, [{ qty_value: "100", unit_price: "10", line_total: "1000" }])?.code).toBe("lines_total_mismatch");
+  });
+
   it("reports a missing line", () => {
     expect(documentIssue({ total_ht: "150" }, lines)).toEqual({ code: "lines_total_mismatch", expected: 150, computed: 100 });
   });

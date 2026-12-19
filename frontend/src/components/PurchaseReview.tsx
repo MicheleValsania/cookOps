@@ -97,6 +97,22 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
     onChange({ ...payload, lines: lines.map((line, i) => (i === index ? { ...line, [field]: value } : line)) });
   }
 
+  // Fees and taxes billed outside the article lines (INTERFEL, TFP, admin fees, packaging): editable,
+  // because the extraction can take a cost paid by the supplier ("à notre charge") or miss a small fee.
+  const rawCharges = Array.isArray(payload.other_charges) ? (payload.other_charges as Array<Record<string, unknown>>) : [];
+
+  function setCharge(index: number, field: "label" | "amount", value: string) {
+    onChange({ ...payload, other_charges: rawCharges.map((charge, i) => (i === index ? { ...charge, [field]: value } : charge)) });
+  }
+
+  function addCharge() {
+    onChange({ ...payload, other_charges: [...rawCharges, { label: "", amount: "" }] });
+  }
+
+  function removeCharge(index: number) {
+    onChange({ ...payload, other_charges: rawCharges.filter((_, i) => i !== index) });
+  }
+
   function chooseSupplier(value: string) {
     if (value === NEW_SUPPLIER) {
       setTypingNew(true);
@@ -156,11 +172,33 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
         ))}
       </div>
 
-      {charges.length ? (
-        <p className="muted">
-          {t("purchases.otherCharges", { list: charges.map((charge) => `${charge.label || "?"} ${money(charge.amount)}`).join(", ") })}
-        </p>
-      ) : null}
+      <div className="purchase-check__charges">
+        <span className="purchase-check__charges-title">{t("purchases.otherChargesTitle")}</span>
+        {rawCharges.map((charge, index) => (
+          <div key={`charge-${index}`} className="purchase-check__charge">
+            <input
+              className="table-input"
+              value={text(charge.label)}
+              placeholder={t("purchases.chargeLabel")}
+              onChange={(e) => setCharge(index, "label", e.target.value)}
+            />
+            <input
+              className="table-input purchase-check__num"
+              inputMode="decimal"
+              value={text(charge.amount)}
+              placeholder="0.00"
+              onChange={(e) => setCharge(index, "amount", e.target.value)}
+            />
+            <button type="button" className="link-btn" onClick={() => removeCharge(index)}>
+              {t("purchases.chargeRemove")}
+            </button>
+          </div>
+        ))}
+        <button type="button" className="link-btn" onClick={addCharge}>
+          {t("purchases.chargeAdd")}
+        </button>
+        {charges.length === 0 && rawCharges.length === 0 ? <small className="muted">{t("purchases.otherChargesHint")}</small> : null}
+      </div>
       {docIssue ? (
         <p className="purchase-check__warn">
           {t("purchases.check.docMismatch", { computed: money(docIssue.computed), expected: money(docIssue.expected) })}
