@@ -2085,11 +2085,10 @@ function App() {
     setDocuments(data);
     const intakeDocs = data.filter((doc) => doc.document_type === "goods_receipt" || doc.document_type === "invoice");
     if (intakeDocs.length > 0) {
-      setSelectedDocId((prev) => {
-        if (prev && intakeDocs.some((doc) => doc.id === prev)) return prev;
-        return intakeDocs[0].id;
-      });
-      setSelectedDocType(intakeDocs[0].document_type);
+      // Keep the selected document (and its type) when it is still listed.
+      const kept = intakeDocs.find((doc) => doc.id === selectedDocId) ?? intakeDocs[0];
+      setSelectedDocId(kept.id);
+      setSelectedDocType(kept.document_type);
     }
   }
 
@@ -2292,6 +2291,8 @@ function App() {
       return;
     }
     setLastIngestError("");
+    // The documents list shows the recorded state (flow, duplicate): refresh it, as "Tout enregistrer" does.
+    await loadDocuments({ silent: true });
     if (selectedDocType === "invoice" && body.id) {
       setAutoMatchInvoiceId(String(body.id));
       if (invoiceIngestMode === "invoice_after_delivery") {
