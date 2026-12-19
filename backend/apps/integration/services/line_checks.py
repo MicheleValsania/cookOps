@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from apps.catalog.models import normalize_supplier_name
+
 # Printed billing units ("unite facturee", "U.F.") and what they mean.
 BILLED_UNIT_ALIASES = {
     "k": "kg",
@@ -187,11 +189,33 @@ def document_checks(payload: dict, lines: list[dict]) -> list[dict]:
     return issues
 
 
+# Costs printed on the invoice but paid by the supplier: they are not part of the total to pay.
+# Matched on the label without accents, spaces or case ("Frais de transport à NOTRE charge").
+SUPPLIER_BORNE_MARKERS = ("NOTRECHARGE", "NOSTROCARICO", "FRANCO", "OFFERT", "GRATUIT", "GRATIS")
+
+
+def is_supplier_borne(label) -> bool:
+    key = normalize_supplier_name(str(label or ""))
+    return any(marker in key for marker in SUPPLIER_BORNE_MARKERS)
+
+
+def set_aside_supplier_borne_charges(payload: dict) -> dict:
+    """Moves charges paid by the supplier out of other_charges into excluded_charges (shown, never counted)."""
+    charges = payload.get("other_charges")
+    if not isinstance(charges, list):
+        return payload
+    kept = [c for c in charges if not (isinstance(c, dict) and is_supplier_borne(c.get("label")))]
+    if len(kept) == len(charges):
+        return payload
+    excluded = [c for c in charges if isinstance(c, dict) and is_supplier_borne(c.get("label"))]
+    return {**payload, "other_charges": kept, "excluded_charges": excluded}
+
+
 def apply_line_checks(payload: dict) -> dict:
     """Extraction payload with billed quantities chosen on every line and `checks` at document level."""
     if not isinstance(payload, dict):
         return payload
-    out = dict(payload)
+    out = set_aside_supplier_borne_charges(dict(payload))
     if isinstance(out.get("lines"), list):
         out["lines"] = [choose_billed_quantity(line) for line in out["lines"]]
         issues = document_checks(out, out["lines"])
