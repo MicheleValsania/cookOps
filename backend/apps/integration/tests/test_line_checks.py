@@ -112,3 +112,32 @@ class DocumentChecksTests(SimpleTestCase):
             }
         )
         self.assertEqual(payload["checks"], [{"code": DOC_LINES_TOTAL_MISMATCH, "expected": "150.00", "computed": "100.00"}])
+
+
+class SupplierBorneChargesTests(SimpleTestCase):
+    def test_transport_at_supplier_charge_is_set_aside_not_counted(self):
+        out = apply_line_checks(
+            {
+                "total_ht": "104.00",
+                "lines": [{"qty_value": "1", "unit_price": "100", "line_total": "100"}],
+                "other_charges": [
+                    {"label": "Frais de transport à NOTRE charge", "amount": "60.00"},
+                    {"label": "Frais administratifs", "amount": "2.00"},
+                    {"label": "Emballage", "amount": "2.00"},
+                ],
+            }
+        )
+        self.assertEqual([c["label"] for c in out["other_charges"]], ["Frais administratifs", "Emballage"])
+        self.assertEqual(out["excluded_charges"][0]["amount"], "60.00")
+        self.assertNotIn("checks", out)
+
+    def test_charge_billed_to_the_buyer_is_kept(self):
+        out = apply_line_checks(
+            {
+                "total_ht": "112.00",
+                "lines": [{"qty_value": "1", "unit_price": "100", "line_total": "100"}],
+                "other_charges": [{"label": "Transport à votre charge", "amount": "12.00"}],
+            }
+        )
+        self.assertEqual(len(out["other_charges"]), 1)
+        self.assertNotIn("excluded_charges", out)

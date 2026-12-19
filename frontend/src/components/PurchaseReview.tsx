@@ -113,6 +113,19 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
     onChange({ ...payload, other_charges: rawCharges.filter((_, i) => i !== index) });
   }
 
+  // Costs paid by the supplier ("à notre charge", franco, offert): set aside by the extraction, shown, not counted.
+  const excludedCharges = Array.isArray(payload.excluded_charges)
+    ? (payload.excluded_charges as Array<Record<string, unknown>>)
+    : [];
+
+  function restoreCharge(index: number) {
+    onChange({
+      ...payload,
+      other_charges: [...rawCharges, excludedCharges[index]],
+      excluded_charges: excludedCharges.filter((_, i) => i !== index),
+    });
+  }
+
   function chooseSupplier(value: string) {
     if (value === NEW_SUPPLIER) {
       setTypingNew(true);
@@ -194,6 +207,16 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
             />
             <button type="button" className="link-btn" onClick={() => removeCharge(index)}>
               {t("purchases.chargeRemove")}
+            </button>
+          </div>
+        ))}
+        {excludedCharges.map((charge, index) => (
+          <div key={`excluded-${index}`} className="purchase-check__charge">
+            <small className="muted">
+              {t("purchases.chargeExcluded", { label: text(charge.label), amount: text(charge.amount) })}
+            </small>
+            <button type="button" className="link-btn" onClick={() => restoreCharge(index)}>
+              {t("purchases.chargeRestore")}
             </button>
           </div>
         ))}
