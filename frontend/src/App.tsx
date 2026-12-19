@@ -3698,6 +3698,16 @@ function App() {
     }
   }
 
+  // "Ouvrir" in the documents tables (at the bottom of the page): select the document and bring its
+  // preview and extraction into view.
+  function openDocumentForReview(doc: DocumentItem) {
+    setSelectedDocId(doc.id);
+    setSelectedDocType(doc.document_type);
+    window.requestAnimationFrame(() => {
+      document.getElementById("purchase-review")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   function renderNavButton(key: NavKey) {
     const item = NAV_ITEMS.find((entry) => entry.key === key);
     if (!item) return null;
@@ -5078,7 +5088,7 @@ function App() {
                 </div>
               </section>
 
-              <div className={`grid grid-2 purchase-review${purchaseReviewFull ? " purchase-review--full" : ""}`} role={purchaseReviewFull ? "dialog" : undefined}>
+              <div id="purchase-review" className={`grid grid-2 purchase-review${purchaseReviewFull ? " purchase-review--full" : ""}`} role={purchaseReviewFull ? "dialog" : undefined}>
                 <Panel id="purchases.original" t={t} title={t("purchases.originalDoc")} canFold={false} canExpand={false} className="purchase-doc-panel">
                   {originalDocumentUrl ? (
                     <div className="doc-frame-wrap">
@@ -5225,10 +5235,7 @@ function App() {
                                 <div className="entry-actions">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setSelectedDocId(doc.id);
-                                      setSelectedDocType(doc.document_type);
-                                    }}
+                                    onClick={() => openDocumentForReview(doc)}
                                   >
                                     {t("common.open")}
                                   </button>
@@ -5311,10 +5318,7 @@ function App() {
                                 <div className="entry-actions">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setSelectedDocId(doc.id);
-                                      setSelectedDocType(doc.document_type);
-                                    }}
+                                    onClick={() => openDocumentForReview(doc)}
                                   >
                                     {t("common.open")}
                                   </button>
@@ -5373,10 +5377,7 @@ function App() {
                                 <div className="entry-actions">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setSelectedDocId(doc.id);
-                                      setSelectedDocType(doc.document_type);
-                                    }}
+                                    onClick={() => openDocumentForReview(doc)}
                                   >
                                     {t("common.open")}
                                   </button>
@@ -5433,10 +5434,7 @@ function App() {
                                 <div className="entry-actions">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setSelectedDocId(doc.id);
-                                      setSelectedDocType(doc.document_type);
-                                    }}
+                                    onClick={() => openDocumentForReview(doc)}
                                   >
                                     {t("common.open")}
                                   </button>

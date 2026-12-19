@@ -3802,3 +3802,8 @@ p.cleaning-warning {
   display: grid;
   gap: 4px;
 }
+
+/* "Ouvrir" scrolls to the review: keep its top below the sticky top bar. */
+#purchase-review {
+  scroll-margin-top: 170px;
+}
