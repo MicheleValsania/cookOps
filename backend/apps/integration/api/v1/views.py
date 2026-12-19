@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.http import Http404, HttpResponse
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone as dj_timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
@@ -797,6 +797,11 @@ def _find_existing_invoice_duplicate(*, document: IntegrationDocument, payload: 
     if not site_id or not supplier_id:
         return None, None
 
+    # Recording the same document again (after a new extraction or corrections) is not a duplicate of itself.
+    own_target, own_record_id = _own_ingest_record(document)
+    own_invoice_id = own_record_id if own_target == "invoice" else ""
+
+
     file_sha = str(_as_dict(document.metadata).get("file_sha256") or "").strip()
     if file_sha:
         existing_document = (
@@ -814,14 +819,16 @@ def _find_existing_invoice_duplicate(*, document: IntegrationDocument, payload: 
             existing_record_id = str(ingest.get("record_id") or "").strip()
             if existing_record_id:
                 existing_invoice = Invoice.objects.prefetch_related("lines").filter(pk=existing_record_id).first()
-                if existing_invoice:
+                if existing_invoice and str(existing_invoice.id) != own_invoice_id:
                     return existing_invoice, "invoice_file_sha256"
 
     if invoice_number:
         normalized_invoice_number = _normalize_invoice_number(invoice_number)
         invoice_date = _normalize_date_text(payload.get("invoice_date"))
         amount_tokens = _invoice_amount_tokens(payload)
-        candidates = Invoice.objects.prefetch_related("lines").filter(site_id=site_id, supplier_id=supplier_id)
+        candidates = (
+            Invoice.objects.prefetch_related("lines").filter(site_id=site_id, supplier_id=supplier_id).exclude(pk=own_invoice_id or None)
+        )
         for candidate in candidates:
             if _normalize_invoice_number(candidate.invoice_number) == normalized_invoice_number:
                 candidate_tokens = _invoice_amount_tokens_from_instance(candidate)
@@ -1131,8 +1138,19 @@ def _delete_linked_ingest_record(instance: IntegrationDocument):
     # must never delete that record (nor its stock movements).
     if metadata.get("duplicate") or ingest.get("duplicate_of") or instance.status == DocumentStatus.ARCHIVED_DUPLICATE:
         return
-    target = str(ingest.get("target") or "").strip()
-    record_id = str(ingest.get("record_id") or "").strip()
+    _delete_ingest_record(str(ingest.get("target") or "").strip(), str(ingest.get("record_id") or "").strip())
+
+
+def _own_ingest_record(document: IntegrationDocument) -> tuple[str, str]:
+    """(target, record_id) of the invoice or receipt recorded from this very document; empty for a duplicate."""
+    metadata = _as_dict(document.metadata)
+    ingest = _as_dict(metadata.get("ingest"))
+    if metadata.get("duplicate") or ingest.get("duplicate_of") or document.status == DocumentStatus.ARCHIVED_DUPLICATE:
+        return "", ""
+    return str(ingest.get("target") or "").strip(), str(ingest.get("record_id") or "").strip()
+
+
+def _delete_ingest_record(target: str, record_id: str):
     if not target or not record_id:
         return
 
@@ -1558,6 +1576,7 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
                 {"code": "supplier_missing", "detail": message, "field_errors": {"supplier": [message]}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        previous_target, previous_record_id = _own_ingest_record(document)
         if target == "invoice":
             existing_duplicate, duplicate_reason = _find_existing_invoice_duplicate(document=document, payload=payload)
             if existing_duplicate:
@@ -1592,8 +1611,13 @@ class DocumentIngestViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
             supplier_id = str(payload.get("supplier") or "").strip()
             _apply_supplier_product_categories(lines, supplier_id)
             import_serializer = import_serializer_class(data=payload, context={"request": request})
-            import_serializer.is_valid(raise_exception=True)
-            instance = import_serializer.save()
+            # Recorded again from the same document (new extraction, corrections): the new record replaces the
+            # previous one and its movements. Same transaction: if the new one is refused, the old one stays.
+            with transaction.atomic():
+                if previous_record_id:
+                    _delete_ingest_record(previous_target, previous_record_id)
+                import_serializer.is_valid(raise_exception=True)
+                instance = import_serializer.save()
             # The customer number printed on the document now designates this supplier (see supplier_memory).
             customer_number = payload.get("customer_number") or _as_dict(payload.get("metadata")).get("customer_number")
             if instance.supplier_id and customer_number:
