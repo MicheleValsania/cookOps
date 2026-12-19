@@ -132,6 +132,9 @@ class HaccpLabelProfileWriteSerializer(serializers.Serializer):
     packaging = serializers.CharField(required=False, allow_blank=True, default="")
     storage_hint = serializers.CharField(required=False, allow_blank=True, default="")
     allergens_text = serializers.CharField(required=False, allow_blank=True, default="")
+    creates_production_lot = serializers.BooleanField(required=False, default=False)
+    fiche_product = serializers.UUIDField(required=False, allow_null=True)
+    supplier_product = serializers.UUIDField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False, default=True)
 
 
@@ -144,6 +147,9 @@ class HaccpLabelProfilePatchSerializer(serializers.Serializer):
     packaging = serializers.CharField(required=False, allow_blank=True)
     storage_hint = serializers.CharField(required=False, allow_blank=True)
     allergens_text = serializers.CharField(required=False, allow_blank=True)
+    creates_production_lot = serializers.BooleanField(required=False)
+    fiche_product = serializers.UUIDField(required=False, allow_null=True)
+    supplier_product = serializers.UUIDField(required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False)
 
 
@@ -154,6 +160,9 @@ class HaccpLabelSessionWriteSerializer(serializers.Serializer):
     source_lot_code = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
     quantity = serializers.IntegerField(min_value=1, max_value=200)
     status = serializers.ChoiceField(choices=("planned", "done", "cancelled"), required=False, default="planned")
+    produced_at = serializers.DateTimeField(required=False)
+    label_name = serializers.CharField(required=False, allow_blank=True, max_length=160, default="")
+    origin_lot_codes = serializers.ListField(child=serializers.CharField(max_length=64), required=False, max_length=30)
 
 
 SITE_TIMEZONE = "Europe/Paris"
@@ -268,6 +277,9 @@ def serialize_label_profile(profile: LabelProfile) -> dict:
         "packaging": profile.packaging or "",
         "storage_hint": profile.storage_instructions or "",
         "allergens_text": profile.allergen_text or "",
+        "creates_production_lot": profile.creates_production_lot,
+        "fiche_product": str(profile.fiche_product_id) if profile.fiche_product_id else None,
+        "supplier_product": str(profile.supplier_product_id) if profile.supplier_product_id else None,
         "is_active": profile.is_active,
         "created_at": profile.created_at.isoformat(),
         "updated_at": profile.updated_at.isoformat(),
@@ -291,6 +303,12 @@ def serialize_label_session(job: LabelPrintJob) -> dict:
         "created_at": job.created_at.isoformat(),
         "production_date": job.production_date.isoformat(),
         "dlc_date": job.dlc_date.isoformat(),
+        "produced_at": job.produced_at.isoformat() if job.produced_at else None,
+        "dlc_at": job.dlc_at.isoformat() if job.dlc_at else None,
+        "label_name": job.label_name or job.profile.name,
+        "template_type": job.template_type or job.profile.template_type,
+        "production_lot_code": job.production_lot.internal_lot_code if job.production_lot_id else "",
+        "origin_lot_codes": [lot.internal_lot_code for lot in job.origin_lots.all()],
     }
 
 

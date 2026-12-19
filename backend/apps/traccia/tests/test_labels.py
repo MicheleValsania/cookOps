@@ -1,0 +1,182 @@
+"""Kitchen labels: use-by rule with time, production lot for sensitive products, record of every print."""
+
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.catalog.models import Supplier, SupplierProduct
+from apps.core.models import Organization, Site
+from apps.traccia.labels import LabelError, add_months, compute_use_by, print_label
+from apps.traccia.models import LabelPrintJob, LabelProfile, Lot, LotStatus
+from apps.traccia.tests.helpers import default_organization
+
+PARIS = ZoneInfo("Europe/Paris")
+
+
+class UseByRuleTests(TestCase):
+    def test_hours_give_date_and_time(self):
+        made = datetime(2026, 7, 14, 22, 30, tzinfo=PARIS)
+        self.assertEqual(compute_use_by(made, 4, "hours"), (date(2026, 7, 15), datetime(2026, 7, 15, 2, 30, tzinfo=PARIS)))
+
+    def test_days_give_a_date_only(self):
+        made = datetime(2026, 7, 14, 9, 0, tzinfo=PARIS)
+        self.assertEqual(compute_use_by(made, 3, "days"), (date(2026, 7, 17), None))
+
+    def test_months_are_calendar_months(self):
+        self.assertEqual(add_months(date(2026, 1, 31), 1), date(2026, 2, 28))
+        self.assertEqual(add_months(date(2026, 11, 15), 3), date(2027, 2, 15))
+        made = datetime(2026, 7, 14, 9, 0, tzinfo=PARIS)
+        self.assertEqual(compute_use_by(made, 3, "months"), (date(2026, 10, 14), None))
+
+
+class PrintLabelServiceTests(TestCase):
+    def setUp(self):
+        self.organization = default_organization()
+        self.site = Site.objects.create(organization=self.organization, code="JDP", name="Jardin")
+        self.linguine = LabelProfile.objects.create(
+            site=self.site, name="Linguine précuites", template_type="PREPARATION", shelf_life_value=2, shelf_life_unit="days"
+        )
+        self.dorade = LabelProfile.objects.create(
+            site=self.site, name="Filets de dorade sous vide", template_type="VACUUM",
+            shelf_life_value=6, shelf_life_unit="days", creates_production_lot=True,
+        )
+        self.supplier_lot = Lot.objects.create(site=self.site, internal_lot_code="JDP-REC-0001", supplier_lot_code="L2607", status=LotStatus.ACTIVE)
+
+    def test_preparation_records_time_and_use_by_without_lot(self):
+        made = timezone.now() - timedelta(hours=1)
+        job = print_label(self.linguine, copies=3, produced_at=made)
+        self.assertEqual(job.produced_at, made)
+        self.assertEqual(job.dlc_date, timezone.localtime(made).date() + timedelta(days=2))
+        self.assertIsNone(job.dlc_at)
+        self.assertIsNone(job.production_lot)
+        self.assertEqual((job.label_name, job.template_type, job.copies), ("Linguine précuites", "PREPARATION", 3))
+
+    def test_sensitive_product_gets_a_production_lot_linked_to_its_origin(self):
+        first = print_label(self.dorade, origin_lots=[self.supplier_lot])
+        second = print_label(self.dorade, label_name="Dorade (2e arrivage)")
+        today = timezone.localdate().strftime("%Y%m%d")
+        self.assertEqual(first.production_lot.internal_lot_code, f"JDP-{today}-0001")
+        self.assertEqual(second.production_lot.internal_lot_code, f"JDP-{today}-0002")
+        self.assertEqual(list(first.production_lot.origin_lots.all()), [self.supplier_lot])
+        self.assertEqual(list(first.origin_lots.all()), [self.supplier_lot])
+        self.assertEqual(first.production_lot.dlc_date, first.dlc_date)
+        self.assertEqual(second.label_name, "Dorade (2e arrivage)")
+        self.assertTrue(first.production_lot.alerts.exists())  # expiry alerts like any kitchen lot
+
+    def test_planned_session_takes_no_lot_number(self):
+        job = print_label(self.dorade, allocate_production_lot=False)
+        self.assertIsNone(job.production_lot)
+
+    def test_future_or_old_preparation_time_is_refused(self):
+        with self.assertRaises(LabelError):
+            print_label(self.linguine, produced_at=timezone.now() + timedelta(hours=2))
+        with self.assertRaises(LabelError):
+            print_label(self.linguine, produced_at=timezone.now() - timedelta(days=8))
+
+    def test_origin_lot_of_another_site_is_refused(self):
+        other = Site.objects.create(organization=self.organization, code="OTH", name="Other")
+        foreign = Lot.objects.create(site=other, internal_lot_code="OTH-1")
+        with self.assertRaises(LabelError):
+            print_label(self.dorade, origin_lots=[foreign])
+        self.assertFalse(LabelPrintJob.objects.exists())
+
+
+class LabelApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.organization = default_organization()
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key", HTTP_X_ORGANIZATION_ID=str(self.organization.id))
+        self.site = Site.objects.create(organization=self.organization, code="MAIN", name="Main")
+        self.origin = Lot.objects.create(site=self.site, internal_lot_code="MAIN-REC-7", status=LotStatus.ACTIVE)
+
+    def test_cookops_profile_with_sources_and_session_with_origin(self):
+        supplier = Supplier.objects.create(organization=self.organization, name="Pêcherie")
+        product = SupplierProduct.objects.create(supplier=supplier, name="Dorade royale", uom="kg")
+        resp = self.client.post(
+            "/api/traccia/v1/haccp/label-profiles/",
+            {"site": str(self.site.id), "name": "Dorade sous vide", "template_type": "VACUUM", "shelf_life_value": 6,
+             "shelf_life_unit": "days", "creates_production_lot": True, "supplier_product": str(product.id)},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        body = resp.json()
+        self.assertEqual((body["creates_production_lot"], body["supplier_product"]), (True, str(product.id)))
+
+        resp = self.client.post(
+            "/api/traccia/v1/haccp/label-sessions/",
+            {"site": str(self.site.id), "profile_id": body["id"], "quantity": 2, "status": "done", "origin_lot_codes": ["MAIN-REC-7"]},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        session = resp.json()
+        self.assertTrue(session["production_lot_code"].startswith("MAIN-"))
+        self.assertEqual(session["origin_lot_codes"], ["MAIN-REC-7"])
+        self.assertEqual(session["template_type"], "VACUUM")
+        self.assertIsNotNone(session["produced_at"])
+
+    def test_purchased_product_of_another_organization_is_refused(self):
+        other_org = Organization.objects.create(name="Other org")
+        foreign = SupplierProduct.objects.create(supplier=Supplier.objects.create(organization=other_org, name="X"), name="Y", uom="kg")
+        resp = self.client.post(
+            "/api/traccia/v1/haccp/label-profiles/",
+            {"site": str(self.site.id), "name": "Test", "supplier_product": str(foreign.id)},
+            format="json",
+        )
+        self.assertEqual((resp.status_code, resp.json()["code"]), (400, "unknown_supplier_product"))
+
+    def test_unknown_origin_lot_is_refused(self):
+        profile = LabelProfile.objects.create(site=self.site, name="Tajine d'agneau")
+        resp = self.client.post(
+            "/api/traccia/v1/haccp/label-sessions/",
+            {"site": str(self.site.id), "profile_id": str(profile.id), "quantity": 1, "status": "done", "origin_lot_codes": ["NOPE"]},
+            format="json",
+        )
+        self.assertEqual((resp.status_code, resp.json()["code"]), (400, "unknown_origin_lot"))
+
+
+class KitchenAppLabelPrintTests(TestCase):
+    """The phone prints with a preparation time, a typed name and origin lots; the print is recorded."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+
+        from apps.traccia.models import MembershipRole
+        from apps.traccia.tests.helpers import grant, login
+
+        self.client = APIClient()
+        self.organization = default_organization()
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key", HTTP_X_ORGANIZATION_ID=str(self.organization.id))
+        self.site = Site.objects.create(organization=self.organization, code="CUI", name="Cuisine")
+        user = get_user_model().objects.create_user(username="cook", password="test123")
+        grant(user, self.site, MembershipRole.OPERATOR)
+        login(self.client, user)
+        self.profile = LabelProfile.objects.create(
+            site=self.site, name="Congélation", template_type="FREEZE", shelf_life_value=3, shelf_life_unit="months", creates_production_lot=True
+        )
+        self.origin = Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-1", status=LotStatus.ACTIVE)
+
+    def test_print_with_time_name_and_origin(self):
+        made = (timezone.now() - timedelta(minutes=30)).replace(microsecond=0)
+        resp = self.client.post(
+            "/api/traccia/labels/print",
+            {"site_code": "CUI", "profile_id": str(self.profile.id), "copies": 2, "produced_at": made.isoformat(),
+             "label_name": "Épaule d'agneau", "origin_lot_ids": [str(self.origin.id)]},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        job = resp.json()["print_job"]
+        self.assertEqual((job["label_name"], job["template_type"], job["copies"]), ("Épaule d'agneau", "FREEZE", 2))
+        self.assertEqual(job["origin_lot_codes"], ["CUI-REC-1"])
+        self.assertTrue(job["production_lot_code"].startswith("CUI-"))
+        self.assertEqual(job["dlc_date"], add_months(timezone.localtime(made).date(), 3).isoformat())
+
+    def test_future_time_is_refused(self):
+        resp = self.client.post(
+            "/api/traccia/labels/print",
+            {"site_code": "CUI", "profile_id": str(self.profile.id), "produced_at": (timezone.now() + timedelta(hours=3)).isoformat()},
+            format="json",
+        )
+        self.assertEqual((resp.status_code, resp.json()["code"]), (400, "produced_at_in_future"))

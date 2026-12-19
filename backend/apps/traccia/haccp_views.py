@@ -33,6 +33,7 @@ from .haccp_serializers import (
     serialize_sector,
     serialize_site,
 )
+from .labels import LabelError, print_label, profile_source_values
 from .models import (
     Asset,
     ColdPoint,
@@ -509,17 +510,6 @@ def _schedule_queryset():
     return HaccpSchedule.objects.select_related("site", "sector", "cold_point", "completed_by", "control_point")
 
 
-def _compute_label_dlc_date(*, production_date, shelf_life_value: int, shelf_life_unit: str):
-    if shelf_life_unit == "hours":
-        from datetime import timedelta
-        return production_date + timedelta(days=1 if shelf_life_value > 0 else 0)
-    if shelf_life_unit == "months":
-        from datetime import timedelta
-        return production_date + timedelta(days=30 * shelf_life_value)
-    from datetime import timedelta
-    return production_date + timedelta(days=shelf_life_value)
-
-
 def _label_profile_queryset():
     return LabelProfile.objects.select_related("site").order_by("category", "name")
 
@@ -919,8 +909,13 @@ class HaccpLabelProfileListCreateView(APIView):
         auth_error = _ensure_access(request, site, write=True)
         if auth_error:
             return auth_error
+        try:
+            sources = profile_source_values(site, data)
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
         profile = LabelProfile.objects.create(
             site=site,
+            **sources,
             name=data["name"].strip(),
             category=(data.get("category") or "").strip(),
             template_type=data.get("template_type"),
@@ -956,6 +951,12 @@ class HaccpLabelProfileDetailView(APIView):
         serializer = HaccpLabelProfilePatchSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        try:
+            sources = profile_source_values(profile.site, data)
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
+        for field, value in sources.items():
+            setattr(profile, field, value)
         for field, source in [("name", "name"), ("category", "category"), ("template_type", "template_type"), ("shelf_life_value", "shelf_life_value"), ("shelf_life_unit", "shelf_life_unit"), ("packaging", "packaging"), ("is_active", "is_active")]:
             if source in data:
                 value = data[source]
@@ -1032,35 +1033,33 @@ class HaccpLabelSessionListCreateView(APIView):
         source_lot_code = (data.get("source_lot_code") or "").strip()
         if source_lot_code:
             lot = Lot.objects.filter(site=site, internal_lot_code=source_lot_code).first()
-        production_date = timezone.localdate()
-        dlc_date = _compute_label_dlc_date(
-            production_date=production_date,
-            shelf_life_value=profile.shelf_life_value,
-            shelf_life_unit=profile.shelf_life_unit,
-        )
-        payload = {
-            "profile_name": profile.name,
-            "template_type": profile.template_type,
-            "planned_schedule_id": str(data.get("planned_schedule_id")) if data.get("planned_schedule_id") else None,
-            "source_lot_code": source_lot_code,
-            "session_status": data.get("status", "planned"),
-            "production_date": production_date.isoformat(),
-            "dlc_date": dlc_date.isoformat(),
-            "packaging": profile.packaging,
-            "storage_instructions": profile.storage_instructions,
-            "allergen_text": profile.allergen_text,
-        }
-        job = LabelPrintJob.objects.create(
-            site=site,
-            profile=profile,
-            lot=lot,
-            lot_internal_code=lot.internal_lot_code if lot else source_lot_code,
-            production_date=production_date,
-            dlc_date=dlc_date,
-            copies=data.get("quantity", 1),
-            payload=payload,
-            created_by=access.actor(request),
-        )
+        origin_codes = [code.strip() for code in data.get("origin_lot_codes") or [] if code.strip()]
+        origin_lots = list(Lot.objects.filter(site=site, internal_lot_code__in=origin_codes))
+        if len(origin_lots) != len(set(origin_codes)):
+            return Response({"detail": "Unknown origin lot for site.", "code": "unknown_origin_lot"}, status=status.HTTP_400_BAD_REQUEST)
+        session_status = data.get("status", "planned")
+        try:
+            job = print_label(
+                profile,
+                copies=data.get("quantity", 1),
+                produced_at=data.get("produced_at"),
+                label_name=data.get("label_name", ""),
+                lot=lot,
+                origin_lots=origin_lots,
+                created_by=access.actor(request),
+                extra_payload={
+                    "planned_schedule_id": str(data.get("planned_schedule_id")) if data.get("planned_schedule_id") else None,
+                    "source_lot_code": source_lot_code,
+                    "session_status": session_status,
+                },
+                allocate_production_lot=session_status == "done",
+            )
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
+        if not lot and source_lot_code:
+            job.lot_internal_code = job.lot_internal_code or source_lot_code
+            job.save(update_fields=["lot_internal_code"])
+        payload = job.payload
         log_audit_event(
             action="HACCP_LABEL_SESSION_CREATED",
             request=request,

@@ -84,6 +84,8 @@ class Lot(models.Model):
     ai_suggested = models.BooleanField(default=False)
     validated_by = models.CharField(max_length=64, blank=True, default="")
     validated_at = models.DateTimeField(null=True, blank=True)
+    # A production lot made on site lists the lots it was made from (traceability raw material -> product).
+    origin_lots = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="derived_lots")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -356,6 +358,12 @@ class LabelTemplateType(models.TextChoices):
     RAW_MATERIAL = "RAW_MATERIAL", "RAW_MATERIAL"
     PREPARATION = "PREPARATION", "PREPARATION"
     TRANSFORMATION = "TRANSFORMATION", "TRANSFORMATION"
+    # Kinds of the label plan (claude/piano_etichette.md, 19/12/2026).
+    VACUUM = "VACUUM", "VACUUM"  # vacuum-packed / prepared raw material (e.g. sea bream fillets)
+    FREEZE = "FREEZE", "FREEZE"  # product frozen on site
+    THAW = "THAW", "THAW"  # thawed product: new use-by date
+    OPENING = "OPENING", "OPENING"  # opened product: secondary use-by date
+    TAKEAWAY = "TAKEAWAY", "TAKEAWAY"  # sold to take away: name, allergens, use-by date
 
 
 class LabelShelfLifeUnit(models.TextChoices):
@@ -377,6 +385,13 @@ class LabelProfile(models.Model):
     show_internal_lot = models.BooleanField(default=True)
     show_supplier_lot = models.BooleanField(default=False)
     allergen_text = models.CharField(max_length=255, blank=True, default="")
+    # Sensitive products (usually vacuum-packed or frozen): each print creates a production lot.
+    creates_production_lot = models.BooleanField(default=False)
+    # Where the name comes from, when not typed: a Fiches recipe or a purchased product. The name stays a copy.
+    fiche_product = models.ForeignKey(FicheProduct, null=True, blank=True, on_delete=models.SET_NULL, related_name="label_profiles")
+    supplier_product = models.ForeignKey(
+        "catalog.SupplierProduct", null=True, blank=True, on_delete=models.SET_NULL, related_name="label_profiles"
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -394,6 +409,14 @@ class LabelPrintJob(models.Model):
     lot_internal_code = models.CharField(max_length=64, blank=True, default="")
     production_date = models.DateField()
     dlc_date = models.DateField()
+    # Date and time of the preparation; use-by time only when the rule is in hours (else the date is enough).
+    produced_at = models.DateTimeField(null=True, blank=True)
+    dlc_at = models.DateTimeField(null=True, blank=True)
+    # Copies of what was printed: the record stays right if the profile is renamed later.
+    label_name = models.CharField(max_length=160, blank=True, default="")
+    template_type = models.CharField(max_length=24, blank=True, default="")
+    production_lot = models.ForeignKey(Lot, null=True, blank=True, on_delete=models.SET_NULL, related_name="production_label_jobs")
+    origin_lots = models.ManyToManyField(Lot, blank=True, related_name="origin_label_jobs")
     copies = models.PositiveIntegerField(default=1)
     payload = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="label_print_jobs")

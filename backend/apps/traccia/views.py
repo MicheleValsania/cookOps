@@ -1,5 +1,4 @@
 import base64
-from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -14,6 +13,7 @@ from rest_framework.views import APIView
 
 from . import access
 from .non_conformities import open_for_temperature
+from .labels import LabelError, print_label, profile_source_values
 from .models import (
     Alert,
     Asset,
@@ -35,7 +35,6 @@ from .models import (
     TemperatureRoute,
     TemperatureRouteStep,
     LabelProfile,
-    LabelPrintJob,
 )
 from .serializers import (
     AlertSerializer,
@@ -163,14 +162,6 @@ def _reference_temperature_celsius(*, device_type: str, cold_point: ColdPoint | 
         TemperatureDeviceType.COLD_ROOM: Decimal("3.00"),
     }
     return defaults.get(device_type)
-
-
-def _compute_label_dlc_date(*, production_date, shelf_life_value: int, shelf_life_unit: str):
-    if shelf_life_unit == "hours":
-        return production_date + timedelta(days=1 if shelf_life_value > 0 else 0)
-    if shelf_life_unit == "months":
-        return production_date + timedelta(days=30 * shelf_life_value)
-    return production_date + timedelta(days=shelf_life_value)
 
 
 class FicheImportView(APIView):
@@ -873,8 +864,13 @@ class LabelProfileListCreateView(APIView):
         auth_error = _ensure_site_role(request, site, SITE_WRITE_ROLES)
         if auth_error:
             return auth_error
+        try:
+            sources = profile_source_values(site, data)
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
         profile = LabelProfile.objects.create(
             site=site,
+            **sources,
             name=data["name"].strip(),
             category=data.get("category", "").strip(),
             template_type=data.get("template_type"),
@@ -911,6 +907,12 @@ class LabelProfileDetailView(APIView):
         payload = LabelProfileUpdateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
+        try:
+            sources = profile_source_values(profile.site, data)
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
+        for field, value in sources.items():
+            setattr(profile, field, value)
         for field in [
             "name",
             "category",
@@ -967,34 +969,23 @@ class LabelPrintView(APIView):
             if not lot:
                 return Response({"detail": "Unknown lot_id for site."}, status=status.HTTP_400_BAD_REQUEST)
 
-        production_date = timezone.localdate()
-        dlc_date = _compute_label_dlc_date(
-            production_date=production_date,
-            shelf_life_value=profile.shelf_life_value,
-            shelf_life_unit=profile.shelf_life_unit,
-        )
-        lot_code = lot.internal_lot_code if lot else ""
-        payload_data = {
-            "profile_name": profile.name,
-            "template_type": profile.template_type,
-            "production_date": production_date.isoformat(),
-            "dlc_date": dlc_date.isoformat(),
-            "lot_internal_code": lot_code,
-            "packaging": profile.packaging,
-            "storage_instructions": profile.storage_instructions,
-            "allergen_text": profile.allergen_text,
-        }
-        job = LabelPrintJob.objects.create(
-            site=site,
-            profile=profile,
-            lot=lot,
-            lot_internal_code=lot_code,
-            production_date=production_date,
-            dlc_date=dlc_date,
-            copies=data.get("copies", 1),
-            payload=payload_data,
-            created_by=access.actor(request),
-        )
+        origin_ids = data.get("origin_lot_ids") or []
+        origin_lots = list(Lot.objects.filter(id__in=origin_ids, site=site))
+        if len(origin_lots) != len(set(origin_ids)):
+            return Response({"detail": "Unknown origin lot for site.", "code": "unknown_origin_lot"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            job = print_label(
+                profile,
+                copies=data.get("copies", 1),
+                produced_at=data.get("produced_at"),
+                label_name=data.get("label_name", ""),
+                lot=lot,
+                origin_lots=origin_lots,
+                created_by=access.actor(request),
+            )
+        except LabelError as error:
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
+        payload_data = job.payload
         log_audit_event(
             action="LABEL_PRINT_REQUESTED",
             request=request,
@@ -1007,6 +998,8 @@ class LabelPrintView(APIView):
                 "copies": job.copies,
                 "production_date": payload_data["production_date"],
                 "dlc_date": payload_data["dlc_date"],
+                "production_lot": job.production_lot.internal_lot_code if job.production_lot else "",
+                "origin_lot_ids": [str(origin.id) for origin in job.origin_lots.all()],
             },
         )
         return Response({"print_job": LabelPrintJobSerializer(job).data}, status=status.HTTP_201_CREATED)
