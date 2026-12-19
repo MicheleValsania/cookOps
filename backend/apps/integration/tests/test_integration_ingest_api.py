@@ -1,4 +1,5 @@
-﻿from rest_framework import status
+﻿from decimal import Decimal
+from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.catalog.models import Supplier, SupplierProduct
@@ -1054,3 +1055,58 @@ class CustomerNumberMemoryTests(APITestCase):
         self.ats.save()
         Supplier.objects.create(name="Autre", metadata={"customer_numbers": ["1466"]})
         self.assertIsNone(supplier_for_customer_number(self.ats.organization_id, "1466"))
+
+
+class RecordSameDocumentAgainTests(APITestCase):
+    """Recording a document again (new extraction, corrections) replaces its invoice; it is not its own duplicate."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Site Again", code="SITE-AGAIN")
+        self.supplier = Supplier.objects.create(name="ATS Again")
+        self.document = IntegrationDocument.objects.create(
+            site=self.site, document_type="invoice", source="api", filename="cmd.pdf", status="extracted"
+        )
+
+    def _record(self, qty, key):
+        payload = {
+            "site": str(self.site.id),
+            "supplier": str(self.supplier.id),
+            "invoice_number": "17927003-902876",
+            "invoice_date": "2026-10-22",
+            "total_ht": str(qty),
+            "lines": [{"raw_product_name": "5KG POLPA", "qty_value": str(qty), "qty_unit": "pc", "unit_price": "1", "line_total": str(qty)}],
+        }
+        extraction = DocumentExtraction.objects.create(
+            document=self.document, extractor_name="claude", status="succeeded", normalized_payload=payload
+        )
+        return self.client.post(
+            f"/api/v1/integration/documents/{self.document.id}/ingest/",
+            {"extraction_id": str(extraction.id), "idempotency_key": key, "target": "invoice"},
+            format="json",
+        )
+
+    def test_second_recording_replaces_the_first(self):
+        first = self._record(20, "again-1")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
+        second = self._record(19, "again-2")
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED, second.data)
+
+        invoices = Invoice.objects.filter(invoice_number="17927003-902876")
+        self.assertEqual(invoices.count(), 1)
+        self.assertEqual(invoices.get().lines.get().qty_value, Decimal("19.000"))
+        self.document.refresh_from_db()
+        self.assertNotEqual(self.document.status, "archived_duplicate")
+        self.assertNotIn("duplicate", self.document.metadata)
+        self.assertEqual(self.document.metadata["ingest"]["record_id"], str(invoices.get().id))
+
+    def test_refused_second_recording_keeps_the_first(self):
+        self.assertEqual(self._record(20, "keep-1").status_code, status.HTTP_201_CREATED)
+        from unittest.mock import patch
+
+        from rest_framework.exceptions import ValidationError
+
+        with patch("apps.integration.api.v1.views.InvoiceSerializer.save", side_effect=ValidationError({"lines": ["refused"]})):
+            bad = self._record(19, "keep-2")
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST, bad.data)
+        self.assertEqual(Invoice.objects.get(invoice_number="17927003-902876").lines.get().qty_value, Decimal("20.000"))
