@@ -988,3 +988,69 @@ class PurchaseLineAmountsIngestTests(APITestCase):
         self.assertFalse(Invoice.objects.filter(invoice_number="INV-NO-SUPPLIER-1").exists())
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
         self.assertEqual(response.data["code"], "supplier_missing")
+
+
+class CustomerNumberMemoryTests(APITestCase):
+    """ATS prints 'Code client 1466' and no supplier: chosen once, proposed the next times."""
+
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Jardin des Mémoires", code="SITE-MEMORY")
+        self.ats = Supplier.objects.create(name="ATS")
+
+    def _ingest(self, payload, key):
+        document = IntegrationDocument.objects.create(
+            site=self.site, document_type="invoice", source="api", filename=f"{key}.pdf", status="extracted"
+        )
+        extraction = DocumentExtraction.objects.create(
+            document=document, extractor_name="claude", status="succeeded", normalized_payload=payload
+        )
+        return self.client.post(
+            f"/api/v1/integration/documents/{document.id}/ingest/",
+            {"extraction_id": str(extraction.id), "idempotency_key": key, "target": "invoice"},
+            format="json",
+        )
+
+    def _payload(self, number, **extra):
+        return {
+            "site": str(self.site.id),
+            "supplier_name": "EURL LE JARDIN DES MÉMOIRES",
+            "customer_number": "1466",
+            "invoice_number": number,
+            "invoice_date": "2026-10-27",
+            "lines": [{"raw_product_name": "1KG FARINE", "qty_value": "1", "qty_unit": "pc", "unit_price": "1", "line_total": "1"}],
+            **extra,
+        }
+
+    def test_first_choice_is_remembered_and_used_next_time(self):
+        from apps.integration.services.supplier_memory import propose_supplier
+
+        # Before: unknown number, the review asks for the supplier.
+        self.assertEqual(self._ingest(self._payload("C-1"), "mem-1").status_code, status.HTTP_400_BAD_REQUEST)
+        # The chef picks ATS once.
+        first = self._ingest(self._payload("C-1", supplier=str(self.ats.id)), "mem-2")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
+        self.ats.refresh_from_db()
+        self.assertEqual(self.ats.metadata["customer_numbers"], ["1466"])
+        # Next document: proposed in the review, and recorded with ATS without choosing.
+        proposed = propose_supplier(self._payload("C-2"), self.ats.organization_id, lambda name: "MEMOIRES" in name.upper() or "MÉMOIRES" in name.upper())
+        self.assertEqual((proposed["supplier"], proposed["supplier_source"]), (str(self.ats.id), "customer_number"))
+        second = self._ingest(self._payload("C-2"), "mem-3")
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED, second.data)
+        self.assertEqual(Invoice.objects.get(invoice_number="C-2").supplier_id, self.ats.id)
+
+    def test_a_printed_supplier_is_never_replaced(self):
+        from apps.integration.services.supplier_memory import propose_supplier
+
+        self.ats.metadata = {"customer_numbers": ["1466"]}
+        self.ats.save()
+        payload = self._payload("C-3", supplier_name="Sysco France")
+        self.assertNotIn("supplier", propose_supplier(payload, self.ats.organization_id))
+
+    def test_an_ambiguous_number_proposes_nothing(self):
+        from apps.integration.services.supplier_memory import supplier_for_customer_number
+
+        self.ats.metadata = {"customer_numbers": ["1466"]}
+        self.ats.save()
+        Supplier.objects.create(name="Autre", metadata={"customer_numbers": ["1466"]})
+        self.assertIsNone(supplier_for_customer_number(self.ats.organization_id, "1466"))

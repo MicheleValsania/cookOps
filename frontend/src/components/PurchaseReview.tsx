@@ -122,7 +122,7 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
     setTypingNew(false);
     const supplier = suppliers.find((item) => item.id === value);
     // The id is what the backend uses; the name is kept for the documents list.
-    onChange({ ...payload, supplier: supplier ? supplier.id : null, supplier_name: supplier ? supplier.name : "" });
+    onChange({ ...payload, supplier: supplier ? supplier.id : null, supplier_name: supplier ? supplier.name : "", supplier_source: null });
   }
 
   const header: Array<[string, unknown]> = [
@@ -155,6 +155,9 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
             <span>{t("purchases.supplierNewName")}</span>
             <input value={supplierName} onChange={(e) => setField("supplier_name", e.target.value)} />
           </label>
+        ) : null}
+        {text(payload.supplier_source) === "customer_number" && supplierId ? (
+          <p className="purchase-check__ok">{t("purchases.supplierFromCustomerNumber", { number: text(payload.customer_number) })}</p>
         ) : null}
         {readIsBuyer ? (
           <p className="purchase-check__warn">{t("purchases.supplierIsBuyer", { name: supplierName })}</p>
