@@ -252,6 +252,26 @@ class InventorySectorDetailView(APIView):
         return Response(InventorySectorSerializer(sector).data)
 
 
+    def delete(self, request, sector_id):
+        """Delete a zone and its stock points, only when no inventory used them (else deactivate or merge)."""
+        sector = get_object_or_404(InventorySector, pk=sector_id, site__organization_id=organization_id_for(request))
+        sessions = InventorySession.objects.filter(sector=sector).count()
+        counted_lines = InventoryCountLine.objects.filter(stock_point__sector=sector).count()
+        if sessions or counted_lines:
+            return Response(
+                {
+                    "detail": "zone used by inventories: deactivate it instead.",
+                    "code": "sector_in_use",
+                    "sessions": sessions,
+                    "count_lines": counted_lines,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        deleted_points = sector.stock_points.count()
+        sector.delete()
+        return Response({"deleted_stock_points": deleted_points})
+
+
 class StockPointListCreateView(APIView):
     def get(self, request):
         site_id = (request.query_params.get("site") or "").strip()
@@ -300,6 +320,19 @@ class StockPointDetailView(APIView):
             point.code = str(serializer.validated_data.get("code") or "").strip() or None
         point.save()
         return Response(StockPointSerializer(point).data)
+
+
+    def delete(self, request, point_id):
+        """Delete a stock point only when no inventory line counted in it (else deactivate or merge)."""
+        point = get_object_or_404(StockPoint, pk=point_id, site__organization_id=organization_id_for(request))
+        counted_lines = InventoryCountLine.objects.filter(stock_point=point).count()
+        if counted_lines:
+            return Response(
+                {"detail": "stock point used by inventories: deactivate or merge it instead.", "code": "stock_point_in_use", "count_lines": counted_lines},
+                status=status.HTTP_409_CONFLICT,
+            )
+        point.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class InventoryProductSearchView(APIView):
