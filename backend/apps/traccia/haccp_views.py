@@ -990,6 +990,12 @@ class HaccpLabelProfileDetailView(APIView):
         name = profile.name
         category = profile.category
         object_id = str(profile.id)
+        if profile.print_jobs.exists():
+            # Printed labels keep their model in the register: deactivate it instead.
+            return Response(
+                {"detail": "label profile already printed: deactivate it instead.", "code": "label_profile_in_use"},
+                status=status.HTTP_409_CONFLICT,
+            )
         profile.delete()
         log_audit_event(
             action="HACCP_LABEL_PROFILE_DELETED",

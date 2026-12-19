@@ -3807,3 +3807,55 @@ p.cleaning-warning {
 #purchase-review {
   scroll-margin-top: 170px;
 }
+
+/* Kitchen labels (LabelsWorkspace). */
+.labels-print-form,
+.labels-model-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+  margin: 8px 0 12px;
+}
+
+.labels-print-form label,
+.labels-model-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.labels-model-form .labels-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+
+.labels-form-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.labels-group h3 {
+  margin: 12px 0 4px;
+  font-size: 1rem;
+}
+
+.labels-preview {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+
+/* 60 x 40 mm label shown at 1.5x (zoom set in the preview document). */
+.labels-preview iframe {
+  width: 380px;
+  height: 260px;
+  border: 0;
+  background: #f1f5f9;
+}
+
+.labels-register {
+  grid-column: 1 / -1;
+}

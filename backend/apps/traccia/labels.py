@@ -9,12 +9,14 @@ Use-by rule (decided by the chef in the profile, never guessed by CookOps):
 - months: same day N calendar months later (end of month when that day does not exist).
 
 Production lot: only for profiles marked as sensitive (usually vacuum-packed or frozen). It is a kitchen
-lot (traccia.Lot) with its own code, dates and expiry alerts, linked to the lots it was made from.
+lot (traccia.Lot) coded LJDP-YYMMDD-NN (short site mark, date, number of the day: it must fit on a 60 mm
+label), with its dates and expiry alerts, linked to the lots it was made from.
 """
 
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, datetime, timedelta
 
 from django.db import IntegrityError, transaction
@@ -99,9 +101,17 @@ def _check_produced_at(produced_at: datetime | None) -> datetime:
     return produced_at
 
 
+def site_short_code(site_code: str) -> str:
+    """Short site mark for lot codes printed on a 60 mm label: LE_JARDIN_DES_PINS -> LJDP, MAIN -> MAIN."""
+    words = [word for word in re.split(r"[^0-9A-Za-z]+", site_code or "") if word]
+    if len(words) > 1:
+        return "".join(word[0] for word in words)[:4].upper()
+    return (words[0] if words else "LOT")[:4].upper()
+
+
 def _new_production_lot(profile: LabelProfile, label_name: str, produced_on: date, dlc_date: date, origins) -> Lot:
-    """Kitchen lot SITE-YYYYMMDD-NNNN for a sensitive product; the number follows the day's lots of the site."""
-    prefix = f"{profile.site.code}-{produced_on.strftime('%Y%m%d')}-"
+    """Kitchen lot LJDP-YYMMDD-NN for a sensitive product (short enough for the label); numbered per day."""
+    prefix = f"{site_short_code(profile.site.code)}-{produced_on.strftime('%y%m%d')}-"
     for _ in range(5):
         last = (
             Lot.objects.filter(internal_lot_code__startswith=prefix)
@@ -115,7 +125,7 @@ def _new_production_lot(profile: LabelProfile, label_name: str, produced_on: dat
                 lot = Lot.objects.create(
                     site=profile.site,
                     fiche_product=profile.fiche_product,
-                    internal_lot_code=Lot.generate_internal_code(profile.site.code, produced_on, progressive),
+                    internal_lot_code=f"{prefix}{progressive:02d}",
                     production_date=produced_on,
                     received_date=produced_on,
                     dlc_date=dlc_date,

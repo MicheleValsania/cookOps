@@ -20,6 +20,7 @@ import { StockWorkspace } from "./components/StockWorkspace";
 import { SupplierOrderBoard } from "./components/SupplierOrderBoard";
 import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWorkspace";
 import { ProductsWorkspace } from "./components/ProductsWorkspace";
+import { LabelsWorkspace } from "./components/LabelsWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
 import { changeRangeEnd, changeRangeStart, localIsoDate } from "./lib/dates";
@@ -178,32 +179,6 @@ type HaccpTemperatureReadingItem = {
   observed_at?: string | null;
   source?: string | null;
   confidence?: string | null;
-  created_at?: string | null;
-};
-
-type HaccpLabelProfile = {
-  id: string;
-  site: string;
-  name: string;
-  category?: string | null;
-  template_type: "PREPARATION" | "RAW_MATERIAL" | "TRANSFORMATION";
-  shelf_life_value?: number | null;
-  shelf_life_unit?: "hours" | "days" | "months" | null;
-  packaging?: string | null;
-  storage_hint?: string | null;
-  allergens_text?: string | null;
-  is_active?: boolean;
-};
-
-type HaccpLabelSession = {
-  id: string;
-  site: string;
-  profile_id: string;
-  profile_name?: string | null;
-  planned_schedule_id?: string | null;
-  source_lot_code?: string | null;
-  quantity: number;
-  status: "planned" | "done" | "cancelled";
   created_at?: string | null;
 };
 
@@ -768,47 +743,6 @@ function normalizeHaccpScheduleRows(body: unknown): HaccpScheduleItem[] {
   })).filter((row) => row.id.trim().length > 0);
 }
 
-function normalizeHaccpLabelProfileRows(body: unknown): HaccpLabelProfile[] {
-  const results = Array.isArray(body) ? asArray(body) : asArray(asRecord(body).results);
-  return results
-    .map((row) => ({
-      id: String(row.id ?? ""),
-      site: String(row.site ?? ""),
-      name: String(row.name ?? ""),
-      category: row.category ? String(row.category) : "",
-      template_type: String(row.template_type ?? "PREPARATION") as HaccpLabelProfile["template_type"],
-      shelf_life_value: row.shelf_life_value == null ? null : Number(row.shelf_life_value),
-      shelf_life_unit: row.shelf_life_unit ? String(row.shelf_life_unit) as HaccpLabelProfile["shelf_life_unit"] : null,
-      packaging: row.packaging ? String(row.packaging) : "",
-      storage_hint: row.storage_hint ? String(row.storage_hint) : "",
-      allergens_text: row.allergens_text ? String(row.allergens_text) : "",
-      is_active: row.is_active !== false,
-    }))
-    .filter((row) => row.id.trim().length > 0 && row.name.trim().length > 0);
-}
-
-function normalizeHaccpLabelSessionRows(body: unknown, profiles: HaccpLabelProfile[]): HaccpLabelSession[] {
-  const results = Array.isArray(body) ? asArray(body) : asArray(asRecord(body).results);
-  const profileById = new Map(profiles.map((item) => [item.id, item]));
-  return results
-    .map((row) => {
-      const profileId = String(row.profile_id ?? row.profile ?? "");
-      const linkedProfile = profileById.get(profileId);
-      return {
-        id: String(row.id ?? ""),
-        site: String(row.site ?? ""),
-        profile_id: profileId,
-        profile_name: String(row.profile_name ?? linkedProfile?.name ?? ""),
-        planned_schedule_id: row.planned_schedule_id ? String(row.planned_schedule_id) : null,
-        source_lot_code: row.source_lot_code ? String(row.source_lot_code) : "",
-        quantity: Number(row.quantity ?? 0),
-        status: String(row.status ?? "planned") as HaccpLabelSession["status"],
-        created_at: row.created_at ? String(row.created_at) : "",
-      };
-    })
-    .filter((row) => row.id.trim().length > 0 && row.profile_id.trim().length > 0);
-}
-
 function normalizeHaccpSectorRows(body: unknown): HaccpSectorItem[] {
   const results = Array.isArray(body) ? asArray(body) : asArray(asRecord(body).results);
   return results
@@ -1013,8 +947,6 @@ function App() {
   const [lastIngestError, setLastIngestError] = useState("");
   const [haccpLifecycleEvents, setHaccpLifecycleEvents] = useState<HaccpLifecycleEvent[]>([]);
   const [haccpSchedules, setHaccpSchedules] = useState<HaccpScheduleItem[]>([]);
-  const [haccpLabelProfiles, setHaccpLabelProfiles] = useState<HaccpLabelProfile[]>([]);
-  const [haccpLabelSessions, setHaccpLabelSessions] = useState<HaccpLabelSession[]>([]);
   const [haccpSectors, setHaccpSectors] = useState<HaccpSectorItem[]>([]);
   const [haccpColdPoints, setHaccpColdPoints] = useState<HaccpColdPointItem[]>([]);
   const [haccpTemperatureReadings, setHaccpTemperatureReadings] = useState<HaccpTemperatureReadingItem[]>([]);
@@ -2509,11 +2441,9 @@ function App() {
     try {
       const synced = await ensureHaccpSiteSynced(siteId);
       if (!synced) return;
-      const [lifecycleResult, schedulesResult, profilesResult, sessionsResult, overviewResult, sectorsResult, coldPointsResult, temperatureReadingsResult] = await Promise.allSettled([
+      const [lifecycleResult, schedulesResult, overviewResult, sectorsResult, coldPointsResult, temperatureReadingsResult] = await Promise.allSettled([
         apiFetch(`/haccp/traccia/lifecycle/?site=${encodeURIComponent(siteId)}&limit=120`),
         apiFetch(`/haccp/schedules/?site=${encodeURIComponent(siteId)}`),
-        apiFetch(`/haccp/label-profiles/?site=${encodeURIComponent(siteId)}`),
-        apiFetch(`/haccp/label-sessions/?site=${encodeURIComponent(siteId)}`),
         apiFetch(`/haccp/traccia/reconciliation-overview/?site=${encodeURIComponent(siteId)}&limit=80`),
         apiFetch(`/haccp/traccia/sectors/?site=${encodeURIComponent(siteId)}`),
         apiFetch(`/haccp/traccia/cold-points/?site=${encodeURIComponent(siteId)}`),
@@ -2531,23 +2461,18 @@ function App() {
         }
       }
 
-      const [lifecycle, schedules, profiles, sessions, overview, sectors, coldPoints, temperatureReadings] = await Promise.all([
+      const [lifecycle, schedules, overview, sectors, coldPoints, temperatureReadings] = await Promise.all([
         readSettledJson(lifecycleResult),
         readSettledJson(schedulesResult),
-        readSettledJson(profilesResult),
-        readSettledJson(sessionsResult),
         readSettledJson(overviewResult),
         readSettledJson(sectorsResult),
         readSettledJson(coldPointsResult),
         readSettledJson(temperatureReadingsResult),
       ]);
 
-      if (lifecycle.ok && schedules.ok && profiles.ok && sessions.ok && sectors.ok && coldPoints.ok && temperatureReadings.ok) {
-        const normalizedProfiles = normalizeHaccpLabelProfileRows(profiles.body);
+      if (lifecycle.ok && schedules.ok && sectors.ok && coldPoints.ok && temperatureReadings.ok) {
         setHaccpLifecycleEvents(normalizeHaccpLifecycleRows(lifecycle.body));
         setHaccpSchedules(normalizeHaccpScheduleRows(schedules.body));
-        setHaccpLabelProfiles(normalizedProfiles);
-        setHaccpLabelSessions(normalizeHaccpLabelSessionRows(sessions.body, normalizedProfiles));
         setHaccpSectors(normalizeHaccpSectorRows(sectors.body));
         setHaccpColdPoints(normalizeHaccpColdPointRows(coldPoints.body));
         setHaccpTemperatureReadings(normalizeHaccpTemperatureReadingRows(temperatureReadings.body));
@@ -2561,14 +2486,6 @@ function App() {
       }
       if (!schedules.ok) {
         notifyFailure("op.loadHaccp", schedules.body);
-        return;
-      }
-      if (!profiles.ok) {
-        notifyFailure("op.loadHaccp", profiles.body);
-        return;
-      }
-      if (!sessions.ok) {
-        notifyFailure("op.loadHaccp", sessions.body);
         return;
       }
       if (!sectors.ok) {
@@ -5566,10 +5483,19 @@ function App() {
               }
               siteId={siteId}
               isHaccpLoading={isHaccpLoading}
-              haccpOcrQueue={haccpLabelCaptureQueue}
               haccpSchedules={haccpSchedules}
-              haccpLabelProfiles={haccpLabelProfiles}
-              haccpLabelSessions={haccpLabelSessions}
+              labelsContent={
+                <LabelsWorkspace
+                  siteId={siteId}
+                  lang={lang}
+                  schedules={haccpSchedules}
+                  t={t}
+                  notifyOk={notifyOk}
+                  notifyWarn={notifyWarn}
+                  notifyFailure={notifyFailure}
+                  notifyCaught={notifyCaught}
+                />
+              }
               haccpSectors={haccpSectors}
               allHaccpColdPoints={haccpColdPoints}
               loadHaccpData={loadHaccpData}
