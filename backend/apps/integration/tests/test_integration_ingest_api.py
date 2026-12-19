@@ -950,6 +950,27 @@ class PurchaseLineAmountsIngestTests(APITestCase):
         self.assertAlmostEqual(float(line.qty_value * line.unit_price), 37.50, places=2)
         self.assertEqual(line.supplier_product.uom, "kg")
 
+    def test_other_charges_and_vat_table_are_kept_with_the_invoice(self):
+        response = self._ingest(
+            {
+                "site": str(self.site.id),
+                "supplier": str(self.supplier.id),
+                "invoice_number": "INV-CHARGES-1",
+                "invoice_date": "2026-10-27",
+                "total_ht": "14.00",
+                "other_charges": [{"label": "Frais admin", "amount": "2.00"}, {"label": "Emballage", "amount": "2.00"}],
+                "vat_summary": [{"vat_rate": "5.5", "base_ht": "14.00", "vat_amount": "0.77"}],
+                "lines": [{"raw_product_name": "1KG FARINE", "qty_value": "10", "qty_unit": "pc", "unit_price": "1", "line_total": "10"}],
+            },
+            "inv-charges-1",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        invoice = Invoice.objects.get(invoice_number="INV-CHARGES-1")
+        self.assertEqual([c["label"] for c in invoice.metadata["other_charges"]], ["Frais admin", "Emballage"])
+        self.assertEqual(invoice.metadata["vat_summary"][0]["vat_amount"], "0.77")
+        self.assertEqual(invoice.metadata["total_ht"], "14.00")
+
     def test_the_restaurant_is_never_created_as_supplier(self):
         # ATS documents print no supplier: the only company name is the buyer's.
         response = self._ingest(

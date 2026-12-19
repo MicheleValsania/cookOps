@@ -33,6 +33,8 @@ class ExtractionPromptTests(TestCase):
         self.assertIn("never use the buyer's name", prompt)
         self.assertIn("weight_value", prompt)
         self.assertIn("other_charges", prompt)
+        # Learned on an Italian invoice: transport "a notre charge" is paid by the supplier, not billed.
+        self.assertIn("a notre charge", prompt)
 
     def test_extracted_lines_get_their_billed_quantity(self):
         _, result = self._prompt_and_payload(

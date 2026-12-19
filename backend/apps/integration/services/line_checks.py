@@ -72,9 +72,18 @@ def billed_unit(value) -> str | None:
 
 
 def amounts_match(expected: Decimal, actual: Decimal) -> bool:
-    """Equal to the cent, allowing the supplier's rounding (2 cents or 0.2 %)."""
+    """A line: equal to the cent, allowing the supplier's rounding of weights and prices (2 cents or 0.2 %)."""
     tolerance = max(Decimal("0.02"), abs(actual) * Decimal("0.002"))
     return abs(expected - actual) <= tolerance
+
+
+# A document's lines are already rounded: their sum is the printed total to a few cents. A percentage would
+# hide a missing 2 EUR fee on a 1 000 EUR invoice.
+DOCUMENT_TOLERANCE = Decimal("0.05")
+
+
+def totals_match(expected: Decimal, actual: Decimal) -> bool:
+    return abs(expected - actual) <= DOCUMENT_TOLERANCE
 
 
 def _candidates(line: dict) -> list[tuple[Decimal, str, str]]:
@@ -152,7 +161,7 @@ def document_checks(payload: dict, lines: list[dict]) -> list[dict]:
             if isinstance(charge, dict)
         )
         computed = sum(line_totals, Decimal("0")) + charges
-        if not amounts_match(computed, total_ht):
+        if not totals_match(computed, total_ht):
             issues.append(
                 {
                     "code": DOC_LINES_TOTAL_MISMATCH,
@@ -167,7 +176,7 @@ def document_checks(payload: dict, lines: list[dict]) -> list[dict]:
         amounts = [to_decimal(row.get("vat_amount")) for row in summary]
         if all(value is not None for value in amounts):
             computed_vat = sum(amounts, Decimal("0"))
-            if not amounts_match(computed_vat, vat_total):
+            if not totals_match(computed_vat, vat_total):
                 issues.append(
                     {
                         "code": DOC_VAT_TOTAL_MISMATCH,

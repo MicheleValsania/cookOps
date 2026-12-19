@@ -722,6 +722,10 @@ def _build_metadata(payload: dict, target: str, document: IntegrationDocument | 
         "due_date",
         "document_date",
         "received_at",
+        # Kept with the invoice: billed amounts that are not article lines (fees, taxes) and the VAT table,
+        # so that the purchases of a period can be totalled from the documents.
+        "other_charges",
+        "vat_summary",
     ]
     for key in keys_to_keep:
         value = payload.get(key)
