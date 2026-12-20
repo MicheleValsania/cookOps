@@ -17,3 +17,21 @@ export function changeRangeEnd(value: string, start: string, setStart: (v: strin
   setEnd(value);
   if (value && start && value < start) setStart(value);
 }
+
+/** Every day from start to end (YYYY-MM-DD, both included); empty when the range is invalid. */
+export function listIsoDatesBetween(startIso: string, endIso: string): string[] {
+  if (!startIso || !endIso) return [];
+  const start = new Date(`${startIso}T00:00:00`);
+  const end = new Date(`${endIso}T00:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
+  const dates: string[] = [];
+  const cursor = new Date(start.getTime());
+  while (cursor <= end) {
+    const year = cursor.getFullYear();
+    const month = String(cursor.getMonth() + 1).padStart(2, "0");
+    const day = String(cursor.getDate()).padStart(2, "0");
+    dates.push(`${year}-${month}-${day}`);
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return dates;
+}

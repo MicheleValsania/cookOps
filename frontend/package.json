@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --max-warnings 23",
+    "lint": "eslint . --max-warnings 21",
     "test": "vitest run"
   },
   "dependencies": {
