@@ -2275,6 +2275,74 @@ hr {
   background: var(--danger-soft);
 }
 
+.inv-value {
+  display: grid;
+  gap: 10px;
+}
+
+.inv-value-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inv-value-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.inv-value-card {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.inv-value-card strong {
+  font-size: 22px;
+}
+
+.inv-value-card.is-main {
+  background: var(--accent-soft);
+}
+
+.inv-value-title {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+
+.inv-value-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.inv-value-check input {
+  width: auto;
+}
+
+.inv-value td.num,
+.inv-value th.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.inv-value-total td {
+  font-weight: 700;
+}
+
+.inv-value-missing td {
+  background: #fffbeb;
+}
+
 .inv-session-list {
   display: grid;
   gap: 6px;
