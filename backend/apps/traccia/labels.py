@@ -18,6 +18,9 @@ from __future__ import annotations
 import calendar
 import re
 from datetime import date, datetime, timedelta
+from datetime import timezone as dt_timezone
+
+from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -66,6 +69,10 @@ def profile_source_values(site, data: dict) -> dict:
     return values
 
 
+# Dates on labels are kitchen dates: the server runs in UTC (settings.TIME_ZONE), the kitchens in France.
+# A preparation at 00:30 in Ramatuelle is made "today", not "yesterday" in UTC.
+KITCHEN_TZ = ZoneInfo("Europe/Paris")
+
 # Labels are often printed a little after the preparation, never before it.
 FUTURE_TOLERANCE = timedelta(minutes=5)
 MAX_BACKDATING = timedelta(days=7)
@@ -79,9 +86,11 @@ def add_months(day: date, months: int) -> date:
 
 def compute_use_by(produced_at: datetime, value: int, unit: str) -> tuple[date, datetime | None]:
     """(use-by date, use-by time or None) for a preparation made at ``produced_at`` (aware)."""
-    local = timezone.localtime(produced_at)
+    local = timezone.localtime(produced_at, KITCHEN_TZ)
     if unit == LabelShelfLifeUnit.HOURS:
-        until = local + timedelta(hours=value)
+        # Elapsed hours (added before converting): right across the summer/winter time change.
+        # (in UTC: Python adds to a zoned time on the wall clock).
+        until = timezone.localtime(produced_at.astimezone(dt_timezone.utc) + timedelta(hours=value), KITCHEN_TZ)
         return until.date(), until
     if unit == LabelShelfLifeUnit.MONTHS:
         return add_months(local.date(), value), None
@@ -168,7 +177,7 @@ def print_label(
         raise LabelError("origin_lot_other_site", "an origin lot belongs to another site.")
 
     produced_at = _check_produced_at(produced_at)
-    produced_on = timezone.localtime(produced_at).date()
+    produced_on = timezone.localtime(produced_at, KITCHEN_TZ).date()
     dlc_date, dlc_at = compute_use_by(produced_at, profile.shelf_life_value, profile.shelf_life_unit)
     name = (label_name or "").strip() or profile.name
 

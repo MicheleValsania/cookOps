@@ -649,3 +649,13 @@ class InvoiceConnectorSerializer(serializers.ModelSerializer):
             instance.cursor = {}
         return super().update(instance, validated_data)
 
+
+
+class HaccpLabelPrinterSerializer(serializers.Serializer):
+    """Label roll of a site: width 19–63 mm (TD-2 media), height 15–150 mm; printer on the local network."""
+
+    site = serializers.UUIDField()
+    label_width_mm = serializers.IntegerField(min_value=19, max_value=63)
+    label_height_mm = serializers.IntegerField(min_value=15, max_value=150)
+    printer_host = serializers.RegexField(r"^[A-Za-z0-9.\-]*$", max_length=255, required=False, allow_blank=True)
+    printer_port = serializers.IntegerField(min_value=1, max_value=65535, required=False, default=9100)

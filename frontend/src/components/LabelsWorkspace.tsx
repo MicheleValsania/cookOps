@@ -4,8 +4,10 @@ import {
   formatDay,
   formatMoment,
   LABEL_KINDS,
+  DEFAULT_LABEL_FORMAT,
   labelPreviewDocument,
   labelsDocument,
+  type LabelFormat,
   normalizePrint,
   normalizeProfile,
   ruleText,
@@ -76,16 +78,33 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
     scheduleId: "",
   });
   const [preview, setPreview] = useState<LabelPrint | null>(null);
+  // The roll in the site's printer and where the phones send the labels (one setting per site).
+  const [printer, setPrinter] = useState({ width: "60", height: "40", host: "", port: "9100" });
+  const [printerSaving, setPrinterSaving] = useState(false);
+  const format: LabelFormat = {
+    width_mm: Number(printer.width) || DEFAULT_LABEL_FORMAT.width_mm,
+    height_mm: Number(printer.height) || DEFAULT_LABEL_FORMAT.height_mm,
+  };
 
   const load = useCallback(async () => {
     if (!siteId) return;
     setLoading(true);
     try {
       const site = encodeURIComponent(siteId);
-      const [profilesRes, printsRes] = await Promise.all([
+      const [profilesRes, printsRes, printerRes] = await Promise.all([
         apiFetch(`/haccp/label-profiles/?site=${site}`),
         apiFetch(`/haccp/label-sessions/?site=${site}`),
+        apiFetch(`/haccp/label-printer/?site=${site}`),
       ]);
+      if (printerRes.ok) {
+        const body = await printerRes.json();
+        setPrinter({
+          width: String(body.label_width_mm ?? 60),
+          height: String(body.label_height_mm ?? 40),
+          host: String(body.printer_host ?? ""),
+          port: String(body.printer_port ?? 9100),
+        });
+      }
       const [profilesBody, printsBody] = await Promise.all([profilesRes.json(), printsRes.json()]);
       if (!profilesRes.ok) {
         notifyFailure("op.loadLabels", profilesBody);
@@ -285,7 +304,7 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
       setPrintDraft((prev) => ({ ...prev, labelName: "", copies: "1", originLots: "", producedAt: localInputValue() }));
       await load();
       // The labels go to the printer chosen in the browser's dialog (driver of the label printer).
-      printHtml(labelsDocument(recorded, profileById.get(recorded.profile_id), t, locale));
+      printHtml(labelsDocument(recorded, profileById.get(recorded.profile_id), t, locale, undefined, format));
     } catch (err) {
       notifyCaught("op.printLabels", err);
     } finally {
@@ -295,13 +314,40 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
 
   const selectedProfile = profileById.get(printDraft.profileId);
 
+  async function savePrinter(event: FormEvent) {
+    event.preventDefault();
+    setPrinterSaving(true);
+    try {
+      const res = await apiFetch("/haccp/label-printer/", {
+        method: "PUT",
+        body: JSON.stringify({
+          site: siteId,
+          label_width_mm: Number(printer.width),
+          label_height_mm: Number(printer.height),
+          printer_host: printer.host.trim(),
+          printer_port: Number(printer.port) || 9100,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        notifyFailure("op.saveLabelPrinter", body);
+        return;
+      }
+      notifyOk(t("lbl.printer.saved", { width: body.label_width_mm, height: body.label_height_mm }));
+    } catch (err) {
+      notifyCaught("op.saveLabelPrinter", err);
+    } finally {
+      setPrinterSaving(false);
+    }
+  }
+
   return (
     <div className="grid">
       <section className="panel">
         <div className="library-header">
           <div>
             <h2 className="section-title">{t("lbl.print.title")}</h2>
-            <p className="muted">{t("lbl.print.desc")}</p>
+            <p className="muted">{t("lbl.print.desc", { width: format.width_mm, height: format.height_mm })}</p>
           </div>
         </div>
         {activeProfiles.length === 0 ? (
@@ -367,19 +413,61 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
         )}
         {preview ? (
           <div className="labels-preview">
-            <iframe title={t("lbl.print.preview")} srcDoc={labelPreviewDocument(preview, profileById.get(preview.profile_id), t, locale)} />
+            <iframe title={t("lbl.print.preview")} srcDoc={labelPreviewDocument(preview, profileById.get(preview.profile_id), t, locale, format)} />
             <div>
-              <p className="muted">{t("lbl.print.previewHint")}</p>
+              <p className="muted">{t("lbl.print.previewHint", { width: format.width_mm, height: format.height_mm })}</p>
               <button
                 type="button"
                 className="btn btn-outline"
-                onClick={() => printHtml(labelsDocument(preview, profileById.get(preview.profile_id), t, locale))}
+                onClick={() => printHtml(labelsDocument(preview, profileById.get(preview.profile_id), t, locale, undefined, format))}
               >
                 {t("lbl.print.again")}
               </button>
             </div>
           </div>
         ) : null}
+      </section>
+
+      <section className="panel">
+        <div className="library-header">
+          <div>
+            <h2 className="section-title">{t("lbl.printer.title")}</h2>
+            <p className="muted">{t("lbl.printer.desc")}</p>
+          </div>
+        </div>
+        <form className="labels-print-form" onSubmit={(e) => void savePrinter(e)}>
+          <label>
+            {t("lbl.printer.format")}
+            <select
+              value={`${printer.width}x${printer.height}`}
+              onChange={(e) => {
+                const [width, height] = e.target.value.split("x");
+                if (width && height) setPrinter((prev) => ({ ...prev, width, height }));
+              }}
+            >
+              {[...new Set(["60x40", "56x40", `${printer.width}x${printer.height}`])].map((value) => (
+                <option key={value} value={value}>
+                  {value.replace("x", " × ")} mm
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("lbl.printer.width")}
+            <input inputMode="numeric" value={printer.width} onChange={(e) => setPrinter((prev) => ({ ...prev, width: e.target.value }))} />
+          </label>
+          <label>
+            {t("lbl.printer.height")}
+            <input inputMode="numeric" value={printer.height} onChange={(e) => setPrinter((prev) => ({ ...prev, height: e.target.value }))} />
+          </label>
+          <label>
+            {t("lbl.printer.host")}
+            <input value={printer.host} onChange={(e) => setPrinter((prev) => ({ ...prev, host: e.target.value }))} placeholder="192.168.1.50" />
+          </label>
+          <button type="submit" disabled={printerSaving}>
+            {printerSaving ? t("action.loading") : t("lbl.printer.save")}
+          </button>
+        </form>
       </section>
 
       <section className="panel">

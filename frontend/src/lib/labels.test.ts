@@ -41,6 +41,12 @@ describe("labels", () => {
     expect(html).not.toContain("JDP-20260714-0001");
   });
 
+  it("page size follows the roll", () => {
+    const doc = labelsDocument(print, profile, t, "fr-FR", 2, { width_mm: 56, height_mm: 40 });
+    expect(doc).toContain("size: 56mm 40mm");
+    expect(doc).toContain("width: 56mm; height: 40mm");
+  });
+
   it("one 60 x 40 mm page per copy", () => {
     const doc = labelsDocument(print, profile, t, "fr-FR");
     expect(doc).toContain("size: 60mm 40mm");

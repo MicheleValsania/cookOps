@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from apps.integration.models import DocumentType, IntegrationDocument
 from apps.core.api.tenancy import get_tenant_site, organization_id_for
 from apps.integration.api.v1.serializers import (
+    HaccpLabelPrinterSerializer,
     HaccpColdPointSerializer,
     HaccpLabelProfileSerializer,
     HaccpLabelSessionSerializer,
@@ -946,3 +947,41 @@ class HaccpLabelSessionListCreateView(APIView):
             return Response(payload, status=code)
         except TracciaClientError as exc:
             return _proxy_error(exc)
+
+
+def _printer_settings_body(settings) -> dict:
+    return {
+        "site": str(settings.site_id),
+        "label_width_mm": settings.label_width_mm,
+        "label_height_mm": settings.label_height_mm,
+        "printer_host": settings.printer_host,
+        "printer_port": settings.printer_port,
+    }
+
+
+class HaccpLabelPrinterView(APIView):
+    """
+    Label roll format and printer address of a site (read by the web printout and by the phones).
+    Read directly from apps.traccia (no proxy): writes need a write role (owner, admin, manager).
+    """
+
+    def get(self, request):
+        from apps.traccia.label_zpl import site_printer_settings
+
+        site = get_tenant_site(request, id=(request.query_params.get("site") or "").strip() or None)
+        return Response(_printer_settings_body(site_printer_settings(site)))
+
+    def put(self, request):
+        from apps.traccia.label_zpl import site_printer_settings
+
+        serializer = HaccpLabelPrinterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        site = get_tenant_site(request, id=data["site"])
+        settings = site_printer_settings(site)
+        settings.label_width_mm = data["label_width_mm"]
+        settings.label_height_mm = data["label_height_mm"]
+        settings.printer_host = data.get("printer_host", "")
+        settings.printer_port = data.get("printer_port", 9100)
+        settings.save()
+        return Response(_printer_settings_body(settings))

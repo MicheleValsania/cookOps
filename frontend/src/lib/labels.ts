@@ -130,11 +130,15 @@ function dlcLine(print: LabelPrint, t: Translate, locale: string): string {
   return t(print.template_type === "FREEZE" ? "lbl.print.useBy.FREEZE" : "lbl.print.useBy.default", { when });
 }
 
-const LABEL_CSS = `
-  @page { size: 60mm 40mm; margin: 0; }
+/** Size of the labels on the site's roll (set in CookOps: 60 x 40, 56 x 40...). */
+export type LabelFormat = { width_mm: number; height_mm: number };
+export const DEFAULT_LABEL_FORMAT: LabelFormat = { width_mm: 60, height_mm: 40 };
+
+const labelCss = (format: LabelFormat) => `
+  @page { size: ${format.width_mm}mm ${format.height_mm}mm; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #000; }
-  .label { width: 60mm; height: 40mm; padding: 2mm 2.5mm; overflow: hidden; display: flex; flex-direction: column; gap: 0.6mm; page-break-after: always; }
+  .label { width: ${format.width_mm}mm; height: ${format.height_mm}mm; padding: 2mm 2.5mm; overflow: hidden; display: flex; flex-direction: column; gap: 0.6mm; page-break-after: always; }
   .label:last-child { page-break-after: auto; }
   .name { font-size: 12pt; font-weight: 700; line-height: 1.1; max-height: 2.3em; overflow: hidden; }
   .line { font-size: 8.5pt; line-height: 1.2; }
@@ -144,7 +148,7 @@ const LABEL_CSS = `
   .small { font-size: 7pt; color: #000; margin-top: auto; }
 `;
 
-/** One label as HTML (60 x 40 mm), from what was recorded: the printout matches the register. */
+/** One label as HTML, from what was recorded: the printout matches the register. */
 export function labelBody(print: LabelPrint, profile: LabelProfile | undefined, t: Translate, locale: string): string {
   const lines: string[] = [`<div class="name">${escapeHtml(print.label_name)}</div>`];
   const takeaway = print.template_type === "TAKEAWAY";
@@ -166,16 +170,29 @@ export function labelBody(print: LabelPrint, profile: LabelProfile | undefined, 
   return `<div class="label">${lines.join("")}</div>`;
 }
 
-/** Printable document: ``copies`` identical labels, one per 60 x 40 mm page. */
-export function labelsDocument(print: LabelPrint, profile: LabelProfile | undefined, t: Translate, locale: string, copies?: number): string {
+/** Printable document: ``copies`` identical labels, one page per label of the roll's size. */
+export function labelsDocument(
+  print: LabelPrint,
+  profile: LabelProfile | undefined,
+  t: Translate,
+  locale: string,
+  copies?: number,
+  format: LabelFormat = DEFAULT_LABEL_FORMAT,
+): string {
   const body = labelBody(print, profile, t, locale);
   const count = Math.max(1, Math.min(200, copies ?? print.quantity));
-  return `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(print.label_name)}</title><style>${LABEL_CSS}</style></head><body>${body.repeat(count)}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(print.label_name)}</title><style>${labelCss(format)}</style></head><body>${body.repeat(count)}</body></html>`;
 }
 
 /** Same label for an on-screen preview (one copy). */
-export function labelPreviewDocument(print: LabelPrint, profile: LabelProfile | undefined, t: Translate, locale: string): string {
-  return labelsDocument(print, profile, t, locale, 1).replace(
+export function labelPreviewDocument(
+  print: LabelPrint,
+  profile: LabelProfile | undefined,
+  t: Translate,
+  locale: string,
+  format: LabelFormat = DEFAULT_LABEL_FORMAT,
+): string {
+  return labelsDocument(print, profile, t, locale, 1, format).replace(
     "</style>",
     "body { background: #f1f5f9; padding: 4px; zoom: 1.5; } .label { background: #fff; border: 1px dashed #94a3b8; }</style>",
   );

@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from . import access
 from .non_conformities import open_for_temperature
+from .label_zpl import label_zpl, site_printer_settings
 from .labels import LabelError, print_label, profile_source_values
 from .models import (
     Alert,
@@ -1002,7 +1003,16 @@ class LabelPrintView(APIView):
                 "origin_lot_ids": [str(origin.id) for origin in job.origin_lots.all()],
             },
         )
-        return Response({"print_job": LabelPrintJobSerializer(job).data}, status=status.HTTP_201_CREATED)
+        printer = site_printer_settings(site)
+        return Response(
+            {
+                "print_job": LabelPrintJobSerializer(job).data,
+                # What the phone sends to the printer (ZPL, port 9100), sized for the site's roll.
+                "zpl": label_zpl(job, printer),
+                "printer": {"host": printer.printer_host, "port": printer.printer_port},
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class LotValidateView(APIView):
