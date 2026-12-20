@@ -48,14 +48,19 @@ Pull requests target `main` directly; no chains of pull requests on intermediate
 - Backend on Railway: start command `bash railway/run-web.sh` (applies migrations, then starts gunicorn);
   cron services and every environment variable in `docs/railway_deploy.md` and `backend/.env.example`.
   Missing or inconsistent variables are reported at start-up as `cookops.W0xx` warnings in the deploy logs.
-- Frontend: static build of `frontend/` (`netlify.toml`).
+- Frontend: static build of `frontend/` on Cloudflare Pages (app.chefside.fr).
 
 ## Documentation
+
+Index of what is up to date: `docs/README.md`. The main ones:
 
 - `docs/strategy/chefside-orientamento-strategico.md` — strategic orientation of the Chefside ecosystem (Italian, working document).
 - `docs/architecture.md` — principles, data ownership between CookOps, Fiches and Traccia, main flows.
 - `docs/railway_deploy.md` — services, variables, invoice reception (Resend / Cloudflare), team e-mails, crons.
+- `docs/backup_restore.md` — nightly database backup and restore.
 - `docs/traccia_merge.md` — kitchen app (former Traccia backend) inside CookOps, and the switch procedure.
 - `docs/tenancy_security.md` — multi-organization status and the checklist before a second customer.
-- `docs/traccia_api_haccp_v1.md`, `docs/haccp_alignment.md` — HACCP and Traccia.
+- `docs/glossary.md` — interface vocabulary (fr / it / en).
+
+`docs/archive/` holds older documents (former Traccia contract, MVP data model, OpenAPI skeleton…), kept for history only.
 - `backend/README.md` — backend notes (Traccia proxy, Fiches snapshots).

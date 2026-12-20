@@ -2,24 +2,13 @@
 
 CookOps = **Cook Operations**: achats, stocks, BL/factures, ventes POS, rapprochements, reporting.
 
-## Dossiers
-- `docs/architecture.md` : architecture & principes.
-- `docs/data-model.sql` : DDL PostgreSQL (MVP).
-- `docs/openapi.v1.yaml` : squelette OpenAPI (MVP).
-- `docs/contracts.md` : règles de compatibilité inter-app.
-
-## Priorité MVP
-1) Catalog (suppliers + supplier_products)
-2) Import ventes POS (CSV/JSON)
-3) Mapping POS → recipe/product
-4) Report “théorique vs réel” (premier niveau)
-
-## Next
-- BL + lots + inventory snapshots
-- Reconciliation BL ↔ lots ↔ factures
-- Connecteurs (Lightspeed, Sage, Pennylane) via adapters
+## Documentation
+See `../docs/README.md` (index of the up-to-date documents).
 
 ## HACCP/Traccia integration (CookOps as gateway)
+Transitional: the kitchen app now runs inside CookOps (`apps.traccia`, see `../docs/traccia_merge.md`); this proxy
+and its variables go away when the separate Traccia service is removed (January 2027).
+
 CookOps frontend stays single-app and calls only CookOps API.
 CookOps backend proxies HACCP/Traccia calls server-to-server.
 
