@@ -20,12 +20,11 @@ import re
 from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 
-from zoneinfo import ZoneInfo
-
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import FicheProduct, LabelPrintJob, LabelProfile, LabelShelfLifeUnit, Lot, LotStatus
+from .kitchen_time import KITCHEN_TZ
 
 
 class LabelError(ValueError):
@@ -68,10 +67,6 @@ def profile_source_values(site, data: dict) -> dict:
         values["supplier_product"] = product
     return values
 
-
-# Dates on labels are kitchen dates: the server runs in UTC (settings.TIME_ZONE), the kitchens in France.
-# A preparation at 00:30 in Ramatuelle is made "today", not "yesterday" in UTC.
-KITCHEN_TZ = ZoneInfo("Europe/Paris")
 
 # Labels are often printed a little after the preparation, never before it.
 FUTURE_TOLERANCE = timedelta(minutes=5)

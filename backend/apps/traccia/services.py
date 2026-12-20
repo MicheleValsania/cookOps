@@ -14,11 +14,11 @@ from typing import Any
 from django.core.exceptions import ObjectDoesNotExist
 from django.conf import settings
 from django.db.models import Max, QuerySet
-from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from .models import AuditLog, FicheProduct, Lot, Site, TemperatureReading
+from .kitchen_time import kitchen_localtime, kitchen_today
 
 try:
     from anthropic import Anthropic
@@ -238,7 +238,7 @@ def build_ocr_warnings(ocr_result: dict[str, Any]) -> list[dict[str, str]]:
         if not dlc_date:
             warnings.append({"code": "INVALID_DLC", "severity": "warning", "message": "Formato DLC non valido."})
         else:
-            today = date.today()
+            today = kitchen_today()
             if dlc_date < today:
                 warnings.append(
                     {"code": "DLC_IN_PAST", "severity": "critical", "message": "DLC nel passato: verificare prima della convalida."}
@@ -625,7 +625,7 @@ def parse_date_or_none(value: str) -> date | None:
 
 
 def next_internal_code(site_code: str) -> str:
-    today = date.today()
+    today = kitchen_today()
     prefix = f"{site_code}-{today.strftime('%Y%m%d')}-"
     last = Lot.objects.filter(internal_lot_code__startswith=prefix).aggregate(Max("internal_lot_code"))
     last_code = last["internal_lot_code__max"]
@@ -738,7 +738,7 @@ def temperatures_register_to_csv(queryset: QuerySet[TemperatureReading]) -> str:
     )
     for reading in queryset:
         observed_raw = reading.observed_at
-        observed = timezone.localtime(observed_raw) if timezone.is_aware(observed_raw) else observed_raw
+        observed = kitchen_localtime(observed_raw)  # the register shows French dates and times
 
         try:
             cold_point = reading.cold_point

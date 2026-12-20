@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from . import access
 from .non_conformities import open_for_temperature
+from .kitchen_time import kitchen_day_end, kitchen_day_start, kitchen_today
 from .label_zpl import label_zpl, site_printer_settings
 from .labels import LabelError, print_label, profile_source_values
 from .models import (
@@ -1221,7 +1222,7 @@ class LotTransformView(APIView):
             quantity_value=data.get("output_quantity_value", source_lot.quantity_value),
             quantity_unit=data.get("output_quantity_unit", source_lot.quantity_unit),
             received_date=source_lot.received_date,
-            production_date=timezone.localdate(),
+            production_date=kitchen_today(),
             dlc_date=data.get("output_dlc_date", source_lot.dlc_date),
             category_snapshot=source_lot.category_snapshot,
             status=LotStatus.ACTIVE,
@@ -1451,9 +1452,9 @@ class TemperatureRegisterCsvView(APIView):
         if params.get("sector_id"):
             qs = qs.filter(cold_point__sector_id=params["sector_id"])
         if params.get("from_date"):
-            qs = qs.filter(observed_at__date__gte=params["from_date"])
+            qs = qs.filter(observed_at__gte=kitchen_day_start(params["from_date"]))  # French days, not UTC days
         if params.get("to_date"):
-            qs = qs.filter(observed_at__date__lte=params["to_date"])
+            qs = qs.filter(observed_at__lt=kitchen_day_end(params["to_date"]))
         qs = qs.order_by("-observed_at", "-created_at")
 
         csv_data = temperatures_register_to_csv(qs)

@@ -1,5 +1,4 @@
 from rest_framework import serializers
-from django.utils import timezone
 
 from .models import (
     Alert,
@@ -21,6 +20,7 @@ from .models import (
     TemperatureRouteStep,
 )
 from .services import infer_inventory_quantity_unit, normalize_quantity_unit, normalize_temperature_unit, parse_date_or_none, suggest_products
+from .kitchen_time import kitchen_today
 
 
 class FicheImportSerializer(serializers.Serializer):
@@ -418,7 +418,7 @@ class AlertSerializer(serializers.ModelSerializer):
         dlc_date = getattr(obj.lot, "dlc_date", None)
         if not dlc_date:
             return None
-        return (dlc_date - timezone.localdate()).days
+        return (dlc_date - kitchen_today()).days
 
 
 class AlertStatusUpdateSerializer(serializers.Serializer):

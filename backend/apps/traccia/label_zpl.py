@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from .labels import KITCHEN_TZ
+from .kitchen_time import KITCHEN_TZ
 from .models import LabelPrintJob, LabelPrinterSettings
 
 DOTS_PER_MM = 8  # 203 dpi
