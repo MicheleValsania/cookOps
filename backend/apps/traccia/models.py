@@ -9,6 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 # Organizations, sites and people come from CookOps (apps.core): one identity, one list of sites.
+from apps.traccia.kitchen_time import kitchen_day_start
 from apps.core.models import Organization, Site  # noqa: F401  (Organization re-exported for the ported code)
 
 User = settings.AUTH_USER_MODEL
@@ -108,9 +109,8 @@ class Lot(models.Model):
         ]
         for days_before, alert_type in offsets:
             trigger_day = self.dlc_date - timedelta(days=days_before)
-            trigger_at = timezone.make_aware(
-                timezone.datetime.combine(trigger_day, timezone.datetime.min.time())
-            )
+            # Midnight in the kitchen (French time), not midnight UTC.
+            trigger_at = kitchen_day_start(trigger_day)
             Alert.objects.create(lot=self, alert_type=alert_type, trigger_at=trigger_at)
 
 
