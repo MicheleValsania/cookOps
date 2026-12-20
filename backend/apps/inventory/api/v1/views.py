@@ -6,6 +6,7 @@ import uuid
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone as dj_timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -29,7 +30,8 @@ from apps.inventory.models import (
     MovementType,
     StockPoint,
 )
-from apps.inventory.valuation import period_consumption, value_session
+from apps.integration.services.fiches_price_sync import line_purchase_unit_price
+from apps.inventory.valuation import last_purchase_prices, period_consumption, value_session
 from apps.inventory.sessions import (
     close_session,
     current_stock_map,
@@ -103,14 +105,20 @@ class InventoryStockSummaryView(APIView):
         )
         goods_receipt_ref_ids = [m.ref_id for m in movements if str(m.ref_type or "") == "goods_receipt_line" and m.ref_id]
         invoice_ref_ids = [m.ref_id for m in movements if str(m.ref_type or "") == "invoice_line_fallback" and m.ref_id]
-        goods_price_by_ref = {
-            str(line.id): Decimal(str(line.unit_price))
-            for line in GoodsReceiptLine.objects.filter(id__in=goods_receipt_ref_ids).exclude(unit_price__isnull=True)
-        }
-        invoice_price_by_ref = {
-            str(line.id): Decimal(str(line.unit_price))
-            for line in InvoiceLine.objects.filter(id__in=invoice_ref_ids).exclude(unit_price__isnull=True)
-        }
+        # Price of each entry, for products without a catalogue link (linked products use last_purchase_prices).
+        price_by_ref: dict[tuple[str, str], dict] = {}
+        for line in GoodsReceiptLine.objects.filter(id__in=goods_receipt_ref_ids).select_related("receipt"):
+            price_by_ref[("goods_receipt_line", str(line.id))] = {
+                "unit_price": line_purchase_unit_price(line),
+                "date": dj_timezone.localtime(line.receipt.received_at).date(),
+                "document": line.receipt.delivery_note_number,
+            }
+        for line in InvoiceLine.objects.filter(id__in=invoice_ref_ids).select_related("invoice"):
+            price_by_ref[("invoice_line_fallback", str(line.id))] = {
+                "unit_price": line_purchase_unit_price(line),
+                "date": line.invoice.invoice_date,
+                "document": line.invoice.invoice_number,
+            }
         grouped: dict[tuple[str, str], dict] = defaultdict(
             lambda: {
                 "product_key": "",
@@ -128,8 +136,8 @@ class InventoryStockSummaryView(APIView):
                 "out_other": Decimal("0"),
                 "current_stock": Decimal("0"),
                 "last_movement_at": None,
-                "valued_in_qty": Decimal("0"),
-                "valued_in_amount": Decimal("0"),
+                "supplier_product_id": None,
+                "last_entry_price": None,
             }
         )
         for m in movements:
@@ -150,6 +158,8 @@ class InventoryStockSummaryView(APIView):
                 row["supplier_name"] = m.supplier_product.supplier.name
             if not row["product_category"] and m.supplier_product_id and m.supplier_product and m.supplier_product.category:
                 row["product_category"] = str(m.supplier_product.category or "")
+            if m.supplier_product_id and not row["supplier_product_id"]:
+                row["supplier_product_id"] = str(m.supplier_product_id)
             qty = Decimal(str(m.qty_value or "0"))
             if row["last_movement_at"] is None or m.happened_at > row["last_movement_at"]:
                 row["last_movement_at"] = m.happened_at
@@ -163,18 +173,35 @@ class InventoryStockSummaryView(APIView):
             else:
                 row["total_in"] += qty
                 row["current_stock"] += qty
-                unit_price = None
-                if str(m.ref_type or "") == "invoice_line_fallback":
+                ref_type = str(m.ref_type or "")
+                if ref_type == "invoice_line_fallback":
                     row["in_from_invoice_fallback"] += qty
-                    unit_price = invoice_price_by_ref.get(str(m.ref_id or ""))
-                elif str(m.ref_type or "") == "goods_receipt_line":
+                elif ref_type != "inventory_adjustment":
                     row["in_from_docs"] += qty
-                    unit_price = goods_price_by_ref.get(str(m.ref_id or ""))
-                elif str(m.ref_type or "") != "inventory_adjustment":
-                    row["in_from_docs"] += qty
-                if unit_price is not None:
-                    row["valued_in_qty"] += qty
-                    row["valued_in_amount"] += qty * unit_price
+                # Movements come newest first: the first priced entry is the last purchase.
+                entry_price = price_by_ref.get((ref_type, str(m.ref_id or "")))
+                if row["last_entry_price"] is None and entry_price and entry_price["unit_price"] is not None:
+                    row["last_entry_price"] = entry_price
+
+        # Stock valued at the last purchase price, like inventories (decision of the chef, 19/12/2026).
+        linked_ids = {row["supplier_product_id"] for row in grouped.values() if row["supplier_product_id"]}
+        last_prices = last_purchase_prices(site_id, dj_timezone.localdate(), product_ids=linked_ids) if linked_ids else {}
+
+        def row_price(row) -> dict | None:
+            if row["supplier_product_id"]:
+                return last_prices.get((row["supplier_product_id"], row["qty_unit"]))
+            return row["last_entry_price"]
+
+        def priced(row) -> dict:
+            price = row_price(row)
+            if not price:
+                return {"last_unit_price": None, "price_date": None, "price_document": None, "stock_value": None}
+            return {
+                "last_unit_price": f"{price['unit_price']:.4f}",
+                "price_date": price["date"].isoformat(),
+                "price_document": price["document"] or None,
+                "stock_value": f"{(row['current_stock'] * price['unit_price']):.2f}",
+            }
 
         results = [
             {
@@ -192,14 +219,7 @@ class InventoryStockSummaryView(APIView):
                 "out_from_inventory": f"{row['out_from_inventory']:.3f}",
                 "out_other": f"{row['out_other']:.3f}",
                 "current_stock": f"{row['current_stock']:.3f}",
-                "weighted_avg_cost": (
-                    f"{(row['valued_in_amount'] / row['valued_in_qty']):.4f}"
-                    if row['valued_in_qty'] > 0 else None
-                ),
-                "stock_value": (
-                    f"{(row['current_stock'] * (row['valued_in_amount'] / row['valued_in_qty'])):.2f}"
-                    if row['valued_in_qty'] > 0 else None
-                ),
+                **priced(row),
                 "last_movement_at": row["last_movement_at"].isoformat().replace("+00:00", "Z")
                 if row["last_movement_at"]
                 else None,

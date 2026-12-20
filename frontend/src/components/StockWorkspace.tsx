@@ -22,7 +22,10 @@ export type StockSummaryItem = {
   out_from_inventory?: string;
   out_other?: string;
   current_stock: string;
-  weighted_avg_cost?: string | null;
+  /** Last purchase price on or before today (invoice or delivery note), per unit of `qty_unit`. */
+  last_unit_price?: string | null;
+  price_date?: string | null;
+  price_document?: string | null;
   stock_value?: string | null;
   last_movement_at?: string | null;
 };
@@ -68,10 +71,16 @@ function stockCells(row: StockSummaryItem): string[] {
     String(row.total_in ?? "0.000"),
     String(row.total_out ?? "0.000"),
     String(row.current_stock ?? "0.000"),
-    String(row.weighted_avg_cost ?? "-"),
+    String(row.last_unit_price ?? "-"),
+    row.price_date ? `${row.price_date}${row.price_document ? ` (${row.price_document})` : ""}` : "-",
     String(row.stock_value ?? "-"),
     movementTime(row),
   ];
+}
+
+/** Sum of the row values; rows without a price are left out (and counted apart on screen). */
+export function stockTotal(rows: StockSummaryItem[]): number {
+  return rows.reduce((sum, row) => sum + (row.stock_value != null ? Number(row.stock_value) : 0), 0);
 }
 
 const INVENTORY_SHEET_CSS = `
@@ -171,7 +180,8 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
       t("stock.col.totalIn"),
       t("stock.col.totalOut"),
       t("stock.col.current"),
-      t("stock.col.avgCost"),
+      t("stock.col.lastPrice"),
+      t("stock.col.priceDate"),
       t("stock.col.value"),
       t("stock.col.lastMovement"),
     ];
@@ -206,7 +216,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
           String(row.supplier_code ?? row.product_label ?? "-"),
           String(row.product_name ?? row.product_label ?? "-"),
           String(row.qty_unit ?? "-"),
-          String(row.weighted_avg_cost ?? "-"),
+          String(row.last_unit_price ?? "-"),
           String(row.current_stock ?? "0.000"),
           "",
           "",
@@ -241,6 +251,14 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
       <div className="sheet-toolbar">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("stock.searchPlaceholder")} />
       </div>
+      {filteredRows.length > 0 ? (
+        <p className="muted">
+          {t("stock.totalValue", {
+            value: stockTotal(filteredRows).toFixed(2),
+            missing: filteredRows.filter((row) => row.stock_value == null && Number(row.current_stock) !== 0).length,
+          })}
+        </p>
+      ) : null}
       {filteredRows.length === 0 ? (
         <p className="muted">{t("stock.empty")}</p>
       ) : (

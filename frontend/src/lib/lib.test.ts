@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterStockRows, type StockSummaryItem } from "../components/StockWorkspace";
+import { filterStockRows, stockTotal, type StockSummaryItem } from "../components/StockWorkspace";
 import { localIsoDate } from "./dates";
 import { tableHtml } from "./print";
 import { escapeHtml, normalizeSearchText } from "./text";
@@ -58,6 +58,11 @@ describe("stock search", () => {
     expect(filterStockRows(rows, "METRO").map((r) => r.product_key)).toEqual(["a"]);
     expect(filterStockRows(rows, "legumes").map((r) => r.product_key)).toEqual(["b"]);
     expect(filterStockRows(rows, "poisson")).toEqual([]);
+  });
+
+  it("adds up the values and leaves out rows without a price", () => {
+    const priced = (value: string | null): StockSummaryItem => ({ ...rows[0], stock_value: value });
+    expect(stockTotal([priced("45.00"), priced("12.50"), priced(null)])).toBeCloseTo(57.5);
   });
 });
 
