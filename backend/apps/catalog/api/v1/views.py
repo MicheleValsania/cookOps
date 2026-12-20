@@ -1,10 +1,15 @@
+import uuid
+
 from django.db import transaction
+from django.utils import timezone
 from django.db.models import ProtectedError
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.catalog.api.v1.serializers import SupplierProductSerializer, SupplierSerializer
+from apps.catalog.categories import PURCHASING_PRODUCT_CATEGORIES
 from apps.catalog.models import Supplier, SupplierProduct
 
 
@@ -86,3 +91,32 @@ class SupplierProductCatalogViewSet(mixins.ListModelMixin, viewsets.GenericViewS
         if query:
             queryset = queryset.filter(name__icontains=query)
         return queryset
+
+
+class SupplierProductBulkCategoryView(APIView):
+    """
+    One category for many purchased products at once (the inventory consumption is shown by category).
+    Body: {"ids": [...], "category": "viande" | null}. Only products of the caller's organization change;
+    ids of other organizations or unknown ids are ignored and counted apart.
+    """
+
+    MAX_IDS = 1000
+
+    def post(self, request):
+        ids = request.data.get("ids")
+        category = request.data.get("category")
+        if not isinstance(ids, list) or not ids or len(ids) > self.MAX_IDS:
+            return Response({"detail": f"ids: a list of 1 to {self.MAX_IDS} product ids."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            wanted = {str(uuid.UUID(str(value))) for value in ids}
+        except (TypeError, ValueError):
+            return Response({"detail": "ids: invalid product id."}, status=status.HTTP_400_BAD_REQUEST)
+        category = (str(category).strip() if category is not None else "") or None
+        if category is not None and category not in PURCHASING_PRODUCT_CATEGORIES:
+            return Response(
+                {"detail": f"category: one of {', '.join(PURCHASING_PRODUCT_CATEGORIES)} or empty."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        products = SupplierProduct.objects.filter(id__in=wanted, supplier__organization_id=request.user.organization_id)
+        updated = products.update(category=category, updated_at=timezone.now())
+        return Response({"updated": updated, "ignored": len(wanted) - updated, "category": category})

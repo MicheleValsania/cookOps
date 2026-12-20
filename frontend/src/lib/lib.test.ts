@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { filterStockRows, stockTotal, type StockSummaryItem } from "../components/StockWorkspace";
 import { localIsoDate } from "./dates";
+import { productCategoryLabel } from "./categories";
 import { tableHtml } from "./print";
 import { escapeHtml, normalizeSearchText } from "./text";
 
@@ -84,5 +85,14 @@ describe("date ranges", () => {
     expect([start, end]).toEqual(["2026-12-15", "2026-12-15"]);
     changeRangeEnd("2026-12-01", start, setStart, setEnd);
     expect([start, end]).toEqual(["2026-12-01", "2026-12-01"]);
+  });
+});
+
+describe("product categories", () => {
+  const t = (key: string) => (key === "productCategory.viande" ? "Viande" : key);
+  it("translates known categories and keeps unknown or empty ones", () => {
+    expect(productCategoryLabel(t, "viande")).toBe("Viande");
+    expect(productCategoryLabel(t, "traiteur")).toBe("traiteur");
+    expect(productCategoryLabel(t, null)).toBe("");
   });
 });

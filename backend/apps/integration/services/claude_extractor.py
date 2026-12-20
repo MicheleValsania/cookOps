@@ -11,19 +11,8 @@ from apps.integration.services.vat import clean_payload_vat
 from apps.integration.models import DocumentType, IntegrationDocument
 from apps.integration.services import einvoice
 from apps.integration.services.document_storage import read_document_bytes
+from apps.catalog.categories import PURCHASING_PRODUCT_CATEGORIES
 
-PURCHASING_PRODUCT_CATEGORIES = [
-    "epicerie",
-    "viande",
-    "poissons",
-    "legumes",
-    "bof",
-    "glaces",
-    "surgeles",
-    "boissons",
-    "entretien",
-    "emballages",
-]
 
 
 @dataclass

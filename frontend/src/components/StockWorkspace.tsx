@@ -4,6 +4,7 @@ import { localIsoDate } from "../lib/dates";
 import { printHtml, tableHtml } from "../lib/print";
 import { normalizeSearchText } from "../lib/text";
 import { Panel } from "./Panel";
+import { productCategoryLabel } from "../lib/categories";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -56,13 +57,13 @@ function movementTime(row: StockSummaryItem): string {
 }
 
 /** One table row, in the column order of `headers()`, for the screen and the PDF. */
-function stockCells(row: StockSummaryItem): string[] {
+function stockCells(row: StockSummaryItem, categoryLabel: (value: string | null | undefined) => string = (value) => String(value ?? "")): string[] {
   return [
     String(row.product_label ?? "-"),
     String(row.supplier_code || "-"),
     String(row.product_name || "-"),
     String(row.supplier_name || "-"),
-    String(row.product_category || "-"),
+    categoryLabel(row.product_category) || "-",
     String(row.qty_unit ?? "-"),
     String(row.in_from_docs ?? "0.000"),
     String(row.in_from_invoice_fallback ?? "0.000"),
@@ -187,6 +188,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
     ];
   }
 
+  const categoryLabel = (value: string | null | undefined) => productCategoryLabel(t, value);
   const filterSuffix = search.trim() ? t("stock.filterSuffix", { filter: search.trim() }) : "";
   const subtitle = `${siteName || t("app.selectSite")} | ${localIsoDate()}`;
 
@@ -195,7 +197,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
   }
 
   function printStock() {
-    print(tableHtml({ title: `${t("stock.pdfTitle")}${filterSuffix}`, subtitle, headers: headers(), rows: filteredRows.map(stockCells) }));
+    print(tableHtml({ title: `${t("stock.pdfTitle")}${filterSuffix}`, subtitle, headers: headers(), rows: filteredRows.map((row) => stockCells(row, categoryLabel)) }));
   }
 
   function printInventorySheet() {
@@ -274,7 +276,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
             <tbody>
               {filteredRows.map((row) => (
                 <tr key={`${row.product_key}-${row.qty_unit}`}>
-                  {stockCells(row).map((cell, index) => (
+                  {stockCells(row, categoryLabel).map((cell, index) => (
                     <td key={index}>{cell}</td>
                   ))}
                 </tr>
