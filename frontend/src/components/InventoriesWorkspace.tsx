@@ -3,6 +3,7 @@ import { apiFetch } from "../api/client";
 import { readApiError } from "../api/errors";
 import type { Notice } from "../notice";
 import { escapeHtml } from "../lib/text";
+import { InventoryValueView } from "./InventoryValueView";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -86,7 +87,7 @@ function editDistance(a: string, b: string): number {
 }
 
 export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; siteName: string; t: Translate }) {
-  const [tab, setTab] = useState<"sessions" | "structure">("sessions");
+  const [tab, setTab] = useState<"sessions" | "value" | "structure">("sessions");
   const [sectors, setSectors] = useState<Sector[]>([]);
   const [points, setPoints] = useState<StockPoint[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -171,6 +172,9 @@ export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; 
           <button type="button" className={`btn ${tab === "sessions" ? "btn-primary" : "btn-outline"}`} onClick={() => setTab("sessions")}>
             {t("inv2.tabSessions")}
           </button>
+          <button type="button" className={`btn ${tab === "value" ? "btn-primary" : "btn-outline"}`} onClick={() => setTab("value")}>
+            {t("inv2.tabValue")}
+          </button>
           <button type="button" className={`btn ${tab === "structure" ? "btn-primary" : "btn-outline"}`} onClick={() => setTab("structure")}>
             {t("inv2.tabStructure")}
           </button>
@@ -178,7 +182,9 @@ export function InventoriesWorkspace({ siteId, siteName, t }: { siteId: string; 
       </div>
       {notice ? <div className={`inv-notice is-${notice.tone}`}>{notice.text}</div> : null}
 
-      {tab === "structure" ? (
+      {tab === "value" ? (
+        <InventoryValueView sessions={sessions} siteName={siteName} t={t} />
+      ) : tab === "structure" ? (
         <StructureView siteId={siteId} sectors={sectors} points={points} reload={loadStructure} setNotice={setNotice} t={t} />
       ) : openSession ? (
         <CountView
