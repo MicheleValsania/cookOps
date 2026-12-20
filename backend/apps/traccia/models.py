@@ -401,6 +401,21 @@ class LabelProfile(models.Model):
         unique_together = ("site", "name")
 
 
+class LabelPrinterSettings(models.Model):
+    """
+    The label roll and the printer of a site: one per site, created with defaults when first read.
+    The format follows the roll in the printer (60 x 40, 56 x 40...); the address is where the phones send
+    the labels (ZPL over the network, port 9100). Not a secret: a local network address.
+    """
+
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="label_printer_settings")
+    label_width_mm = models.PositiveSmallIntegerField(default=60)
+    label_height_mm = models.PositiveSmallIntegerField(default=40)
+    printer_host = models.CharField(max_length=255, blank=True, default="")
+    printer_port = models.PositiveIntegerField(default=9100)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class LabelPrintJob(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="label_print_jobs")

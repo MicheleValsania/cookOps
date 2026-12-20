@@ -7,6 +7,7 @@ from apps.integration.api.v1.haccp_views import (
     HaccpColdPointListView,
     HaccpLabelProfileDetailView,
     HaccpLabelProfileListCreateView,
+    HaccpLabelPrinterView,
     HaccpLabelSessionListCreateView,
     HaccpLifecycleEventListView,
     HaccpOcrQueueView,
@@ -305,6 +306,7 @@ urlpatterns = [
         HaccpLabelProfileDetailView.as_view(),
         name="haccp-label-profile-detail",
     ),
+    path("haccp/label-printer/", HaccpLabelPrinterView.as_view(), name="haccp-label-printer"),
     path(
         "haccp/label-sessions/",
         HaccpLabelSessionListCreateView.as_view(),

@@ -34,6 +34,17 @@ class UseByRuleTests(TestCase):
         made = datetime(2026, 7, 14, 9, 0, tzinfo=PARIS)
         self.assertEqual(compute_use_by(made, 3, "days"), (date(2026, 7, 17), None))
 
+    def test_kitchen_dates_are_french_dates(self):
+        # 00:30 in Ramatuelle is 22:30 UTC the day before (summer time): the label says the French day.
+        made = datetime(2026, 7, 15, 0, 30, tzinfo=PARIS)
+        self.assertEqual(compute_use_by(made.astimezone(ZoneInfo("UTC")), 2, "days"), (date(2026, 7, 17), None))
+
+    def test_hours_across_the_time_change(self):
+        # 29/03/2026: clocks go from 02:00 to 03:00. 4 real hours after 00:30 is 05:30 French time.
+        made = datetime(2026, 3, 29, 0, 30, tzinfo=PARIS)
+        day, until = compute_use_by(made, 4, "hours")
+        self.assertEqual((day, until.hour, until.minute), (date(2026, 3, 29), 5, 30))
+
     def test_months_are_calendar_months(self):
         self.assertEqual(add_months(date(2026, 1, 31), 1), date(2026, 2, 28))
         self.assertEqual(add_months(date(2026, 11, 15), 3), date(2027, 2, 15))
