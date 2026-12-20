@@ -35,6 +35,7 @@ type Props = {
 
 const EMPTY_MODEL = {
   name: "",
+  category: "",
   template_type: "PREPARATION" as LabelKind,
   shelf_life_value: "3",
   shelf_life_unit: "days" as ShelfLifeUnit,
@@ -124,6 +125,12 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
     })();
   }, [showModelForm, products.length]);
 
+  // Families used to find a model quickly (also on the phone): the ones already used plus the usual ones.
+  const categorySuggestions = useMemo(() => {
+    const usual = ["meat", "fish", "cheese", "sauces", "pastry", "vegetables", "base", "other"].map((key) => t(`haccp.labelCategory.${key}`));
+    return Array.from(new Set([...profiles.map((item) => item.category).filter(Boolean), ...usual])).sort((a, b) => a.localeCompare(b));
+  }, [profiles, t]);
+
   const profileById = useMemo(() => new Map(profiles.map((item) => [item.id, item])), [profiles]);
   const activeProfiles = useMemo(() => profiles.filter((item) => item.is_active), [profiles]);
   const labelSchedules = useMemo(() => schedules.filter((item) => item.task_type === "label_print"), [schedules]);
@@ -142,6 +149,7 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
     setShowModelForm(true);
     setModel({
       name: profile.name,
+      category: profile.category,
       template_type: profile.template_type,
       shelf_life_value: String(profile.shelf_life_value),
       shelf_life_unit: profile.shelf_life_unit,
@@ -179,6 +187,7 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
           body: JSON.stringify({
             site: siteId,
             name: model.name.trim(),
+            category: model.category.trim(),
             template_type: model.template_type,
             shelf_life_value: value,
             shelf_life_unit: model.shelf_life_unit,
@@ -407,6 +416,20 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
               />
             </label>
             <label>
+              {t("lbl.model.category")}
+              <input
+                list="label-category-suggestions"
+                value={model.category}
+                onChange={(e) => setModel((prev) => ({ ...prev, category: e.target.value }))}
+                placeholder={t("lbl.model.categoryPlaceholder")}
+              />
+              <datalist id="label-category-suggestions">
+                {categorySuggestions.map((value) => (
+                  <option key={value} value={value} />
+                ))}
+              </datalist>
+            </label>
+            <label>
               {t("lbl.model.fromProduct")}
               <select
                 value={model.supplier_product}
@@ -479,7 +502,8 @@ export function LabelsWorkspace({ siteId, lang, schedules, t, notifyOk, notifyWa
               <ul className="clean-list">
                 {group.items.map((item) => (
                   <li key={item.id} className={item.is_active ? undefined : "muted"}>
-                    <strong>{item.name}</strong> · {ruleText(item, t)}
+                    <strong>{item.name}</strong>
+                    {item.category ? ` · ${item.category}` : ""} · {ruleText(item, t)}
                     {item.storage_hint ? ` · ${item.storage_hint}` : ""}
                     {item.creates_production_lot ? ` · ${t("lbl.model.productionLotShort")}` : ""}
                     {item.is_active ? "" : ` · ${t("common.inactive")}`}
