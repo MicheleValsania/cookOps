@@ -1,6 +1,6 @@
 # CookOps — Documentation de développement (v0.1)
 
-Dernière mise à jour : 2026-02-26 · Intégration Fiches revue le 2026-12-10 (§1.1, 1.3, 2.6, 3.1, 3.2) ; accès direct à la base Fiches supprimé
+Dernière mise à jour : 2026-02-26 · Intégration Fiches revue le 2026-12-10 (§1.1, 1.3, 2.6, 3.1, 3.2) ; accès direct à la base Fiches supprimé · §3.3 et §4 revus le 2026-12-20 (Traccia dans CookOps, état des fonctionnalités)
 
 CookOps est le **hub opérationnel** (achats, stocks, réceptions BL, factures, ventes POS, rapprochements) qui s’intègre avec :
 - **Fiches** (`fiches-recettes`) : authoring recettes + food-cost théorique.
@@ -120,32 +120,21 @@ Objectif : un food cost théorique qui suit les prix réels. CookOps n'écrit qu
 
 Contrat détaillé côté Fiches : `docs/COOKOPS_INTEGRATION_CONTRACT.md` du dépôt `fiches-recettes`.
 
-### 3.3 Traccia ⇄ CookOps
-Objectif : lots, lifecycle, alert & rapprochements.
-- Traccia crée/maj lots + events dans CookOps.
-- CookOps fournit : catalogue, BL/factures, règles et états de rapprochement.
+### 3.3 Traccia (application cuisine)
+Depuis 12/2026 le backend de Traccia est **dans CookOps** (`apps.traccia`, API `/api/traccia/`) : lots, étiquettes,
+températures, nettoyage, alertes et inventaire mobile partagent la même base et les mêmes sites. L'application
+mobile Traccia (Expo) appelle CookOps. Détails et bascule : `traccia_merge.md`.
 
 ---
 
-## 4) MVP “simple mais scalable”
+## 4) État des fonctionnalités (12/2026)
 
-### 4.1 MVP1 (priorité)
-1. Catalog (suppliers + supplier_products)
-2. Import POS CSV (sales daily)
-3. Mapping POS → recipe/product
-4. Report marge théorique (Fiches) vs ventes (POS)
-
-### 4.2 MVP2
-1. BL (GoodsReceipt) + lignes
-2. Lots basiques + mouvements
-3. Inventaire manuel (snapshot)
-
-### 4.3 MVP3
-1. Reconciliation BL ↔ lots ↔ factures
-2. Connecteur Traccia complet (events)
-
-### 4.4 MVP4
-1. Exports compta (Sage/Pennylane)
+En service : catalogue fournisseurs et produits achetés ; import des factures et BL (Drive, e-mail dédié,
+extraction et contrôles, doublons par site) ; prix d'achat envoyés vers Fiches ; stock théorique ; inventaire
+(comptage sur téléphone, clôture, valeur au dernier prix d'achat, consommation par catégorie) ; commandes ;
+HACCP (températures, nettoyage, huiles, étiquettes) ; équipe et téléphone de cuisine ; sauvegarde nocturne.
+Pas encore : ventes POS, exports compta, transferts entre sites. Les plans en cours sont dans les documents
+du projet claude.ai.
 
 ---
 
