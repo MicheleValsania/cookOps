@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { readApiError } from "../api/errors";
+import { productCategoryLabel } from "../lib/categories";
 import { downloadCsv } from "../lib/export";
 import { printHtml, tableHtml } from "../lib/print";
 
@@ -84,7 +85,7 @@ export function InventoryValueView({ sessions, siteName, t }: { sessions: ValueS
     if (!closed.some((session) => session.id === sessionId)) setSessionId(closed[0]?.id ?? "");
   }, [closed, sessionId]);
 
-  const categoryName = useCallback((category: string) => category || t("invValue.uncategorized"), [t]);
+  const categoryName = useCallback((category: string) => productCategoryLabel(t, category) || t("invValue.uncategorized"), [t]);
   const sessionName = useCallback(
     (session: ValueSession) => session.label || t("inv2.defaultLabel", { date: day(session.started_at) }),
     [t],

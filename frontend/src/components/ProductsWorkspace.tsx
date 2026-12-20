@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
-import { PRODUCT_CATEGORY_OPTIONS } from "../lib/categories";
+import { PRODUCT_CATEGORY_OPTIONS, productCategoryLabel } from "../lib/categories";
 import type { SupplierItem } from "./SuppliersWorkspace";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -27,6 +27,8 @@ type Props = {
   notifyCaught: (opKey: string, error: unknown) => void;
 };
 
+/** Filter value for products without a category (not a category name). */
+const NO_CATEGORY = "__none__";
 const UOM_OPTIONS = ["kg", "g", "l", "ml", "cl", "pc"];
 
 /**
@@ -40,6 +42,10 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
   const [search, setSearch] = useState("");
   const [savingId, setSavingId] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkCategory, setBulkCategory] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [draft, setDraft] = useState({ supplier: "", name: "", sku: "", uom: "kg", packQty: "", category: "" });
 
   const load = useCallback(async () => {
@@ -70,9 +76,65 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
     return products.filter(
       (item) =>
         (!supplierFilter || item.supplier === supplierFilter) &&
+        (!categoryFilter || (categoryFilter === NO_CATEGORY ? !item.category : item.category === categoryFilter)) &&
         (!q || item.name.toLowerCase().includes(q) || String(item.supplier_sku ?? "").toLowerCase().includes(q)),
     );
-  }, [products, supplierFilter, search]);
+  }, [products, supplierFilter, categoryFilter, search]);
+  const uncategorized = products.filter((item) => !item.category).length;
+  const allVisibleSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleVisible() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const item of visible) {
+        if (allVisibleSelected) next.delete(item.id);
+        else next.add(item.id);
+      }
+      return next;
+    });
+  }
+
+  /** One category for every selected product, in one request. */
+  async function applyBulkCategory() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    setBulkSaving(true);
+    try {
+      const res = await apiFetch("/supplier-products/bulk-category/", {
+        method: "POST",
+        body: JSON.stringify({ ids, category: bulkCategory || null }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        notifyFailure("op.saveProductCategory", body);
+        return;
+      }
+      const chosen = new Set(ids);
+      setProducts((prev) => prev.map((row) => (chosen.has(row.id) ? { ...row, category: bulkCategory || null } : row)));
+      setSelected(new Set());
+      notifyOk(t("products.bulkSaved", { count: Number(body.updated ?? ids.length) }));
+    } catch (err) {
+      notifyCaught("op.saveProductCategory", err);
+    } finally {
+      setBulkSaving(false);
+    }
+  }
+
+  const categoryOptions = (emptyLabel: string) =>
+    PRODUCT_CATEGORY_OPTIONS.map((value) => (
+      <option key={value || "empty"} value={value}>
+        {value ? productCategoryLabel(t, value) : emptyLabel}
+      </option>
+    ));
 
   async function saveCategory(item: ProductItem, value: string) {
     setSavingId(item.id);
@@ -147,6 +209,15 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
               </option>
             ))}
           </select>
+          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <option value="">{t("products.allCategories")}</option>
+            <option value={NO_CATEGORY}>{t("products.noCategory", { count: uncategorized })}</option>
+            {PRODUCT_CATEGORY_OPTIONS.filter(Boolean).map((value) => (
+              <option key={value} value={value}>
+                {productCategoryLabel(t, value)}
+              </option>
+            ))}
+          </select>
           <input
             className="input"
             value={search}
@@ -207,22 +278,38 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
           <label>
             {t("suppliers.productFormCategory")}
             <select value={draft.category} onChange={(e) => setDraft((prev) => ({ ...prev, category: e.target.value }))}>
-              {PRODUCT_CATEGORY_OPTIONS.map((value) => (
-                <option key={value || "empty"} value={value}>
-                  {value || "-"}
-                </option>
-              ))}
+              {categoryOptions("-")}
             </select>
           </label>
           <button type="submit">{t("suppliers.productFormCreate")}</button>
         </form>
       ) : null}
 
-      <p className="muted">{t("products.count", { shown: visible.length, total: products.length })}</p>
+      <p className="muted">
+        {t("products.count", { shown: visible.length, total: products.length })}
+        {uncategorized ? ` · ${t("products.uncategorizedHint", { count: uncategorized })}` : ""}
+      </p>
+      {selected.size ? (
+        <div className="products-bulk">
+          <strong>{t("products.selected", { count: selected.size })}</strong>
+          <select value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)} aria-label={t("suppliers.tableCategory")}>
+            {categoryOptions(t("products.bulkNone"))}
+          </select>
+          <button type="button" className="btn btn-primary" disabled={bulkSaving} onClick={() => void applyBulkCategory()}>
+            {bulkSaving ? "..." : t("products.bulkApply")}
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => setSelected(new Set())}>
+            {t("products.bulkClear")}
+          </button>
+        </div>
+      ) : null}
       <div className="sheet-wrap">
         <table className="sheet-table">
           <thead>
             <tr>
+              <th className="products-check">
+                <input type="checkbox" checked={allVisibleSelected} onChange={toggleVisible} aria-label={t("products.selectVisible")} />
+              </th>
               <th>{t("products.colSupplier")}</th>
               <th>{t("suppliers.tableSku")}</th>
               <th>{t("suppliers.tableProduct")}</th>
@@ -233,15 +320,18 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={5}>{t("suppliers.loadingProducts")}</td>
+                <td colSpan={6}>{t("suppliers.loadingProducts")}</td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={5}>{t("suppliers.emptyProducts")}</td>
+                <td colSpan={6}>{t("suppliers.emptyProducts")}</td>
               </tr>
             ) : (
               visible.map((item) => (
                 <tr key={item.id} className={item.active ? undefined : "muted"}>
+                  <td className="products-check">
+                    <input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label={item.name} />
+                  </td>
                   <td>{item.supplier_name ?? "-"}</td>
                   <td>{item.supplier_sku || "-"}</td>
                   <td>{item.name}</td>
@@ -253,11 +343,7 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
                         disabled={savingId === item.id}
                         onChange={(e) => void saveCategory(item, e.target.value)}
                       >
-                        {PRODUCT_CATEGORY_OPTIONS.map((value) => (
-                          <option key={value || "empty"} value={value}>
-                            {value || "-"}
-                          </option>
-                        ))}
+                        {categoryOptions("-")}
                       </select>
                       {savingId === item.id ? <span className="muted">...</span> : null}
                     </div>

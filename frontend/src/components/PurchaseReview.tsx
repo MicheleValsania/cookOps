@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { documentIssue, isOwnCompanyName, lineIssue, otherCharges, type PurchaseLine } from "../lib/purchaseChecks";
+import { productCategoryLabel } from "../lib/categories";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -283,7 +284,7 @@ export function PurchaseReview({ payload, onChange, categories, ownNames, t, not
                       <select className="table-input" value={text(line.product_category)} onChange={(e) => setLineField(idx, "product_category", e.target.value)}>
                         {categories.map((value) => (
                           <option key={value || "empty"} value={value}>
-                            {value || "-"}
+                            {productCategoryLabel(t, value) || "-"}
                           </option>
                         ))}
                       </select>

@@ -3927,3 +3927,29 @@ p.cleaning-warning {
 .labels-register {
   grid-column: 1 / -1;
 }
+
+.products-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+.products-bulk select {
+  width: auto;
+  min-width: 200px;
+}
+
+.products-check {
+  width: 34px;
+  text-align: center;
+}
+
+.products-check input {
+  width: auto;
+}

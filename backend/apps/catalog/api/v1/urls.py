@@ -1,7 +1,12 @@
 ﻿from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from apps.catalog.api.v1.views import SupplierProductCatalogViewSet, SupplierProductViewSet, SupplierViewSet
+from apps.catalog.api.v1.views import (
+    SupplierProductBulkCategoryView,
+    SupplierProductCatalogViewSet,
+    SupplierProductViewSet,
+    SupplierViewSet,
+)
 
 
 router = DefaultRouter()
@@ -13,6 +18,7 @@ urlpatterns = [
         SupplierProductCatalogViewSet.as_view({"get": "list"}),
         name="supplier-products-catalog",
     ),
+    path("supplier-products/bulk-category/", SupplierProductBulkCategoryView.as_view(), name="supplier-products-bulk-category"),
     path(
         "suppliers/<uuid:supplier_id>/products/",
         SupplierProductViewSet.as_view({"get": "list", "post": "create"}),
