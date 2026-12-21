@@ -24,13 +24,19 @@ export function normalizeReferenceToken(value: unknown): string {
   return normalizeDocumentToken(value).replace(/[^a-z0-9]/g, "");
 }
 
-/** The invoice number of an extraction: its own field, or "facture …" / "invoice …" in its notes. */
+/**
+ * The invoice number of an extraction: its own field, or "facture …" / "invoice …" in its notes.
+ * "n°", "no", "numéro" or "#" may stand before the number, and the number has at least one digit:
+ * "facture n° FA2026-9" gives "FA2026-9" (it gave "n"), "facture du 12/12" gives nothing (it gave "du").
+ */
 export function extractInvoiceReferenceFromPayload(payload: Record<string, unknown>): string {
   const direct = String(payload.invoice_number ?? payload.invoice_reference ?? "").trim();
   if (direct) return direct;
   const notes = String(payload.notes ?? payload.note ?? "").trim();
   if (!notes) return "";
-  const match = notes.match(/\b(?:facture|invoice)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]*)/i);
+  const match = notes.match(
+    /\b(?:facture|invoice)\s*(?:(?:n|no|num(?:[ée]ro)?|number)\s*[°º.]?\s*|#\s*)?[:#-]?\s*([A-Z0-9/-]*\d[A-Z0-9/-]*)/i
+  );
   return match?.[1] ?? "";
 }
 
