@@ -13,10 +13,12 @@ Up to date on 20/12/2026. Older documents are in `archive/` (history only).
 - `railway_deploy.md` — services, variables, invoice reception, team e-mails, crons.
 - `backup_restore.md` — nightly database backup to Drive and how to restore it.
 - `traccia_merge.md` — the kitchen app (former Traccia backend) inside CookOps.
+- `tracciabilita_guida.md` — how the kitchen traces sensitive products with Traccia and CookOps: photo at reception, origin lot on internal labels, register (Italian, draft).
 
 **Development**
 - `frontend-roadmap.md` — frontend checks before a PR and frontend plan.
 - `CODEX_RULES.md` — backend coding conventions.
 - `internal-products.md` — internal preparations in recipes and the ingredients list of the service (Italian).
+- `tracciabilita_piano.md` — work plan for the traceability of sensitive products, decisions of 21–22/12/2026 (Italian).
 
 Plans and decisions of the current work (inventory, labels, purchases…) are in the claude.ai project docs, not here.
