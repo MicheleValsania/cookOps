@@ -1,133 +1,123 @@
-# Tracciabilità dei prodotti sensibili — piano di lavoro
+# Tracciabilità delle derrate — piano di lavoro
 
-Stato al 22/12/2026. Decisioni prese con lo chef il 21–22/12/2026. Documento di lavoro (italiano).
-La procedura per la cucina è in `tracciabilita_guida.md`.
+Stato al 22/12/2026. Decisioni con lo chef del 21–22/12/2026, integrate con la revisione
+«tracciabilita_revisione_GBPH» (22/12/2026). Documento di lavoro (italiano).
+Procedura per gli utenti: `tracciabilita_guida.md` (generale, con il caso Les Tournels in allegato).
 
 ## 1. Obiettivo
 
-Poter rispondere in pochi minuti, per un prodotto sensibile, a tre domande:
+Ricostruire in pochi minuti, per un lotto: fornitore e documenti, punti vendita raggiunti, preparazioni,
+periodi di possibile utilizzo, esito. Valido per un ristorante singolo e per centri multisito.
+Il collegamento è **lotto ↔ periodo e luogo di utilizzo**, non lotto ↔ piatto. In caso di dubbio si include.
 
-1. **Richiamo** (RappelConso, fornitore, DDPP): «abbiamo ricevuto il lotto X? quando, da chi? dove è finito?»
-2. **Indagine** (intossicazione, reclamo): «quali lotti erano in uso il giorno D?»
-3. **Controllo**: mostrare il registro dei lotti, le foto delle etichette, le date.
-
-Non si cerca il collegamento piatto ↔ lotto: in ristorante non è realistico e non è richiesto.
-Il collegamento è **lotto ↔ periodo di utilizzo**, dato dalle etichette interne.
+Principio: **semplificare la raccolta senza diminuire l'affidabilità** (un gesto al ricevimento, un tocco
+all'etichetta interna; i controlli al responsabile).
 
 ## 2. Decisioni
 
 | Tema | Decisione |
 |---|---|
-| Perimetro | Pesce, crostacei, molluschi; carni e pollame (anche macinate); latticini freschi, uova, formaggi a latte crudo; gli stessi prodotti surgelati; i prodotti congelati in casa. Il resto è coperto dalle fatture. Verdure surgelate: facoltative. |
-| Foto | **Al ricevimento**, da Traccia (Capture), una sola persona. Non più al prelievo né su WhatsApp. |
-| Canale | Traccia → **CookOps direttamente**. Drive resta solo come import occasionale (foto fatte fuori da Traccia). |
-| Utilizzo | L'**etichetta interna** (apertura, sottovuoto, congelazione, decongelazione) porta il lotto di origine, proposto da Traccia (il più vecchio aperto preselezionato, FIFO). |
-| Congelazione in casa | L'etichetta FREEZE crea un **lotto interno** e registra la **temperatura di fine ciclo** dell'abbattitore, annotata a mano. Fuori norma → non conformità. |
-| Riconciliazione etichette ↔ fatture | **Si abbandona.** Il «passo indietro» (fornitore) è già coperto dalle fatture in Acquisti; il collegamento al fornitore si fa dal nome letto sull'etichetta. |
-| Molluschi vivi | Data «terminato» obbligatoria: l'etichetta sanitaria va tenuta 60 giorni dopo. |
-| Fine di un lotto | Non obbligatoria (tranne molluschi). Il periodo di utilizzo si chiude al primo di: «terminato» (casella facoltativa «ultimi pezzi» alla stampa), lotto più recente dello stesso prodotto scelto (FIFO), DLC. Un lotto aperto troppo a lungo è l'errore nella direzione sicura. |
-| Lotti scaduti | Non più proposti dal giorno dopo la DLC (ora di Parigi); visibili da «altri lotti» con avviso; usati comunque → non conformità. DDM: sempre proposti, con avviso dopo la data (salvo regola diversa del PMS). |
+| Documenti | Tutte le derrate tracciate dai documenti (bolle **e** fatture; fornitore, prodotto, quantità, date, riferimenti). Non si presume che le fatture bastino: il registro collega bolla e lotto quando possibile. |
+| Prodotti sensibili | **Elenco configurabile** per esercizio, motivato dall'analisi dei rischi (base: pesce/molluschi, carni, latticini freschi e uova, gli stessi surgelati, congelati/sottovuoto in proprio; se pertinenti IV gamma, germogli, preparazioni refrigerate). |
+| Foto | Una foto leggibile **per lotto** al ricevimento, da Traccia (Capture) inviata **a CookOps** (Drive solo come import occasionale). |
+| Multisito | Ricevimento centrale → **trasferimento** dei lotti ai punti (Traccia). Un lotto può essere in più punti; la chiusura in un punto non lo chiude negli altri. |
+| Utilizzo | L'etichetta interna porta i lotti di origine (più lotti possibili), proposti in ordine **FEFO** (FIFO a parità di scadenza) tra quelli **del punto**; l'operatore conferma il lotto fisico. |
+| Fine lotto | **Nessuna chiusura automatica** per selezione di un lotto più recente: l'app chiede di verificare. Chiusura per conferma («ultimi pezzi», «terminato»), esiti distinti: consumato, eliminato, restituito. |
+| DLC | Oltre DLC il lotto **è bloccato**: non proposto, non utilizzabile, nessun bypass. Correzione di una DLC letta male solo dal responsabile, con prova e storico. |
+| DDM | Proposto con avviso; verifica di integrità e conservazione. Non equiparata alla DLC. |
+| Lotto mancante | Identificabile → lotto **provvisorio** con prova, da regolarizzare. Identità/provenienza non verificabili → prodotto **isolato**. Non si stampa «senza lotto» per un prodotto sensibile. |
+| Molluschi bivalvi vivi | Etichetta sanitaria **originale** conservata ≥ 60 giorni (853/2004, all. III, sez. VII, cap. VII), per prudenza dalla fine del sacco; la foto è prova aggiuntiva. «Terminato» obbligatorio. |
+| Congelazione | Lotto interno collegato all'origine; prodotto, data, inizio/fine ciclo, temperatura al cuore, durata, conservazione; fuori norma → non conformità. |
+| Decongelazione | Lotto congelato collegato; inizio, modalità, nuova data limite validata. |
+| Dati | Osservati e dedotti distinti; storico di ogni correzione (chi, quando, fonte, prima/dopo, motivo). Nessuna quantità residua inventata. |
+| Riconciliazione etichette ↔ fatture | **Abbandonata** come lavoro manuale (pagina #96). Il collegamento ai documenti si fa da fornitore, data e bolla. |
+| Continuità | Procedura cartacea/offline e reinserimento con data originale. |
 
-Da confermare nel PMS (non verificato su testo in questa sessione): durata di conservazione dei dati per le
-altre categorie, soglia e tempi dell'abbattitore, durata massima dei prodotti congelati in casa.
+Parametri da fissare nel PMS di ogni esercizio (non nel codice): elenco sensibili, durate di conservazione,
+soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
-## 3. Cosa esiste già
+## 3. Cosa esiste già (verificato nel codice il 21–22/12/2026)
 
-- **Traccia, Capture** (`traccia/mobile/src/screens/CaptureScreen.tsx`): foto in serie, inviate a
-  `CaptureLabelView` (`backend/apps/traccia/views.py`), che le carica **su Drive** e crea un `Asset` senza lotto.
-- **Import Drive** in CookOps (`DriveAssetImportView`, `services/drive_importer.py`): scarica fino a 80 foto
-  e le fa leggere all'AI **dentro la richiesta** → oltre i 120 s di gunicorn, worker ucciso
-  (log Railway 21/12/2026 22:21, «WORKER TIMEOUT»). Il pulsante oggi non funziona.
-- **Lettura AI** (`services/claude_extractor.py`): prodotto, fornitore, lotto, DLC, data di produzione,
-  conservazione, allergeni, peso. **Mancano**: bollo sanitario (ovale «FR xx.xxx.xxx CE»), paese d'origine,
-  zona FAO e metodo per il pesce, distinzione DLC / DDM, categoria.
-- **Lotti** (`traccia.models.Lot`): stato `DRAFT` → validato → `ACTIVE`; `origin_lots` (lotti derivati).
-  Traccia propone solo i lotti `ACTIVE`: oggi un lotto non validato in ufficio non si può scegliere.
-- **Etichette** (#84, #85, #93): tipi `VACUUM`, `FREEZE`, `THAW`, `OPENING`, `TAKEAWAY`; il modello può
-  creare un lotto di produzione (`LJDP-AAMMGG-NN`) collegato ai lotti di origine; le origini sono già
-  stampate («Origine : …», browser e ZPL).
-- **Traccia, Etichette** (`LabelsScreen.tsx`): scelta del lotto di origine possibile, ma «senza lotto» è il
-  valore predefinito e serve una ricerca digitata. Un solo lotto di origine per stampa.
-- **Non conformità** (`NonConformityWorkspace`) e **registro etichette** in CookOps.
-- **Pagina di riconciliazione** (`TraceabilityReconciliationWorkspace`, #96): da togliere (passo 7).
+- **Traccia › Capture** (`traccia/mobile/src/screens/CaptureScreen.tsx`) → `CaptureLabelView`
+  (`backend/apps/traccia/views.py`): foto caricata **su Drive**, `Asset` senza lotto.
+- **Import Drive** (`DriveAssetImportView`, `services/drive_importer.py`): fino a 80 foto lette dall'AI dentro
+  la richiesta → oltre i 120 s di gunicorn (log Railway 21/12 22:21, «WORKER TIMEOUT»). Non funziona.
+- **Lettura AI** (`services/claude_extractor.py`): prodotto, fornitore, lotto, DLC, produzione, conservazione,
+  allergeni, peso. **Mancano**: bollo sanitario, paese d'origine, zona FAO / metodo, tipo di data (DLC/DDM),
+  categoria, livello di certezza per campo.
+- **Lotti** (`traccia.models.Lot`): `DRAFT` → validato → `ACTIVE`, `TRANSFORMED`, `CONSUMED`, `DISCARDED`;
+  `origin_lots`; **un lotto appartiene a un solo sito**. Traccia propone solo lotti `ACTIVE`.
+  La creazione unisce già un lotto con lo stesso numero del fornitore (`views.py`, ~riga 1110).
+- **Etichette** (#84, #85, #93): tipi `VACUUM`, `FREEZE`, `THAW`, `OPENING`, `TAKEAWAY`; lotto di produzione
+  collegato alle origini; origini stampate (browser e ZPL). **La stampa rifiuta un lotto di origine di un altro
+  sito** (`traccia/labels.py`, `origin_lot_other_site`).
+- **Traccia › Etichette** (`LabelsScreen.tsx`): un lotto di origine, facoltativo, ricerca digitata.
+- **Non conformità** (`NonConformityWorkspace`), **registro etichette**, report lotti CSV/PDF
+  (`LotReportCsvView`, `LotReportPdfView`).
+- Esistono **due modelli `Lot`** (`apps/traccia`, `apps/inventory`) e `StockPoint` / `InventorySector`.
 
-Da chiarire nel passo 1: esistono due modelli `Lot` (`apps/traccia` e `apps/inventory`) e due percorsi
-foto → lotto (asset Traccia / documento `label_capture` di CookOps). Il piano usa `traccia.Lot`.
+## 4. Passi
 
-## 4. Passi (una PR ciascuno, in quest'ordine)
+### 0. Matrice requisiti (prima di scrivere codice)
+- Per ogni requisito della sezione 2: implementazione attuale (Traccia, CookOps, Fiches), lacuna, test.
+- Decidere il **modello multisito**: punti vendita come `Site` distinti (servono trasferimenti tra siti e una
+  regola diversa da `origin_lot_other_site`) o come zone di un sito (`StockPoint`)? Verificare come è
+  configurato oggi Les Tournels.
+- Mappare gli stati richiesti su `LotStatus` esistente (aggiungere al massimo «da verificare» e «bloccato»),
+  senza duplicare entità; chiarire il ruolo di `inventory.Lot`.
+- Verificare isolamento multi-tenant e autorizzazioni (chi corregge una DLC, chi chiude un lotto).
 
 ### 1. La foto crea il lotto subito
-- Capture invia la foto a CookOps (senza Drive): documento `label_capture` + lotto creato subito,
-  con foto, sito, data, autore. Stato utilizzabile da Traccia subito (non più bloccato dalla validazione).
-- La lettura AI avviene **in background** e completa il lotto (prodotto, fornitore, lotto, DLC/DDM,
-  origine, bollo, categoria). L'ufficio corregge dopo, non prima.
-- Schema di estrazione: aggiungere bollo sanitario, paese d'origine, zona FAO / metodo, tipo di data
-  (DLC / DDM), categoria del perimetro.
-- Regola in cucina: **una foto per lotto** (più colli con lo stesso numero di lotto = una foto; nel
-  dubbio, una foto per collo). Quindi due foto dello stesso lotto (stesso sito, fornitore e numero di
-  lotto) devono dare **un solo lotto** con due foto, non due lotti. Oggi la creazione dei lotti unisce
-  già un lotto con lo stesso numero del fornitore (`traccia/views.py`, intorno alla riga 1110): da
-  riusare e verificare.
-- Verificare: una foto → lotto proponibile in Traccia in meno di un minuto; foto illeggibile → lotto con
-  foto e campi vuoti, segnalato nel registro; due foto dello stesso lotto → un lotto.
+- Capture → CookOps (senza Drive): documento + lotto subito, con foto, sito, autore, ora.
+- Lettura AI **in background**; campi incerti «da verificare»; schema esteso (sezione 3).
+- Due foto dello stesso lotto → un lotto con due foto.
+- Lotto provvisorio (identificabile, dati incompleti) e prodotto isolato.
+- Test: foto → lotto proponibile in < 1 min; foto illeggibile; due foto stesso lotto; origine sconosciuta.
 
 ### 2. Import Drive senza timeout
-- L'import crea i documenti e risponde subito; la lettura AI passa dalla stessa coda del passo 1.
-- Verificare: 80 foto → risposta in pochi secondi, letture completate dopo.
+- Risposta immediata; lettura nella stessa coda del passo 1. Test: 80 foto.
 
-### 3. Traccia propone il lotto di origine
-- Il modello di etichetta è legato a un prodotto acquistato o a una categoria del perimetro.
-- Alla stampa: elenco dei soli lotti aperti di quel prodotto/categoria, con foto; **il più vecchio
-  preselezionato**; un tocco per sceglierne un altro; più lotti possibili (es. terrina).
-- Modelli sensibili: il lotto non è facoltativo; senza lotto si stampa «lotto non registrato» e il
-  registro lo segnala da completare.
-- Modelli non sensibili: nessuna sezione lotto.
-- Casella **«ultimi pezzi di questo lotto»** (facoltativa; per i molluschi richiesta): registra
-  «terminato» alla stampa.
-- **Scadenza** — un **filtro al momento della richiesta**, non un processo programmato:
-  - DLC: proposto fino al giorno della DLC compreso (data locale di Parigi, come in #94), poi nascosto;
-  - «altri lotti»: mostra anche scaduti e chiusi, con avviso; conferma di un lotto con DLC superata →
-    non conformità (il filtro fa anche da controllo DLC: spesso sarà una data letta male);
-  - DLC mancante: scadenza di riserva per categoria dalla data di ricevimento (valori dello chef, es.
-    pesce fresco 5 giorni), lotto segnalato da correggere;
-  - DDM: sempre proposto, avviso «DDM superata» (regola da confermare nel PMS);
-  - lotto trasformato (sottovuoto, congelato in casa): il lotto fresco scade, il lotto interno prosegue
-    con la sua DLC secondaria e viene proposto al suo posto (nessuna regola in più).
-- Avvisi «lotti che scadono domani ancora aperti» (processo programmato): utile contro gli sprechi,
-  rimandato.
+### 3. Trasferimenti ai punti vendita
+- Traccia › Trasferimento: destinazione + lotti (FEFO, foto) → presenza del lotto nel punto.
+- Chiusura per punto; chiusura globale quando chiuso ovunque o per esito esplicito.
+- Test: lotto trasferito in due punti; chiuso in uno solo.
 
-### 4. Etichetta FREEZE e abbattitore
-- Campo «temperatura a fine ciclo» (e ora di inizio, facoltativa) alla stampa FREEZE, inserito a mano.
-- Soglia nel modello (predefinita −18 °C, da confermare nel PMS); fuori soglia → non conformità.
-- Registro dei cicli di abbattimento in CookOps (dalle etichette FREEZE).
-- `THAW`: il lotto di origine proposto è il lotto interno del congelato.
+### 4. Lotto di origine all'etichetta
+- Modello legato a prodotto o categoria; proposta dei lotti **del punto**, FEFO preselezionato, conferma.
+- Più lotti di origine; «ultimi pezzi»; richiesta di verifica sul lotto più vecchio ancora aperto.
+- DLC: filtro al momento della richiesta (data locale, come #94); oltre DLC non proponibile né selezionabile;
+  correzione DLC dal responsabile con storico. DDM: avviso. DLC assente: lotto «da verificare».
+- Lotto assente: foto immediata → provvisorio; altrimenti isolamento. Niente stampa senza lotto per i sensibili.
+- Test: lotti sovrapposti; DLC errata da OCR; DLC realmente superata; DDM superata; multi-lotto.
 
-### 5. Registro dei lotti (CookOps › Tracciabilità)
-- Una riga per lotto: ricevuto il, fornitore, prodotto, categoria, lotto, DLC/DDM, origine, bollo, foto,
-  etichette interne collegate, stato (aperto / terminato).
-- Ricerca per lotto, bollo, prodotto, fornitore, periodo. «Lotti in uso il giorno D».
-- Periodo di utilizzo **calcolato** (non uno stato aggiornato da un processo): dalla prima etichetta
-  interna (o dal ricevimento) al primo di «terminato», lotto più recente dello stesso prodotto, DLC.
-- «Terminato»: obbligatorio per i molluschi (scadenza dei 60 giorni calcolata; sacchi aperti da qualche
-  giorno segnalati), facoltativo per il resto.
-- Più avanti: l'inventario potrebbe chiudere i lotti che non risultano più in stock (idea, non nel piano).
-- Surgelati: età dei lotti aperti (segnale oltre una soglia).
-- Esportazione PDF per un controllo.
+### 5. Congelazione e decongelazione
+- FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.
+- THAW: lotto congelato, inizio, modalità, data limite validata.
+- Registro dei cicli. Test: congelazione e decongelazione, fuori soglia.
 
-### 6. Pulizia dati e conservazione
-- Durata di conservazione per categoria (dal PMS); eliminazione o archiviazione automatica delle foto
-  scadute (non prima dei 60 giorni per i molluschi).
+### 6. Registro, richiamo, non conformità
+- Registro dei lotti (osservato / dedotto), ricerca per lotto, bollo, prodotto, fornitore, periodo, punto.
+- Richiamo: punti, periodi, preparazioni; blocco; esito documentato. «Lotti in uso il giorno D».
+- Non conformità: gravità, isolamento, azione, responsabile, verifica, chiusura.
+- Storico delle correzioni. Esportazione PDF/CSV. Molluschi: scadenza dei 60 giorni.
+- Test: richiamo con lotto trasferito e trasformato; ripristino da copia di sicurezza.
 
-### 7. Togliere la riconciliazione etichette ↔ fatture
-- Pagina `#traceability-reconciliation`, pulsanti «Ouvrir le rapprochement», decisioni
-  (`/integration/reconciliation-decisions/`) e colonne del Report che le leggono.
-- Non riguarda la pagina «Rapprochements» bolle ↔ fatture degli Acquisti.
+### 7. Continuità e conservazione
+- Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).
+- Durate di conservazione per categoria dalla configurazione; archiviazione; esportazione leggibile.
 
-### 8. Guida e formazione
-- Aggiornare `tracciabilita_guida.md` a ogni passo (stato «disponibile»); versione francese per la cucina.
+### 8. Togliere la riconciliazione etichette ↔ fatture
+- Pagina `#traceability-reconciliation`, «Ouvrir le rapprochement», decisioni di riconciliazione e colonne del
+  Report che le leggono. Non riguarda «Rapprochements» bolle ↔ fatture degli Acquisti.
+
+### 9. Guida e formazione
+- Aggiornare `tracciabilita_guida.md` a ogni passo; versione francese; documentazione PMS.
+
+Regola per tutti i passi: **nessuna modifica al database di produzione né migrazione senza approvazione**;
+ogni PR descrive impatti e migrazioni.
 
 ## 5. Domande aperte
-- Conservazione: quanto tenere foto e registro per le categorie diverse dai molluschi?
-- Abbattitore: soglia, tempo massimo del ciclo, durata massima dei congelati (PMS).
-- Giorni di riposo di chi riceve: chi fa le foto, e con quale telefono/accesso?
-- Verdure surgelate nel perimetro: sì o no?
+- Modello multisito (passo 0).
+- Parametri PMS: elenco sensibili, conservazione, congelazione/decongelazione.
+- Chi può correggere una DLC o chiudere un lotto (ruoli).
+- Giorni di riposo dell'addetto al ricevimento: accessi e telefono.

@@ -13,7 +13,7 @@ Up to date on 20/12/2026. Older documents are in `archive/` (history only).
 - `railway_deploy.md` — services, variables, invoice reception, team e-mails, crons.
 - `backup_restore.md` — nightly database backup to Drive and how to restore it.
 - `traccia_merge.md` — the kitchen app (former Traccia backend) inside CookOps.
-- `tracciabilita_guida.md` — how the kitchen traces sensitive products with Traccia and CookOps: photo at reception, origin lot on internal labels, register (Italian, draft).
+- `tracciabilita_guida.md` — traceability of foodstuffs with Traccia and CookOps, for any restaurant or multi-site operation: reception photo, transfers, origin lot on internal labels, register, recalls; Les Tournels as an annex (Italian, draft).
 
 **Development**
 - `frontend-roadmap.md` — frontend checks before a PR and frontend plan.

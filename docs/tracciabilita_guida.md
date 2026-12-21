@@ -1,119 +1,218 @@
-# Guida — tracciabilità dei prodotti sensibili con Traccia e CookOps
+# Guida — tracciabilità delle derrate con Traccia e CookOps
 
-Per: chi riceve la merce, i cuochi, lo chef e l'ufficio. Versione del 22/12/2026 (bozza da rileggere).
+Per: chi riceve la merce, chi gestisce il magazzino, i cuochi, il responsabile (chef, qualità, ufficio).
+Vale per un ristorante singolo o per un centro di ristorazione con più punti vendita.
+Versione del 22/12/2026, bozza da rileggere. L'allegato A descrive un caso concreto (Les Tournels).
 
-> Questa è la procedura prevista per la stagione 2027. Le parti segnate **[in arrivo]** non sono ancora
-> nelle app: il piano di lavoro è in `tracciabilita_piano.md`. Le parti segnate **[oggi]** funzionano già.
+> **Stato delle funzioni.** Le parti segnate **[oggi]** funzionano già; quelle segnate **[in arrivo]** sono
+> previste dal piano di lavoro (`tracciabilita_piano.md`) e non sono ancora nelle app.
+>
+> **Non è un PMS.** Elenchi, durate, soglie e temperature citati qui sono **parametri da fissare nel Plan
+> de Maîtrise Sanitaire** dell'esercizio, sulla base del GBPH applicabile e dell'analisi dei rischi.
+> Dove la guida indica un valore, è un esempio da confermare.
 
-## Perché lo facciamo
+## 1. A cosa serve
 
-Se un fornitore richiama un lotto, o se un cliente si sente male, dobbiamo poter dire **in pochi minuti**:
-abbiamo ricevuto quel lotto? quando? l'abbiamo usato, e in quali giorni?
-Non serve sapere in quale piatto è finito ogni pezzo: basta sapere **quando** il lotto era in uso.
+In caso di **richiamo** di un lotto, di **reclamo** o di **intossicazione**, o durante un **controllo**,
+l'esercizio deve poter ricostruire in pochi minuti:
 
-## Quali prodotti
+- **da chi** ha ricevuto un prodotto, quando, con quale lotto e con quali documenti;
+- **dove** è andato (punto vendita, preparazioni) e **in quale periodo** poteva essere in uso;
+- che cosa ne è stato fatto (usato, trasformato, eliminato, restituito).
 
-Solo i prodotti sensibili, freschi o surgelati:
+Non si pretende di collegare ogni singolo piatto a un lotto: si ricostruiscono le **finestre di possibile
+utilizzo**. In caso di dubbio si include, non si esclude.
 
-- **pesce, crostacei, molluschi** (ostriche, cozze, vongole…)
-- **carni e pollame**, anche macinate
-- **latticini freschi, uova, formaggi a latte crudo**
-- **tutto ciò che congeliamo noi** con l'abbattitore
+## 2. Principi
 
-Scatolame, secco, ortofrutta, pane, frites: **niente foto**, basta la fattura.
+1. **Tutte le derrate** sono tracciate dai documenti (bolle di consegna, fatture: fornitore, prodotto,
+   quantità, date, riferimenti). I **prodotti sensibili** hanno in più una tracciabilità rafforzata per lotto.
+2. **Una foto per lotto al ricevimento**, leggibile; più immagini se l'etichetta non sta in una.
+3. Il **lotto di origine** segue il prodotto: trasferimenti tra punti, etichette interne, trasformazioni.
+4. **Si registra ciò che si osserva.** L'app distingue ciò che è stato visto (foto, conferma) da ciò che
+   è dedotto (periodo di probabile utilizzo). Un'etichetta stampata non prova da sola l'utilizzo.
+5. **Nessuna correzione silenziosa**: ogni correzione indica chi, quando, prima/dopo e perché.
+6. **Rotazione FEFO**: si usa prima ciò che scade prima; a parità di scadenza, il più vecchio (FIFO).
+7. **Semplice in cucina, completo nel registro**: un gesto al ricevimento, un tocco all'etichetta interna;
+   i controlli li fa il responsabile.
 
-## In tre momenti
+Ruoli delle app: **Traccia** sul telefono/tablet in cucina e al ricevimento (foto, etichette, controlli);
+**CookOps** per registro, supervisione, documenti e richiami; **Fiches Recettes** per ricette, ingredienti e
+processi.
 
-| Quando | Chi | Cosa | Dove |
+## 3. Quali prodotti (da configurare)
+
+L'elenco dei **prodotti sensibili** è un parametro dell'esercizio, motivato dall'analisi dei rischi
+**[in arrivo: elenco configurabile]**. Base suggerita:
+
+- pesce, crostacei, molluschi (i **molluschi bivalvi vivi** hanno regole proprie, sezione 7);
+- carni e pollame, comprese le carni macinate;
+- latticini freschi, uova, formaggi a latte crudo;
+- gli stessi prodotti **surgelati**;
+- tutto ciò che l'esercizio **congela** o **sottovuota** in proprio;
+- se pertinenti: vegetali pronti al consumo (IV gamma), germogli, preparazioni refrigerate acquistate.
+
+Per gli altri prodotti (scatolame, secco, ortofrutta non pronta, pane…) bastano i documenti.
+
+## 4. I momenti e chi li fa
+
+| Momento | Chi | Cosa | Dove |
 |---|---|---|---|
-| Ricevimento | chi riceve | una foto dell'etichetta | Traccia › Capture |
-| Apertura, sottovuoto, congelazione, decongelazione | il cuoco | l'etichetta interna, con il lotto di origine | Traccia › Etichette |
-| Ogni giorno / su richiesta | chef, ufficio | controllo del registro | CookOps › Tracciabilità |
+| Ricevimento | addetto al ricevimento | controllo merce + foto di ogni lotto sensibile | Traccia › Capture |
+| Distribuzione ai punti (multisito) | magazzino centrale | trasferimento dei lotti verso il punto | Traccia **[in arrivo]** |
+| Apertura, sottovuoto, congelazione, decongelazione | cuoco | etichetta interna con lotto di origine | Traccia › Etichette |
+| Fine lotto, eliminazione | cuoco / responsabile | conferma | Traccia / CookOps **[in arrivo]** |
+| Controllo quotidiano, richiami | responsabile | anomalie, registro, esportazione | CookOps › Tracciabilità **[in arrivo]** |
 
 ---
 
-## 1. Al ricevimento — chi riceve la merce
+## 5. Al ricevimento
 
-Per **ogni lotto** di prodotto sensibile (una foto per numero di lotto), prima di metterlo in cella:
+Dopo i controlli abituali (temperatura, integrità, date, documenti), per **ogni lotto** di prodotto sensibile:
 
 1. Apri **Traccia › Capture** **[oggi]**.
-2. Fotografa l'**etichetta** del prodotto: si devono leggere **lotto**, **data** (DLC o DDM), **fornitore**
-   e, se c'è, il **bollo sanitario** (l'ovale «FR xx.xxx.xxx CE»). Una foto nitida, etichetta intera,
-   senza riflessi. Se l'etichetta è su due lati, due foto.
-3. Fatto. Il lotto compare in Traccia dopo pochi secondi; i dati li legge l'app **[in arrivo]**.
+2. Fotografa l'**etichetta**: devono leggersi **prodotto**, **lotto**, **data** (DLC o DDM), **fornitore** e,
+   se presente, il **bollo sanitario** (ovale «FR xx.xxx.xxx CE» o equivalente). Foto nitida, etichetta intera,
+   senza riflessi; più foto se serve.
+3. Il lotto compare in Traccia subito; i dati vengono letti dall'app e restano **«da verificare»** finché
+   sono incerti **[in arrivo]**.
 
-**Surgelati**: fotografa l'etichetta **del cartone**. Dopo la foto il cartone si può buttare.
-**Molluschi vivi**: fotografa l'**etichetta sanitaria** del sacco o della cassetta. Si tiene comunque l'etichetta
-fino a fine sacco (vedi punto 3).
-**Più colli con lo stesso numero di lotto**: una foto sola.
-**Stesso prodotto, numeri di lotto diversi** (es. due cartoni di gamberi con lotti diversi): una foto per ciascun lotto.
-**Nel dubbio** (numero di lotto non visibile senza aprire): fotografa ogni collo. Una foto in più non crea problemi.
-**Giorno di riposo**: chi riceve al tuo posto fa la stessa cosa con lo stesso telefono o il proprio accesso.
+- **Più colli con lo stesso numero di lotto**: una foto sola.
+- **Stesso prodotto, lotti diversi**: una foto per lotto.
+- **Nel dubbio** (lotto non visibile senza aprire): una foto per collo. Due foto dello stesso lotto danno
+  comunque un solo lotto nel registro **[in arrivo]**.
+- **Surgelati**: foto dell'etichetta del cartone prima di riporlo.
+- **Bolla di consegna**: si archivia come oggi (Acquisti); il registro la collega al lotto quando possibile.
 
-> Non si fotografa più al prelievo e non si usa più il gruppo WhatsApp.
+**Lotto non leggibile o assente sull'etichetta**: se il prodotto è identificabile (fornitore, prodotto,
+data, documento), registra il lotto come **provvisorio** con la foto di ciò che c'è e segnala al
+responsabile **[in arrivo]**. Se **provenienza o identità non sono verificabili**, il prodotto si **isola**
+(non si usa) fino a chiarimento.
 
-## 2. All'utilizzo — i cuochi
+## 6. Distribuzione ai punti vendita (centri multisito)
 
-Le etichette interne si fanno come sempre da **Traccia › Etichette** **[oggi]**. Cambia una cosa:
-per i prodotti sensibili l'etichetta porta il **lotto di origine**.
+Se la merce arriva in un **magazzino centrale** e viene poi distribuita, il lotto deve seguire il prodotto
+**[in arrivo]**:
 
-1. Scegli il modello (es. «Filet de daurade sous vide», «Décongelé», «Congelé»).
-2. Traccia mostra i **lotti aperti di quel prodotto**, con la foto; il **più vecchio è già selezionato**
+1. Chi prepara la consegna per un punto apre **Traccia › Trasferimento**, sceglie il **punto di destinazione**
+   e i **lotti** consegnati (proposti in ordine FEFO, con foto).
+2. Conferma. Il lotto risulta presente **anche** nel punto di destinazione, che lo vedrà proposto alle
+   proprie etichette interne.
+3. Un lotto può essere in più punti contemporaneamente; **finire il lotto in un punto non lo chiude negli
+   altri**.
+
+Per un ristorante singolo questo passaggio non esiste.
+
+## 7. All'utilizzo — etichette interne
+
+Le etichette interne si fanno da **Traccia › Etichette** **[oggi]**. Per i prodotti sensibili l'etichetta
+porta il **lotto di origine**:
+
+1. Scegli il modello (es. «Sous vide», «Ouvert», «Congelé», «Décongelé»).
+2. Traccia propone i **lotti disponibili di quel prodotto nel tuo punto**, con la foto, il primo in ordine
+   **FEFO già selezionato** **[in arrivo]**.
+   - **Controlla che sia il lotto che hai in mano** e conferma. È un altro? Tocca quello giusto.
+   - Più prodotti sensibili nella stessa preparazione (es. terrina): selezionali tutti.
+   - Stai prendendo gli **ultimi pezzi**? Spunta **«ultimi pezzi»** **[in arrivo]**.
+3. L'etichetta stampata riporta l'origine («Origine : …») **[oggi]**.
+
+**Il lotto non c'è nell'elenco** (foto dimenticata, trasferimento non registrato): non stampare senza lotto.
+Se il prodotto è identificabile, fai **ora** la foto della sua etichetta (diventa lotto provvisorio) e
+continua; altrimenti **isola** il prodotto e avvisa il responsabile **[in arrivo]**.
+
+### Date limite
+
+- **DLC superata**: il lotto **non viene proposto e non si può usare** **[in arrivo]**. Il prodotto si isola,
+  si elimina e si registra la non conformità.
+- **DLC letta male** dall'app (succede): solo il responsabile la **corregge**, con la foto come prova; la
+  correzione resta nello storico **[in arrivo]**. Non esiste un modo per «forzare» l'uso.
+- **DDM superata** (molti surgelati, prodotti secchi): il lotto resta proposto con l'avviso «DDM superata»;
+  si verificano integrità e conservazione prima dell'uso. Non è una DLC.
+
+### Fine del lotto
+
+- Quando un lotto è finito nel tuo punto, spunta **«ultimi pezzi»** all'ultima etichetta, oppure segnalo
+  **«terminato»** **[in arrivo]**.
+- Usare un lotto più recente **non** chiude da solo il precedente: l'app chiede di **verificare** se il
+  vecchio è finito, eliminato o ancora presente **[in arrivo]**.
+- Eliminazione e restituzione al fornitore si registrano come esiti distinti.
+
+### Congelazione in proprio (abbattitore / cella di surgelazione)
+
+Secondo la procedura validata nel PMS:
+
+1. Prodotto adatto alla congelazione (fresco, ben entro la DLC).
+2. A fine ciclo, misura la **temperatura al cuore**.
+3. Stampa l'etichetta **«Congelé»** e registra **inizio e fine del ciclo** e **temperatura** **[in arrivo]**.
+4. L'etichetta riceve un **lotto interno** collegato al lotto di origine **[oggi]**, con la data limite del
+   PMS.
+5. Temperatura o durata fuori dai valori del PMS: Traccia lo segnala e si apre una non conformità
    **[in arrivo]**.
-   - È quello che stai usando? **Conferma** e stampa.
-   - È un altro? **Tocca la foto giusta**.
-   - Usi due prodotti sensibili (es. terrina)? Selezionane due.
-   - Stai prendendo gli **ultimi pezzi** del lotto? Spunta **«ultimi pezzi»** (facoltativo, aiuta il
-     registro) **[in arrivo]**.
-3. L'etichetta stampata riporta «Origine : …» **[oggi]**.
-
-**I lotti scaduti non vengono proposti** **[in arrivo]**: dal giorno dopo la DLC il lotto sparisce
-dall'elenco. Se il lotto che hai in mano non compare, tocca **«altri lotti»**: vedrai anche quelli scaduti,
-con un avviso. **Un prodotto con DLC superata non si usa**: se confermi comunque un lotto scaduto, si apre
-una non conformità. Spesso è solo una data letta male: avvisa l'ufficio.
-I prodotti con **DDM** (molti surgelati) restano proposti anche dopo la data, con l'avviso «DDM superata».
-
-**Se il lotto non c'è** (foto dimenticata al ricevimento): stampa lo stesso. L'etichetta riporterà
-«lotto non registrato» e l'ufficio completerà il giorno dopo **[in arrivo]**. Non bloccare il servizio.
-
-**Rispetta il FIFO**: si usa prima il lotto più vecchio. È quello che l'app propone. Quando scegli un lotto
-più recente dello stesso prodotto, il precedente viene considerato finito.
-
-### Congelazione con l'abbattitore
-
-1. A fine ciclo, misura la **temperatura al cuore**.
-2. Stampa l'etichetta **«Congelé»** e inserisci la **temperatura** letta **[in arrivo]**.
-3. L'etichetta riceve un **lotto interno** (es. `LJDP-261222-01`) collegato al lotto fresco **[oggi]**.
-4. Se la temperatura non è a norma, Traccia lo segnala e si apre una non conformità **[in arrivo]**.
 
 ### Decongelazione
 
-Stampa l'etichetta **«Décongelé»**: il lotto proposto è quello del congelato (interno o del fornitore)
-**[in arrivo]**.
+Stampa l'etichetta **«Décongelé»** scegliendo il lotto congelato (interno o del fornitore); registra
+**inizio** della decongelazione e modalità (es. in cella positiva); la nuova data limite è quella validata
+nel PMS **[in arrivo]**.
 
-## 3. Molluschi: fine sacco
+## 8. Molluschi bivalvi vivi
 
-Quando un sacco o una cassetta è **finito**, segna **«terminé»** sul lotto **[in arrivo]**: per i molluschi
-è **obbligatorio** (alla stampa, casella «ultimi pezzi»; oppure dal registro). I sacchi ancora aperti dopo
-qualche giorno sono segnalati all'ufficio.
-L'etichetta sanitaria va **conservata 60 giorni** da quel giorno: la foto del ricevimento vale come copia,
-la data di fine la registra l'app.
+- Si **conserva l'etichetta sanitaria originale** di ogni sacco o cassetta per almeno **60 giorni** (reg.
+  CE 853/2004, all. III, sez. VII, cap. VII; per prudenza dalla **fine del sacco**). La foto del ricevimento
+  è una prova in più, **non sostituisce** l'originale.
+- A fine sacco, segna **«terminato»** (obbligatorio): l'app calcola fino a quando conservare l'etichetta
+  **[in arrivo]**. I sacchi ancora aperti dopo qualche giorno sono segnalati al responsabile.
 
-## 4. Controllo — chef e ufficio
+## 9. Controllo — il responsabile
 
 In **CookOps › Tracciabilità** **[in arrivo]**:
 
-- **Ogni giorno**: le foto illeggibili e le etichette «lotto non registrato» da completare.
-- **Richiamo di un lotto**: cerca il numero di lotto o il bollo → ricevuto il, da chi, etichette interne
-  stampate, ancora aperto o terminato.
-- **«Lotti in uso il giorno D»**: per un'indagine o un reclamo.
-- **Surgelati aperti da troppo tempo**: segnale da verificare in freezer.
-- **Esportazione PDF** del registro per un controllo.
+- **Ogni giorno**: dati da verificare (letture incerte, foto illeggibili da rifare), lotti provvisori,
+  lotti da chiudere, non conformità aperte.
+- **Registro dei lotti**: ricevimento, documenti, trasferimenti, etichette interne, trasformazioni, esiti;
+  dati **osservati** e **dedotti** distinti.
+- **Richiamo**: cerca lotto, bollo, prodotto o fornitore → punti vendita, periodi e preparazioni
+  coinvolti. Poi: blocco dei prodotti, valutazione, comunicazioni dovute (autorità, clienti se necessario),
+  esito documentato.
+- **«Lotti in uso il giorno D»** per un'indagine o un reclamo.
+- **Non conformità**: gravità, isolamento, azione, responsabile, verifica e chiusura.
+- **Esportazione** del registro (PDF/CSV) per un controllo.
+- **Prova di richiamo mensile** (consigliata): scegliere un lotto e ricostruirne il percorso; obiettivo
+  interno cinque minuti.
 
-## Domande frequenti
+## 10. Senza rete o senza app
 
-**Devo fotografare anche le verdure surgelate?** Da decidere con lo chef (facoltativo).
-**La foto è venuta male.** Rifalla subito; se il lotto è già creato, l'ufficio vedrà la foto da correggere.
-**Ho stampato senza lotto per sbaglio.** Nessun problema: l'etichetta è segnalata e si completa dopo.
-**Quanto tempo si tengono le foto?** Molluschi: almeno 60 giorni dopo la fine del sacco. Altri prodotti:
-secondo il PMS (da definire).
+Se Traccia non è utilizzabile (rete assente, guasto): **registro cartaceo** di ricevimento e trasferimenti,
+**etichette manuali** con lotto di origine scritto a mano, foto con il telefono da caricare dopo.
+Appena possibile si riportano i dati nelle app **con la data e l'ora originali** **[in arrivo]**.
+
+## 11. Conservazione dei dati
+
+Durate per categoria, accessi, copie di sicurezza e ripristino sono definiti nel PMS e nella configurazione
+dell'esercizio. Minimo noto: etichette dei molluschi vivi, 60 giorni (sezione 8). Le altre durate non vanno
+fissate a caso: verificarle sul GBPH e con il consulente.
+
+## 12. Riferimenti da verificare sui testi in vigore
+
+- GBPH del ristoratore (Ministère de l'Agriculture).
+- Reg. CE 178/2002, artt. 18–19 (tracciabilità, ritiro e richiamo).
+- Reg. CE 852/2004 (igiene, HACCP) e 853/2004 (prodotti di origine animale, molluschi).
+- Reg. UE 931/2011 (informazioni di tracciabilità per alimenti di origine animale): verificarne il campo
+  di applicazione per la ristorazione.
+- Arrêté du 21 décembre 2009 e modifiche; instruction technique DGAL/SDSSA/2018-924 (flessibilità del PMS):
+  verificarne la vigenza.
+- Francia: indicazione dell'origine delle carni servite in ristorazione (décret 2002-1465 e modifiche).
+
+---
+
+## Allegato A — Configurazione: Les Tournels (stagione 2027)
+
+| Parametro | Les Tournels |
+|---|---|
+| Ricevimento | **Centrale**, una persona (sostituta nei giorni di riposo) |
+| Punti vendita | ristorante-pizzeria, snack bar, lounge, crêperie-gelateria |
+| Distribuzione | dal magazzino centrale ai punti (sezione 6) |
+| Etichette interne | stampate in cucina con Traccia, modelli programmati in CookOps |
+| Congelazione in proprio | sì, con abbattitore; temperatura di fine ciclo annotata a mano finora |
+| Metodo 2026 da abbandonare | foto al prelievo dallo stock centrale su un gruppo WhatsApp |
+| Da definire nel PMS | elenco prodotti sensibili (verdure surgelate?), durate di conservazione, soglie e tempi dell'abbattitore, durate dei congelati |
