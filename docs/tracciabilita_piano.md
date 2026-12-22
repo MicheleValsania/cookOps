@@ -241,6 +241,9 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
 ### 9. Guida e formazione
 - Aggiornare `tracciabilita_guida.md` a ogni passo; versione francese; documentazione PMS.
+- **Stato.** Guida aggiornata al 23/12/2026 (passi 1–8, segni [oggi] / [in arrivo]); versione francese
+  `tracabilite_guide.md`; allegato B: parametri del PMS e dove si impostano. Resta: rilettura dello chef,
+  formazione dell'addetto al ricevimento e dei cuochi prima della stagione.
 
 Regola per tutti i passi: **nessuna modifica al database di produzione né migrazione senza approvazione**;
 ogni PR descrive impatti e migrazioni.
