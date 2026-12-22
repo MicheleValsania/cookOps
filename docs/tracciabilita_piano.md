@@ -60,7 +60,8 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 ## 4. Passi
 
 ### 0. Matrice requisiti (prima di scrivere codice)
-- Per ogni requisito della sezione 2: implementazione attuale (Traccia, CookOps, Fiches), lacuna, test.
+- **Fatta il 22/12/2026: `tracciabilita_matrice.md`** (scoperte, matrice per area, mappatura degli stati,
+  ordine dei primi lavori).
 - **Modello multisito — deciso il 22/12/2026**: `Site` distinti. Un **sito di ricevimento** (a Les Tournels
   il sito contabile centrale: acquisti, documenti, foto dei lotti) e i **siti punto vendita** (etichette).
   Conseguenze da progettare (migrazione da approvare):

@@ -20,5 +20,6 @@ Up to date on 20/12/2026. Older documents are in `archive/` (history only).
 - `CODEX_RULES.md` — backend coding conventions.
 - `internal-products.md` — internal preparations in recipes and the ingredients list of the service (Italian).
 - `tracciabilita_piano.md` — work plan for the traceability of sensitive products, decisions of 21–22/12/2026 (Italian).
+- `tracciabilita_matrice.md` — step 0 of that plan: requirements / implementation / gaps in CookOps and Traccia (Italian).
 
 Plans and decisions of the current work (inventory, labels, purchases…) are in the claude.ai project docs, not here.
