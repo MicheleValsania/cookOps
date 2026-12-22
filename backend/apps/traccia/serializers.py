@@ -505,6 +505,24 @@ class ActiveLotSearchResultSerializer(serializers.ModelSerializer):
     # Multisite: the site holding the lot (the reception site for a point of sale).
     site_code = serializers.CharField(source="site.code", read_only=True)
     site_name = serializers.CharField(source="site.name", read_only=True)
+    # DLC (use-by) or DDM (best before, still offered when past, with a warning); what the office must check.
+    date_kind = serializers.SerializerMethodField()
+    best_before_passed = serializers.SerializerMethodField()
+    to_check = serializers.SerializerMethodField()
+
+    def get_date_kind(self, obj) -> str:
+        from .lot_rules import date_kind
+
+        return date_kind(obj)
+
+    def get_best_before_passed(self, obj) -> bool:
+        from .kitchen_time import kitchen_today
+        from .lot_rules import date_kind
+
+        return bool(obj.dlc_date and obj.dlc_date < kitchen_today() and date_kind(obj) == "DDM")
+
+    def get_to_check(self, obj) -> list:
+        return list((obj.ai_payload or {}).get("to_check") or [])
 
     class Meta:
         model = Lot
@@ -522,6 +540,9 @@ class ActiveLotSearchResultSerializer(serializers.ModelSerializer):
             "category_snapshot",
             "site_code",
             "site_name",
+            "date_kind",
+            "best_before_passed",
+            "to_check",
         ]
 
     def get_display_product_name(self, obj):

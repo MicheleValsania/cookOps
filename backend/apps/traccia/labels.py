@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from .models import FicheProduct, LabelPrintJob, LabelProfile, LabelShelfLifeUnit, Lot, LotStatus
 from .kitchen_time import KITCHEN_TZ
+from . import lot_rules
 from .supply import lot_site_ids, supplied_site_ids
 
 
@@ -186,9 +187,19 @@ def print_label(
     produced_on = timezone.localtime(produced_at, KITCHEN_TZ).date()
     # A product past its use-by date is not used: an expired origin lot is refused, never "forced". The use-by
     # date is a French date and holds until the end of that day. A date read wrong is corrected in CookOps.
-    expired = [origin.internal_lot_code for origin in origins if origin.dlc_date and origin.dlc_date < produced_on]
+    expired = lot_rules.expired_use_by(origins, produced_on)
     if expired:
         raise LabelError("origin_lot_expired", f"origin lot past its use-by date: {', '.join(expired)}.")
+    blocked = [origin.internal_lot_code for origin in origins if lot_rules.is_blocked(origin)]
+    if blocked:
+        raise LabelError("origin_lot_blocked", f"origin lot blocked (isolated): {', '.join(blocked)}.")
+    # A sensitive product is never labelled «without lot»: photo of the label at once (provisional lot), or the
+    # product is isolated. A session only planned in CookOps names its lots when it is printed.
+    if allocate_production_lot and not origins and lot is None and lot_rules.profile_is_sensitive(profile):
+        raise LabelError("origin_lot_required", "a traced product needs its origin lot.")
+    # Not blocking: a best-before date past (check integrity and storage), an older lot still open at this point.
+    warnings = [{"code": "best_before_passed", "lots": past}] if (past := lot_rules.past_best_before(origins, produced_on)) else []
+    warnings += lot_rules.older_open_lots(site, origins, produced_on)
     dlc_date, dlc_at = compute_use_by(produced_at, profile.shelf_life_value, profile.shelf_life_unit)
     name = (label_name or "").strip() or profile.name
 
@@ -212,6 +223,7 @@ def print_label(
         "storage_instructions": profile.storage_instructions,
         "allergen_text": profile.allergen_text,
         **({"last_pieces_lot_ids": sorted(last_pieces_ids)} if last_pieces_ids else {}),
+        **({"warnings": warnings} if warnings else {}),
         **(
             {"destination_site": {"id": str(destination_site.id), "code": destination_site.code, "name": destination_site.name}}
             if destination_site is not None

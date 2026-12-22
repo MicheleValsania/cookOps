@@ -173,6 +173,20 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
   correzione DLC dal responsabile con storico. DDM: avviso. DLC assente: lotto «da verificare».
 - Lotto assente: foto immediata → provvisorio; altrimenti isolamento. Niente stampa senza lotto per i sensibili.
 - Test: lotti sovrapposti; DLC errata da OCR; DLC realmente superata; DDM superata; multi-lotto.
+- **Stato.** Backend fatto senza migrazione (`apps/traccia/lot_rules.py`, `lot_actions.py`; dati in `Lot.ai_payload`
+  fino all'approvazione di M2, M3, M6 in `tracciabilita_migrazione.md`):
+  - lettura AI: `date_kind` (DLC/DDM, solo se stampato; sconosciuto = DLC), bollo sanitario, paese, zona FAO, metodo;
+  - DLC superata: rifiutata (come prima). DDM superata: proposta con `best_before_passed`, stampa con avviso.
+    Lotto bloccato: mai proposto, `origin_lot_blocked` alla stampa;
+  - avviso `older_lot_open` quando esiste un lotto dello stesso prodotto che viene prima (FEFO), ancora utilizzabile e
+    senza «ultimi pezzi» nel punto; nessuna chiusura automatica;
+  - prodotto tracciato (modello legato a un prodotto fornitore con flag o categoria sensibile) senza lotto:
+    `origin_lot_required` (non per le sessioni solo pianificate in CookOps);
+  - «terminato» globale: `POST /api/traccia/lots/<id>/close` (telefono) e `POST /api/v1/haccp/lots/<id>/close/`, esiti
+    consumato / eliminato / restituito; riapertura con motivo (`/reopen/`);
+  - correzione della data (`/date/`: data, tipo, motivo obbligatorio, prova) e blocco/sblocco (`/block/`) riservati al
+    responsabile (admin, manager, chef); storico in `ai_payload.corrections` + `AuditLog`; DLC assente → `to_check`.
+  Restano: schermate (Traccia: avvisi, «ultimi pezzi», «terminato»; CookOps: registro, passo 7).
 
 ### 6. Congelazione e decongelazione
 - FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.

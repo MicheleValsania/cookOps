@@ -16,6 +16,7 @@ from .non_conformities import open_for_temperature
 from .kitchen_time import kitchen_day_end, kitchen_day_start, kitchen_today
 from .label_zpl import label_zpl, site_printer_settings
 from .labels import LabelError, print_label, profile_source_values
+from . import lot_rules
 from .supply import lot_site_ids
 from .models import (
     Alert,
@@ -825,7 +826,8 @@ class ActiveLotSearchView(APIView):
         qs = (
             Lot.objects.select_related("fiche_product", "site")
             .filter(site_id__in=lot_site_ids(site), status=LotStatus.ACTIVE)
-            .filter(Q(dlc_date__isnull=True) | Q(dlc_date__gte=kitchen_today()))
+            # Past a best-before date (DDM) a lot is still offered, with a warning; blocked lots never.
+            .filter(lot_rules.usable_filter(kitchen_today()))
         )
 
         if params.get("from_date"):
@@ -849,6 +851,33 @@ class ActiveLotSearchView(APIView):
         # FEFO: first expired, first out; same date (or none) → first received. The phone offers the first one.
         qs = qs.order_by(F("dlc_date").asc(nulls_last=True), "received_date", "created_at")[: params["limit"]]
         return Response(ActiveLotSearchResultSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+
+
+class LotCloseFromKitchenView(APIView):
+    """POST {site_code, outcome: consumed|discarded|returned, note}: «finished» from the phone (all points)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, lot_id):
+        from .lot_actions import LotActionError, close_lot
+
+        site = Site.objects.filter(code=str(request.data.get("site_code") or "")).first()
+        if not site:
+            return Response({"detail": "Unknown site_code."}, status=status.HTTP_400_BAD_REQUEST)
+        auth_error = _ensure_site_role(request, site, SITE_WRITE_ROLES)
+        if auth_error:
+            return auth_error
+        lot = Lot.objects.filter(id=lot_id, site_id__in=lot_site_ids(site)).first()
+        if lot is None:
+            return Response({"detail": "Unknown lot for site.", "code": "unknown_lot"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            lot = close_lot(lot, outcome=str(request.data.get("outcome") or "consumed"), by=access.actor_label(request) or site.code,
+                            note=str(request.data.get("note") or ""))
+        except LotActionError as exc:
+            return Response({"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
+        log_audit_event(action="LOT_CLOSED", request=request, site=site, object_type="Lot", object_id=str(lot.id),
+                        payload={"outcome": lot.ai_payload["closure"]["outcome"], "from": "kitchen"})
+        return Response({"lot_id": str(lot.id), "status": lot.status, "closure": lot.ai_payload["closure"]}, status=status.HTTP_200_OK)
 
 
 class LabelProfileListCreateView(APIView):
