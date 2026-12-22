@@ -6,11 +6,12 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
 
 ## 1. Scoperte che cambiano il piano
 
-1. **Traccia non invia il lotto di origine.** `LabelsScreen.tsx` manda il lotto scelto come `lot_id`
-   (`traccia/mobile/src/api.ts`, `labels/print`), non come `origin_lot_ids`. In `traccia/labels.py` `lot` è il lotto
-   dell'etichetta: il lotto di produzione (sottovuoto, congelato) nasce **senza origini** e «Origine : …» non viene
-   stampato. Le origini funzionano solo dalla stampa in CookOps (codici digitati). → correzione piccola, da fare
-   presto (passo 5, anticipabile).
+1. **Il lotto di origine da Traccia funziona, ma non viene proposto.** *(Corretto: una prima versione di questa
+   matrice, letta su una copia locale non aggiornata di `traccia`, diceva che Traccia inviava `lot_id`.)*
+   `LabelsScreen.tsx` invia `origin_lot_ids`, con **più lotti** selezionabili; il lotto di produzione nasce con le
+   origini e «Origine : …» viene stampato. Mancava la **proposta**: i lotti comparivano solo dopo una ricerca digitata,
+   in ordine di ricevimento decrescente, scaduti compresi. → correzione rapida fatta: cookOps #99, traccia #23
+   (vedi scoperta 5).
 2. **Il lotto nasce solo alla validazione in ufficio.** Percorso attuale: Traccia Capture → **Drive**
    (`CaptureLabelView`) → import Drive in CookOps (documento `label_capture` + lettura AI) → convalida in CookOps
    (`_sync_validated_label_capture_to_traccia`, `integration/api/v1/views.py`) → `HaccpTraceabilityValidationUpsertView`
@@ -24,8 +25,11 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
    surgelés, boissons, entretien, emballages (`lib/categories.ts`). «Surgelés» mescola pesce e frites; nessuna categoria
    per i **molluschi bivalvi**. → serve un attributo **«sensibile»** (e «mollusco vivo») sul prodotto fornitore, con
    default per categoria.
-5. **Ricerca lotti al contrario del FEFO.** `ActiveLotSearchView` ordina per ricevimento più recente, non filtra la DLC,
-   non filtra per prodotto del modello, guarda un solo sito.
+5. **Ricerca lotti al contrario del FEFO.** `ActiveLotSearchView` ordinava per ricevimento più recente, senza filtro
+   DLC né per prodotto del modello, su un solo sito. → cookOps #99: ordine FEFO, lotti scaduti esclusi, filtro
+   `fiche_product`; la stampa rifiuta un'origine scaduta (`origin_lot_expired`). Traccia #23 carica subito i lotti e
+   propone il primo se il modello ha un prodotto. **Resta**: i lotti convalidati in ufficio non hanno ancora il
+   prodotto collegato (solo `product_guess`), quindi la preselezione scatterà dopo i passi 1–2; un solo sito.
 6. **Ricerca dei siti per codice senza organizzazione.** 15 viste di `traccia/views.py` fanno
    `Site.objects.filter(code=...).first()`; il codice è unico **per organizzazione** (`uq_core_site_organization_code`).
    Nessuna fuga di dati (il ruolo è verificato), ma con un secondo cliente con lo stesso codice di sito la chiamata può
@@ -75,12 +79,12 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
 
 | Requisito | Stato | Dove | Lacuna |
 |---|---|---|---|
-| Lotto di origine registrato e stampato | ⚠️ | backend ✅ (`origin_lots`, stampa browser/ZPL); Traccia invia `lot_id` | **scoperta 1** |
-| Più lotti di origine | 🟡 | backend ✅ (lista); Traccia uno solo | selezione multipla in Traccia |
-| Modello legato a un prodotto | ✅ | `LabelProfile.supplier_product`, `fiche_product` | usarlo per filtrare i lotti |
-| FEFO preselezionato | ❌ | ordinamento per ricevimento decrescente | scoperta 5 |
+| Lotto di origine registrato e stampato | ✅ | backend (`origin_lots`, stampa browser/ZPL); Traccia invia `origin_lot_ids` | — |
+| Più lotti di origine | ✅ | backend (lista); Traccia selezione multipla | — |
+| Modello legato a un prodotto | ✅ | `LabelProfile.supplier_product`, `fiche_product` | filtro `fiche_product` nella ricerca (#99) |
+| FEFO preselezionato | 🟡 | ordine FEFO e proposta del primo (#99, traccia #23) | lotti senza prodotto collegato: lista FEFO senza preselezione (scoperta 5) |
 | Lotto obbligatorio per i sensibili | ❌ | facoltativo, «senza lotto» predefinito | regola per modello |
-| DLC superata: non proponibile né utilizzabile | ❌ | nessun controllo in ricerca né in `labels.py` | filtro + rifiuto lato server |
+| DLC superata: non proponibile né utilizzabile | ✅ | filtro in ricerca e rifiuto in `labels.py` (`origin_lot_expired`, #99) | — |
 | Correzione DLC con storico | 🟡 | `AuditLog` (catena di hash, `log_audit_event`, 38 chiamate) | evento dedicato, ruolo autorizzato |
 | DDM con avviso | ❌ | nessun tipo di data | schema + interfaccia |
 | «Ultimi pezzi» / terminato / esiti | 🟡 | stati CONSUMED, DISCARDED; nessuna azione in Traccia | azione e «restituito» |
@@ -92,7 +96,7 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
 | Requisito | Stato | Dove | Lacuna |
 |---|---|---|---|
 | Modelli FREEZE / THAW | ✅ | `LabelTemplateType` | — |
-| Lotto interno collegato all'origine | ⚠️ | backend ✅; da Traccia senza origini | scoperta 1 |
+| Lotto interno collegato all'origine | ✅ | backend e Traccia (`origin_lot_ids`) | — |
 | Ciclo: inizio/fine, temperatura al cuore | ❌ | `ControlKind` solo `oil` | campi alla stampa FREEZE o nuovo tipo di controllo; soglie dal PMS |
 | Fuori norma → non conformità | 🟡 | NC esiste (`source=control`) | collegamento |
 | Decongelazione: inizio, modalità | ❌ | — | campi alla stampa THAW |
@@ -114,7 +118,7 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
 
 | Requisito | Stato | Dove | Lacuna |
 |---|---|---|---|
-| Lavoro senza rete | ❌ | Capture: coda **in memoria** (persa se l'app si chiude); altre schermate: errore «offline» | coda persistente o procedura cartacea + inserimento differito |
+| Lavoro senza rete | 🟡 | Etichette e inventario: **coda persistente** (`labelQueue.ts`, `inventoryQueue.ts`, AsyncStorage), invio al ritorno della rete. Capture: coda **in memoria** (persa se l'app si chiude) | coda persistente per le foto o procedura cartacea + inserimento differito |
 | Inserimento con data originale | 🟡 | `produced_at` sulle stampe (≤ 7 giorni indietro) | ricevimento e foto differite |
 | Durate di conservazione | ❌ | — | configurazione |
 | Copie di sicurezza | ✅ | backup notturno su Drive (#87, `backup_restore.md`) | prova di ripristino nel test di richiamo |
@@ -137,8 +141,9 @@ Legenda stato: ✅ c'è · 🟡 in parte · ❌ manca · ⚠️ c'è ma non funz
 
 ## 4. Ordine proposto per i primi lavori
 
-1. **Correzione rapida (Traccia + backend)**: inviare `origin_lot_ids`; ricerca lotti in ordine FEFO e senza lotti
-   scaduti. Non richiede migrazioni; rende utile subito ciò che esiste.
+1. **Correzione rapida (Traccia + backend)** — fatta: ricerca lotti in ordine FEFO e senza lotti scaduti, filtro per
+   prodotto, rifiuto di un'origine scaduta, proposta del primo lotto in Traccia (cookOps #99, traccia #23). Nessuna
+   migrazione.
 2. **Migrazione da approvare** (un solo pacchetto): «rifornito da» tra siti; stati `BLOCKED` / `RETURNED`; attributi
    «sensibile» e «mollusco vivo» sul prodotto fornitore; legame `traccia.Lot` → riga di bolla; legame NC → lotto.
 3. Passo 1 (ricevimento da Traccia), poi passo 2 (controllo del ricevimento), poi gli altri.

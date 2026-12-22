@@ -52,7 +52,9 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - **Etichette** (#84, #85, #93): tipi `VACUUM`, `FREEZE`, `THAW`, `OPENING`, `TAKEAWAY`; lotto di produzione
   collegato alle origini; origini stampate (browser e ZPL). **La stampa rifiuta un lotto di origine di un altro
   sito** (`traccia/labels.py`, `origin_lot_other_site`).
-- **Traccia › Etichette** (`LabelsScreen.tsx`): un lotto di origine, facoltativo, ricerca digitata.
+- **Traccia › Etichette** (`LabelsScreen.tsx`): più lotti di origine (`origin_lot_ids`), facoltativi; coda persistente
+  senza rete. Con cookOps #99 e traccia #23: lotti caricati subito in ordine FEFO, scaduti esclusi e rifiutati alla
+  stampa, primo lotto proposto se il modello è legato a un prodotto.
 - **Non conformità** (`NonConformityWorkspace`), **registro etichette**, report lotti CSV/PDF
   (`LotReportCsvView`, `LotReportPdfView`).
 - Esistono **due modelli `Lot`** (`apps/traccia`, `apps/inventory`) e `StockPoint` / `InventorySector`.
