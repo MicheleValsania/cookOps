@@ -108,3 +108,17 @@ def set_block(lot: Lot, *, blocked: bool, reason: str, by: str) -> Lot:
     lot.ai_payload = _append_correction(payload, "block", was, blocked, reason=reason, by=by)
     lot.save(update_fields=["ai_payload", "updated_at"])
     return lot
+
+
+@transaction.atomic
+def set_live_shellfish(lot: Lot, *, live: bool, by: str) -> Lot:
+    """Mark a lot as live bivalve molluscs (original label kept 60 days) when its name does not say it."""
+    lot = Lot.objects.select_for_update().get(pk=lot.pk)
+    payload = dict(lot.ai_payload or {})
+    was = bool(payload.get("live_shellfish"))
+    if was == live:
+        return lot
+    payload["live_shellfish"] = live
+    lot.ai_payload = _append_correction(payload, "live_shellfish", was, live, reason="marked in the register", by=by)
+    lot.save(update_fields=["ai_payload", "updated_at"])
+    return lot
