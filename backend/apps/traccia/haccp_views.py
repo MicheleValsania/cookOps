@@ -34,6 +34,7 @@ from .haccp_serializers import (
     serialize_site,
 )
 from .labels import LabelError, print_label, profile_source_values
+from .supply import lot_site_ids
 from .models import (
     Asset,
     ColdPoint,
@@ -1048,7 +1049,7 @@ class HaccpLabelSessionListCreateView(APIView):
         if source_lot_code:
             lot = Lot.objects.filter(site=site, internal_lot_code=source_lot_code).first()
         origin_codes = [code.strip() for code in data.get("origin_lot_codes") or [] if code.strip()]
-        origin_lots = list(Lot.objects.filter(site=site, internal_lot_code__in=origin_codes))
+        origin_lots = list(Lot.objects.filter(site_id__in=lot_site_ids(site), internal_lot_code__in=origin_codes))
         if len(origin_lots) != len(set(origin_codes)):
             return Response({"detail": "Unknown origin lot for site.", "code": "unknown_origin_lot"}, status=status.HTTP_400_BAD_REQUEST)
         session_status = data.get("status", "planned")

@@ -16,6 +16,7 @@ from .non_conformities import open_for_temperature
 from .kitchen_time import kitchen_day_end, kitchen_day_start, kitchen_today
 from .label_zpl import label_zpl, site_printer_settings
 from .labels import LabelError, print_label, profile_source_values
+from .supply import lot_site_ids
 from .models import (
     Alert,
     Asset,
@@ -820,9 +821,10 @@ class ActiveLotSearchView(APIView):
 
         # Only lots that can still be used: past their use-by date (a French date, valid until the end of the
         # day) they are not offered. A lot without a date stays (it is checked in the office).
+        # Multisite: a point also sees the lots of the sites that supply it (reception site, central kitchen).
         qs = (
-            Lot.objects.select_related("fiche_product")
-            .filter(site=site, status=LotStatus.ACTIVE)
+            Lot.objects.select_related("fiche_product", "site")
+            .filter(site_id__in=lot_site_ids(site), status=LotStatus.ACTIVE)
             .filter(Q(dlc_date__isnull=True) | Q(dlc_date__gte=kitchen_today()))
         )
 
@@ -981,9 +983,14 @@ class LabelPrintView(APIView):
                 return Response({"detail": "Unknown lot_id for site."}, status=status.HTTP_400_BAD_REQUEST)
 
         origin_ids = data.get("origin_lot_ids") or []
-        origin_lots = list(Lot.objects.filter(id__in=origin_ids, site=site))
+        origin_lots = list(Lot.objects.filter(id__in=origin_ids, site_id__in=lot_site_ids(site)))
         if len(origin_lots) != len(set(origin_ids)):
             return Response({"detail": "Unknown origin lot for site.", "code": "unknown_origin_lot"}, status=status.HTTP_400_BAD_REQUEST)
+        destination = None
+        if data.get("destination_site_code"):
+            destination = Site.objects.filter(organization_id=site.organization_id, code=data["destination_site_code"]).first()
+            if destination is None:
+                return Response({"detail": "Unknown destination site.", "code": "unknown_destination"}, status=status.HTTP_400_BAD_REQUEST)
         try:
             job = print_label(
                 profile,
@@ -993,6 +1000,8 @@ class LabelPrintView(APIView):
                 lot=lot,
                 origin_lots=origin_lots,
                 created_by=access.actor(request),
+                destination_site=destination,
+                last_pieces=data.get("last_pieces_lot_ids") or [],
             )
         except LabelError as error:
             return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)

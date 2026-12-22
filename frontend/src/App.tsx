@@ -24,6 +24,7 @@ import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWor
 import { ProductsWorkspace } from "./components/ProductsWorkspace";
 import { LabelsWorkspace } from "./components/LabelsWorkspace";
 import { ReceptionCheckWorkspace } from "./components/ReceptionCheckWorkspace";
+import { SiteSupplyPanel } from "./components/SiteSupplyPanel";
 import { TraceabilityReconciliationWorkspace } from "./components/TraceabilityReconciliationWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
@@ -2667,6 +2668,8 @@ function App() {
               notifyError={notifyError}
             />
           ) : null}
+
+          {nav === "tracciabilita" ? <SiteSupplyPanel sites={sites} t={t} notifyError={notifyError} /> : null}
 
           {nav === "tracciabilita" && (
             <TraceabilityWorkspace

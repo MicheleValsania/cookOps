@@ -33,6 +33,8 @@ from apps.integration.api.v1.connector_views import (
     InvoiceConnectorRunView,
 )
 from apps.integration.api.v1.inbound_email_views import inbound_email_webhook, resend_inbound_webhook
+from apps.traccia.lot_views import LotUsageView
+
 # Reception check: kitchen data read in process (no proxy), see apps/traccia/reception_check.py.
 from apps.traccia.reception_check_views import (
     ReceptionCheckLineResolutionView,
@@ -322,6 +324,7 @@ urlpatterns = [
     path("haccp/reception-checks/", ReceptionCheckListView.as_view(), name="haccp-reception-check-list"),
     path("haccp/reception-checks/lots/<uuid:lot_id>/", ReceptionCheckLotDecisionView.as_view(), name="haccp-reception-check-lot"),
     path("haccp/reception-checks/lines/<uuid:line_id>/", ReceptionCheckLineResolutionView.as_view(), name="haccp-reception-check-line"),
+    path("haccp/lots/<uuid:lot_id>/usage/", LotUsageView.as_view(), name="haccp-lot-usage"),
     path(
         "haccp/label-sessions/",
         HaccpLabelSessionListCreateView.as_view(),
