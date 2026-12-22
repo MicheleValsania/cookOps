@@ -20,8 +20,8 @@ all'etichetta interna; i controlli al responsabile).
 | Documenti | Tutte le derrate tracciate dai documenti (bolle **e** fatture; fornitore, prodotto, quantità, date, riferimenti). Non si presume che le fatture bastino: il registro collega bolla e lotto quando possibile. |
 | Prodotti sensibili | **Elenco configurabile** per esercizio, motivato dall'analisi dei rischi (base: pesce/molluschi, carni, latticini freschi e uova, gli stessi surgelati, congelati/sottovuoto in proprio; se pertinenti IV gamma, germogli, preparazioni refrigerate). |
 | Foto | Una foto leggibile **per lotto** al ricevimento, da Traccia (Capture) inviata **a CookOps** (Drive solo come import occasionale). |
-| Multisito | Ricevimento centrale → **trasferimento** dei lotti ai punti (Traccia). Un lotto può essere in più punti; la chiusura in un punto non lo chiude negli altri. |
-| Utilizzo | L'etichetta interna porta i lotti di origine (più lotti possibili), proposti in ordine **FEFO** (FIFO a parità di scadenza) tra quelli **del punto**; l'operatore conferma il lotto fisico. |
+| Multisito | **Tutti i lotti passano dal ricevimento centrale.** Nessun trasferimento registrato: il punto vendita e il periodo di utilizzo risultano dalle **etichette interne** stampate nel punto. Ogni punto vede i lotti del centrale. Sensibili usati senza etichetta: in un richiamo si considerano tutti i punti che li ricevono. |
+| Utilizzo | L'etichetta interna porta i lotti di origine (più lotti possibili), proposti in ordine **FEFO** (FIFO a parità di scadenza) tra quelli del ricevimento (centrale, nei multisito); l'operatore conferma il lotto fisico. |
 | Fine lotto | **Nessuna chiusura automatica** per selezione di un lotto più recente: l'app chiede di verificare. Chiusura per conferma («ultimi pezzi», «terminato»), esiti distinti: consumato, eliminato, restituito. |
 | DLC | Oltre DLC il lotto **è bloccato**: non proposto, non utilizzabile, nessun bypass. Correzione di una DLC letta male solo dal responsabile, con prova e storico. |
 | DDM | Proposto con avviso; verifica di integrità e conservazione. Non equiparata alla DLC. |
@@ -60,9 +60,11 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
 ### 0. Matrice requisiti (prima di scrivere codice)
 - Per ogni requisito della sezione 2: implementazione attuale (Traccia, CookOps, Fiches), lacuna, test.
-- Decidere il **modello multisito**: punti vendita come `Site` distinti (servono trasferimenti tra siti e una
-  regola diversa da `origin_lot_other_site`) o come zone di un sito (`StockPoint`)? Verificare come è
-  configurato oggi Les Tournels.
+- Decidere il **modello multisito**: i lotti nascono nel sito del ricevimento centrale e le etichette si
+  stampano nei punti vendita. Se i punti sono `Site` distinti, la regola `origin_lot_other_site` va estesa
+  (lotto di origine del sito di ricevimento della stessa organizzazione, ammesso); se sono zone di un sito,
+  l'etichetta deve registrare il punto (stampante / postazione / zona). Verificare come è configurato oggi
+  Les Tournels.
 - Mappare gli stati richiesti su `LotStatus` esistente (aggiungere al massimo «da verificare» e «bloccato»),
   senza duplicare entità; chiarire il ruolo di `inventory.Lot`.
 - Verificare isolamento multi-tenant e autorizzazioni (chi corregge una DLC, chi chiude un lotto).
@@ -77,13 +79,15 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 ### 2. Import Drive senza timeout
 - Risposta immediata; lettura nella stessa coda del passo 1. Test: 80 foto.
 
-### 3. Trasferimenti ai punti vendita
-- Traccia › Trasferimento: destinazione + lotti (FEFO, foto) → presenza del lotto nel punto.
-- Chiusura per punto; chiusura globale quando chiuso ovunque o per esito esplicito.
-- Test: lotto trasferito in due punti; chiuso in uno solo.
+### 3. Punti vendita dalle etichette (multisito)
+- Nessun trasferimento registrato: il registro ricava punto e periodo di utilizzo dalle etichette interne
+  (dalla prima all'ultima etichetta nel punto; per prudenza fino a «terminato» o DLC).
+- I punti vedono i lotti del ricevimento centrale (secondo il modello scelto al passo 0).
+- «Ultimi pezzi» vale per il punto; «terminato» globale al ricevimento centrale.
+- Test: lotto usato in due punti; chiuso in uno solo; sensibile senza etichetta → tutti i punti nel richiamo.
 
 ### 4. Lotto di origine all'etichetta
-- Modello legato a prodotto o categoria; proposta dei lotti **del punto**, FEFO preselezionato, conferma.
+- Modello legato a prodotto o categoria; proposta dei lotti del ricevimento, FEFO preselezionato, conferma.
 - Più lotti di origine; «ultimi pezzi»; richiesta di verifica sul lotto più vecchio ancora aperto.
 - DLC: filtro al momento della richiesta (data locale, come #94); oltre DLC non proponibile né selezionabile;
   correzione DLC dal responsabile con storico. DDM: avviso. DLC assente: lotto «da verificare».
@@ -100,7 +104,7 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - Richiamo: punti, periodi, preparazioni; blocco; esito documentato. «Lotti in uso il giorno D».
 - Non conformità: gravità, isolamento, azione, responsabile, verifica, chiusura.
 - Storico delle correzioni. Esportazione PDF/CSV. Molluschi: scadenza dei 60 giorni.
-- Test: richiamo con lotto trasferito e trasformato; ripristino da copia di sicurezza.
+- Test: richiamo con lotto usato in più punti e trasformato; ripristino da copia di sicurezza.
 
 ### 7. Continuità e conservazione
 - Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).

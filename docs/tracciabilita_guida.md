@@ -28,7 +28,8 @@ utilizzo**. In caso di dubbio si include, non si esclude.
 1. **Tutte le derrate** sono tracciate dai documenti (bolle di consegna, fatture: fornitore, prodotto,
    quantità, date, riferimenti). I **prodotti sensibili** hanno in più una tracciabilità rafforzata per lotto.
 2. **Una foto per lotto al ricevimento**, leggibile; più immagini se l'etichetta non sta in una.
-3. Il **lotto di origine** segue il prodotto: trasferimenti tra punti, etichette interne, trasformazioni.
+3. Il **lotto di origine** segue il prodotto attraverso le etichette interne e le trasformazioni; nei centri
+   multisito l'etichetta dice anche **in quale punto vendita** il lotto è stato usato.
 4. **Si registra ciò che si osserva.** L'app distingue ciò che è stato visto (foto, conferma) da ciò che
    è dedotto (periodo di probabile utilizzo). Un'etichetta stampata non prova da sola l'utilizzo.
 5. **Nessuna correzione silenziosa**: ogni correzione indica chi, quando, prima/dopo e perché.
@@ -59,7 +60,7 @@ Per gli altri prodotti (scatolame, secco, ortofrutta non pronta, pane…) bastan
 | Momento | Chi | Cosa | Dove |
 |---|---|---|---|
 | Ricevimento | addetto al ricevimento | controllo merce + foto di ogni lotto sensibile | Traccia › Capture |
-| Distribuzione ai punti (multisito) | magazzino centrale | trasferimento dei lotti verso il punto | Traccia **[in arrivo]** |
+| Distribuzione ai punti (multisito) | magazzino centrale | nessuna registrazione in più: il punto risulta dall'etichetta | — |
 | Apertura, sottovuoto, congelazione, decongelazione | cuoco | etichetta interna con lotto di origine | Traccia › Etichette |
 | Fine lotto, eliminazione | cuoco / responsabile | conferma | Traccia / CookOps **[in arrivo]** |
 | Controllo quotidiano, richiami | responsabile | anomalie, registro, esportazione | CookOps › Tracciabilità **[in arrivo]** |
@@ -91,17 +92,20 @@ responsabile **[in arrivo]**. Se **provenienza o identità non sono verificabili
 
 ## 6. Distribuzione ai punti vendita (centri multisito)
 
-Se la merce arriva in un **magazzino centrale** e viene poi distribuita, il lotto deve seguire il prodotto
-**[in arrivo]**:
+Se tutta la merce arriva in un **ricevimento centrale** e viene poi distribuita ai punti vendita:
 
-1. Chi prepara la consegna per un punto apre **Traccia › Trasferimento**, sceglie il **punto di destinazione**
-   e i **lotti** consegnati (proposti in ordine FEFO, con foto).
-2. Conferma. Il lotto risulta presente **anche** nel punto di destinazione, che lo vedrà proposto alle
-   proprie etichette interne.
-3. Un lotto può essere in più punti contemporaneamente; **finire il lotto in un punto non lo chiude negli
-   altri**.
+- **Tutti i lotti nascono al ricevimento centrale** (sezione 5). I punti vendita non fotografano la merce che
+  ricevono dal centrale.
+- **La distribuzione non si registra a parte.** Il punto vendita risulta dall'**etichetta interna**: quando
+  un cuoco stampa un'etichetta nel suo punto con un lotto di origine, il registro sa che quel lotto è stato
+  usato **lì, da quel momento** **[in arrivo]**.
+- Ogni punto vede i **lotti del ricevimento centrale** alle proprie etichette **[in arrivo]**.
+- Un lotto può essere usato in più punti; «ultimi pezzi» in un punto vale per quel punto.
+- **Prodotti sensibili usati in un punto senza etichetta interna**: il registro non sa dove sono andati;
+  in caso di richiamo si considerano **tutti i punti** che li ricevono abitualmente. Se succede spesso,
+  conviene prevedere per quei prodotti un'etichetta («Ouvert») al punto vendita.
 
-Per un ristorante singolo questo passaggio non esiste.
+Per un ristorante singolo questa sezione non si applica.
 
 ## 7. All'utilizzo — etichette interne
 
@@ -109,14 +113,15 @@ Le etichette interne si fanno da **Traccia › Etichette** **[oggi]**. Per i pro
 porta il **lotto di origine**:
 
 1. Scegli il modello (es. «Sous vide», «Ouvert», «Congelé», «Décongelé»).
-2. Traccia propone i **lotti disponibili di quel prodotto nel tuo punto**, con la foto, il primo in ordine
+2. Traccia propone i **lotti disponibili di quel prodotto** (nei centri multisito: quelli del ricevimento
+   centrale), con la foto, il primo in ordine
    **FEFO già selezionato** **[in arrivo]**.
    - **Controlla che sia il lotto che hai in mano** e conferma. È un altro? Tocca quello giusto.
    - Più prodotti sensibili nella stessa preparazione (es. terrina): selezionali tutti.
    - Stai prendendo gli **ultimi pezzi**? Spunta **«ultimi pezzi»** **[in arrivo]**.
 3. L'etichetta stampata riporta l'origine («Origine : …») **[oggi]**.
 
-**Il lotto non c'è nell'elenco** (foto dimenticata, trasferimento non registrato): non stampare senza lotto.
+**Il lotto non c'è nell'elenco** (foto dimenticata al ricevimento): non stampare senza lotto.
 Se il prodotto è identificabile, fai **ora** la foto della sua etichetta (diventa lotto provvisorio) e
 continua; altrimenti **isola** il prodotto e avvisa il responsabile **[in arrivo]**.
 
@@ -169,7 +174,7 @@ In **CookOps › Tracciabilità** **[in arrivo]**:
 
 - **Ogni giorno**: dati da verificare (letture incerte, foto illeggibili da rifare), lotti provvisori,
   lotti da chiudere, non conformità aperte.
-- **Registro dei lotti**: ricevimento, documenti, trasferimenti, etichette interne, trasformazioni, esiti;
+- **Registro dei lotti**: ricevimento, documenti, punti vendita e periodi (dalle etichette), trasformazioni, esiti;
   dati **osservati** e **dedotti** distinti.
 - **Richiamo**: cerca lotto, bollo, prodotto o fornitore → punti vendita, periodi e preparazioni
   coinvolti. Poi: blocco dei prodotti, valutazione, comunicazioni dovute (autorità, clienti se necessario),
@@ -182,7 +187,7 @@ In **CookOps › Tracciabilità** **[in arrivo]**:
 
 ## 10. Senza rete o senza app
 
-Se Traccia non è utilizzabile (rete assente, guasto): **registro cartaceo** di ricevimento e trasferimenti,
+Se Traccia non è utilizzabile (rete assente, guasto): **registro cartaceo** del ricevimento,
 **etichette manuali** con lotto di origine scritto a mano, foto con il telefono da caricare dopo.
 Appena possibile si riportano i dati nelle app **con la data e l'ora originali** **[in arrivo]**.
 
@@ -211,7 +216,7 @@ fissate a caso: verificarle sul GBPH e con il consulente.
 |---|---|
 | Ricevimento | **Centrale**, una persona (sostituta nei giorni di riposo) |
 | Punti vendita | ristorante-pizzeria, snack bar, lounge, crêperie-gelateria |
-| Distribuzione | dal magazzino centrale ai punti (sezione 6) |
+| Distribuzione | dal magazzino centrale ai punti; il punto risulta dall'etichetta interna (sezione 6) |
 | Etichette interne | stampate in cucina con Traccia, modelli programmati in CookOps |
 | Congelazione in proprio | sì, con abbattitore; temperatura di fine ciclo annotata a mano finora |
 | Metodo 2026 da abbandonare | foto al prelievo dallo stock centrale su un gruppo WhatsApp |
