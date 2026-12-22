@@ -357,6 +357,8 @@ class LabelPrintRequestSerializer(serializers.Serializer):
     last_pieces_lot_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=30)
     # THAW labels: how the product is thawed (fridge, cooking, other).
     thaw_mode = serializers.CharField(required=False, allow_blank=True, max_length=16, default="")
+    # Entered after the fact (paper record, handwritten label): why. The original time is produced_at.
+    late_entry_reason = serializers.CharField(required=False, allow_blank=True, max_length=300, default="")
 
 
 class LabelPrintJobSerializer(serializers.ModelSerializer):

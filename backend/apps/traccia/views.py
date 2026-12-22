@@ -1089,6 +1089,7 @@ class LabelPrintView(APIView):
                 destination_site=destination,
                 last_pieces=data.get("last_pieces_lot_ids") or [],
                 thaw_mode=data.get("thaw_mode", ""),
+                late_reason=data.get("late_entry_reason", ""),
             )
         except LabelError as error:
             return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)

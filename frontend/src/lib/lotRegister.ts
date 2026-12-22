@@ -28,6 +28,7 @@ export type RegisterLot = {
   origin_lot_codes: string[];
   document_ids: string[];
   keep_label_until: string | null;
+  keep_record_until: string;
 };
 
 export type RecallPoint = { site: SiteRef; observed: boolean; from: string | null; until: string | null; lots: string[] };

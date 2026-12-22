@@ -94,6 +94,9 @@ def compute_use_by(produced_at: datetime, value: int, unit: str) -> tuple[date, 
     return local.date() + timedelta(days=value), None
 
 
+LATE_ENTRY_AFTER = timedelta(hours=1)
+
+
 def _check_produced_at(produced_at: datetime | None) -> datetime:
     now = timezone.now()
     if produced_at is None:
@@ -163,6 +166,7 @@ def print_label(
     destination_site=None,
     last_pieces=(),
     thaw_mode: str = "",
+    late_reason: str = "",
 ) -> LabelPrintJob:
     """Records one print of ``copies`` identical labels and returns it (with its production lot, if any).
 
@@ -229,6 +233,9 @@ def print_label(
         "allergen_text": profile.allergen_text,
         **({"last_pieces_lot_ids": sorted(last_pieces_ids)} if last_pieces_ids else {}),
         **({"warnings": warnings} if warnings else {}),
+        # Entered later than made (paper record, handwritten label, phone offline): original time kept, entry time noted.
+        **({"late_entry": {"entered_at": timezone.now().isoformat(), "reason": late_reason.strip()[:300]}}
+           if produced_at < timezone.now() - LATE_ENTRY_AFTER or late_reason.strip() else {}),
         **cycle,
         **(
             {"destination_site": {"id": str(destination_site.id), "code": destination_site.code, "name": destination_site.name}}

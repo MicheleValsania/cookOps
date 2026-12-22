@@ -2,6 +2,7 @@
 
 import uuid
 
+from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -46,12 +47,18 @@ def _reception_request(request, roles):
     return site, delivery_id, None
 
 
+def _captured_at(request):
+    """When the phone took the photo (ISO date-time), so a photo sent late from its queue keeps its time."""
+    raw = str(request.data.get("captured_at") or "").strip()
+    return parse_datetime(raw) if raw else None
+
+
 def _refused(error: ReceptionError) -> Response:
     return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class ReceptionDeliveryNoteView(APIView):
-    """POST multipart: site_code, delivery_id, client_ref, pages (one file per page, in order)."""
+    """POST multipart: site_code, delivery_id, client_ref, captured_at, pages (one file per page, in order)."""
 
     permission_classes = [IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser)
@@ -68,6 +75,7 @@ class ReceptionDeliveryNoteView(APIView):
                 delivery_id=delivery_id,
                 client_ref=str(request.data.get("client_ref") or ""),
                 captured_by=access.actor_label(request),
+                captured_at=_captured_at(request),
             )
         except ReceptionError as exc:
             return _refused(exc)
@@ -87,7 +95,7 @@ class ReceptionDeliveryNoteView(APIView):
 
 
 class ReceptionLabelPhotoView(APIView):
-    """POST multipart: site_code, delivery_id, client_ref, photo. The lot exists at once; reading fills it."""
+    """POST multipart: site_code, delivery_id, client_ref, captured_at, photo. The lot exists at once; reading fills it."""
 
     permission_classes = [IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser)
@@ -104,6 +112,7 @@ class ReceptionLabelPhotoView(APIView):
                 delivery_id=delivery_id,
                 client_ref=str(request.data.get("client_ref") or ""),
                 captured_by=access.actor_label(request),
+                captured_at=_captured_at(request),
             )
         except ReceptionError as exc:
             return _refused(exc)

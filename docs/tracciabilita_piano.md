@@ -227,6 +227,17 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 ### 8. Continuità e conservazione
 - Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).
 - Durate di conservazione per categoria dalla configurazione; archiviazione; esportazione leggibile.
+- **Stato.** Fatto senza migrazione:
+  - ricevimento: il telefono invia `captured_at` (ora della foto, conservata nella coda senza rete); il lotto è
+    ricevuto quel giorno, il documento porta `late_entry` e `entered_at`; un'ora futura o oltre 30 giorni non è
+    accettata (resta in `captured_at_claimed`);
+  - etichette: `produced_at` fino a 7 giorni prima (come prima) + `late_entry_reason`; oltre un'ora di ritardo o con
+    motivo, il payload porta `late_entry` (ora d'inserimento, motivo);
+  - conservazione: impostazione `traceability_retention` (mesi dopo la data del lotto, predefinito 6; mesi dopo il
+    ricevimento senza data, predefinito 60 — **valori da verificare nel PMS**); il registro mostra «da conservare
+    fino al» (mai prima dei 60 giorni dei molluschi vivi) e lo esporta nel CSV. Nessuna cancellazione automatica:
+    l'archivio è l'esportazione CSV/PDF e la copia di sicurezza (`backup_restore.md`).
+  Resta: invio di `captured_at` da Traccia (coda della schermata Ricevimento).
 
 ### 9. Guida e formazione
 - Aggiornare `tracciabilita_guida.md` a ogni passo; versione francese; documentazione PMS.

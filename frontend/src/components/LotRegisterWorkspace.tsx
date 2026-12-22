@@ -224,6 +224,7 @@ export function LotRegisterWorkspace({ siteId, sites, locale, t, notifyError, no
             lot.observed.quantity,
             lot.to_check.length ? t("register.toCheck", { fields: lot.to_check.join(", ") }) : "",
             lot.corrections ? t("register.corrections", { count: lot.corrections }) : "",
+            t("register.keepRecord", { date: date(lot.keep_record_until) }),
           ]
             .filter(Boolean)
             .join(" · ")}{" "}
