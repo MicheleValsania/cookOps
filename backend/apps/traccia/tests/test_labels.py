@@ -78,7 +78,7 @@ class PrintLabelServiceTests(TestCase):
     def test_sensitive_product_gets_a_production_lot_linked_to_its_origin(self):
         first = print_label(self.dorade, origin_lots=[self.supplier_lot])
         second = print_label(self.dorade, label_name="Dorade (2e arrivage)")
-        today = timezone.localdate().strftime("%y%m%d")
+        today = kitchen_today().strftime("%y%m%d")  # the lot number uses the French day, not UTC
         self.assertEqual(first.production_lot.internal_lot_code, f"JDP-{today}-01")
         self.assertEqual(second.production_lot.internal_lot_code, f"JDP-{today}-02")
         self.assertEqual(list(first.production_lot.origin_lots.all()), [self.supplier_lot])
