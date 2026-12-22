@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.conf import settings
+from django.utils import timezone
+
 from apps.core.models import Site
-from apps.integration.models import IntegrationDocument
+from apps.integration.import_batches import complete_batch, fail_batch, start_batch
+from apps.integration.models import IntegrationDocument, IntegrationImportBatch
+from apps.integration.services import background
 from apps.integration.services.document_intake import extract_and_store, sha256_of
 from apps.integration.services.document_storage import (
     link_document_to_existing_drive_file,
@@ -89,7 +95,15 @@ def import_drive_assets_for_site(
     folder_id: str = "",
     document_type: str = "label_capture",
     auto_extract: bool = True,
+    read_later: bool = False,
+    progress=None,
 ) -> DriveImportResult:
+    """Bring the new files of a Drive folder in as documents.
+
+    auto_extract reads each file at once (cron, where nothing waits); read_later leaves each one to the
+    background reading queue instead (the import started from CookOps), marked auto_read so cron picks up what
+    a restart interrupts. progress(result) is called after each file.
+    """
     effective_folder_id = folder_id.strip() or resolve_drive_folder_id_for_document_type(document_type)
     client = DriveClient(folder_id=effective_folder_id)
     scan_limit = max(limit, int(getattr(settings, "DRIVE_IMPORT_SCAN_LIMIT", 2000) or 2000))
@@ -126,6 +140,7 @@ def import_drive_assets_for_site(
                 "drive_created_at": row.get("createdTime"),
                 "drive_modified_at": row.get("modifiedTime"),
                 "source_app": "drive",
+                **({"auto_read": True} if read_later else {}),
             }
             document = _create_drive_document(
                 site=site,
@@ -142,7 +157,12 @@ def import_drive_assets_for_site(
                 "filename": filename,
                 "extraction_status": "skipped",
             }
-            if auto_extract:
+            if read_later:
+                from apps.traccia.reception import schedule_reading
+
+                created_row["extraction_status"] = "queued"
+                schedule_reading(document.id)
+            elif auto_extract:
                 extraction = extract_and_store(document)
                 created_row["extraction_id"] = str(extraction.id)
                 created_row["extraction_status"] = extraction.status
@@ -155,6 +175,9 @@ def import_drive_assets_for_site(
                 break
         except DriveClientError as exc:
             errors.append({"drive_file_id": drive_file_id, "detail": exc.payload})
+        if progress is not None:
+            progress({"scanned_count": scanned_count, "created_count": len(created), "skipped_existing": skipped_existing,
+                      "error_count": len(errors)})
 
     return DriveImportResult(
         site=str(site.id),
@@ -169,3 +192,80 @@ def import_drive_assets_for_site(
         created=created,
         errors=errors,
     )
+
+
+# --- import started from CookOps: answered at once, run in the background --------------------------------------
+
+RUNNING_FOR_AT_MOST = timedelta(minutes=30)
+
+
+def batch_body(batch: IntegrationImportBatch) -> dict:
+    """What the page shows of an import: its state, the counts so far, the final summary when done."""
+    result = batch.result or {}
+    return {
+        "batch_id": str(batch.id),
+        "status": batch.status,
+        "started_at": batch.started_at.isoformat() if batch.started_at else None,
+        "finished_at": batch.finished_at.isoformat() if batch.finished_at else None,
+        **(result.get("data") or {}),
+        **({"errors_detail": result["errors"]} if result.get("errors") else {}),
+    }
+
+
+def running_import(organization_id, site: Site) -> IntegrationImportBatch | None:
+    """An import of this site still running (one at a time: two would bring the same files twice)."""
+    return (
+        IntegrationImportBatch.objects.filter(
+            organization_id=organization_id,
+            source="drive",
+            import_type="asset_import",
+            status=IntegrationImportBatch.Status.STARTED,
+            payload__site=str(site.id),
+            started_at__gte=timezone.now() - RUNNING_FOR_AT_MOST,
+        )
+        .order_by("-started_at")
+        .first()
+    )
+
+
+def run_import_batch(batch_id: str, site_id: str, limit: int, folder_id: str, document_type: str) -> None:
+    batch = IntegrationImportBatch.objects.get(id=batch_id)
+    site = Site.objects.get(id=site_id)
+    last_saved = [0.0]
+
+    def progress(counts: dict) -> None:
+        now = time.monotonic()
+        if now - last_saved[0] < 2:
+            return
+        last_saved[0] = now
+        IntegrationImportBatch.objects.filter(id=batch_id, status=IntegrationImportBatch.Status.STARTED).update(
+            result={"status_code": 202, "data": counts}, updated_at=timezone.now()
+        )
+
+    try:
+        result = import_drive_assets_for_site(
+            site=site, limit=limit, folder_id=folder_id, document_type=document_type, auto_extract=False, read_later=True, progress=progress
+        )
+    except DriveClientError as exc:
+        fail_batch(batch, exc.status_code, exc.payload)
+        return
+    except Exception as exc:
+        fail_batch(batch, 500, {"detail": str(exc)[:500]})
+        raise
+    complete_batch(batch, 201, result.as_dict())
+
+
+def start_import(*, organization_id, site: Site, limit: int, folder_id: str, document_type: str, idempotency_key: str):
+    """(batch, started): the import running for this site, or a new one sent to the background."""
+    running = running_import(organization_id, site)
+    if running is not None:
+        return running, False
+    batch = start_batch(
+        organization_id,
+        "drive",
+        "asset_import",
+        idempotency_key,
+        {"site": str(site.id), "folder_id": folder_id, "limit": limit, "document_type": document_type},
+    )
+    background.submit("drive-import", run_import_batch, str(batch.id), str(site.id), limit, folder_id, document_type)
+    return batch, True

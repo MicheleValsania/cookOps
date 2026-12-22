@@ -1456,6 +1456,23 @@ function App() {
   }
 
 
+  /** Follows a Drive import started in the background, up to 15 minutes; returns its last state. */
+  async function waitForDriveImport(batchId: string): Promise<Record<string, unknown>> {
+    const deadline = Date.now() + 15 * 60_000;
+    let last: Record<string, unknown> = { status: "started" };
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2500));
+      const res = await apiFetch(`/integration/import-batches/${batchId}/`);
+      if (!res.ok) continue; // a network hiccup: try again
+      last = await res.json();
+      if (last.status !== "started") return last;
+      setTraceabilityImportStatus(
+        t("trace.import.progress", { created: Number(last.created_count ?? 0), scanned: Number(last.scanned_count ?? 0) })
+      );
+    }
+    return last;
+  }
+
   async function onImportHaccpAssets() {
     if (!siteId) {
       notifyWarn(t("validation.selectSite"));
@@ -1474,14 +1491,32 @@ function App() {
           idempotency_key: `drive-assets-${siteId}-${Date.now()}`,
         }),
       });
-      const body = await res.json();
+      const started = await res.json();
       if (!res.ok) {
-        notifyFailure("op.importDrive", body);
+        notifyFailure("op.importDrive", started);
         return;
       }
-      const extractedCount = Number(body.extracted_count ?? 0);
+      // The server answers at once and imports in the background: follow the import until it ends.
+      if (started.already_running) notifyWarn(t("msg.driveImportAlreadyRunning"));
+      const body = await waitForDriveImport(String(started.batch_id));
+      if (body.status === "failed") {
+        setTraceabilityImportStatus(t("trace.import.failed"));
+        notifyFailure("op.importDrive", body.errors_detail ?? body);
+        return;
+      }
+      if (body.status !== "completed") {
+        setTraceabilityImportStatus(t("trace.import.stillRunning"));
+        return;
+      }
+      // Every new photo goes to the background reading queue (shown as «being read»).
+      const extractedCount = Number(body.created_count ?? 0);
       await loadDocuments();
       await loadHaccpData();
+      // The photos are read a little later: refresh the list once more.
+      window.setTimeout(() => {
+        void loadDocuments();
+        void loadHaccpData();
+      }, 60_000);
       const createdCount = Number(body.created_count ?? 0);
       const skippedExisting = Number(body.skipped_existing ?? 0);
       const skippedInvalid = Number(body.skipped_invalid ?? 0);

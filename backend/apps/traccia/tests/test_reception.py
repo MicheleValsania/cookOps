@@ -44,7 +44,7 @@ def read_as(payload=None, *, failed=False):
 class ReceptionTestCase(TestCase):
     def setUp(self):
         self.media = tempfile.mkdtemp()
-        self.settings_override = override_settings(MEDIA_ROOT=self.media, GOOGLE_DRIVE_UPLOAD_FOLDER_ID="", RECEPTION_READ_INLINE=True)
+        self.settings_override = override_settings(MEDIA_ROOT=self.media, GOOGLE_DRIVE_UPLOAD_FOLDER_ID="", BACKGROUND_INLINE=True)
         self.settings_override.enable()
         self.organization = default_organization()
         self.site = Site.objects.create(organization=self.organization, code="REC", name="Réception centrale")
@@ -171,7 +171,7 @@ class LabelPhotoTests(ReceptionTestCase):
         self.assertFalse(Lot.objects.exists())
 
     def test_unread_photo_is_read_by_the_cron(self):
-        with override_settings(RECEPTION_READ_INLINE=False), self.captureOnCommitCallbacks(execute=False):
+        with override_settings(BACKGROUND_INLINE=False), self.captureOnCommitCallbacks(execute=False):
             resp = self.client.post("/api/traccia/reception/labels", {"site_code": "REC", "delivery_id": self.delivery_id, "photo": photo()}, format="multipart")
         document = IntegrationDocument.objects.get(id=resp.json()["document_id"])
         self.assertEqual(document.status, DocumentStatus.UPLOADED)

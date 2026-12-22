@@ -383,7 +383,7 @@ export function TraceabilityWorkspace(props: Props) {
                 <span>
                   <strong>{importSummary.created_count}</strong> {t("trace.count.new")},
                   {" "}{importSummary.skipped_existing} {t("trace.count.existing")},
-                  {" "}{importSummary.extracted_count} {t("common.ocr")}
+                  {" "}{importSummary.extracted_count} {t("trace.count.queued")}
                 </span>
               ) : importStatus ? (
                 <span>{importStatus}</span>

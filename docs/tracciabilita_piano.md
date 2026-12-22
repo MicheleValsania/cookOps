@@ -140,6 +140,13 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
 ### 3. Import Drive senza timeout
 - Risposta immediata; lettura nella stessa coda del passo 1. Test: 80 foto.
+- **Stato.** Fatto, senza migrazione:
+  - `POST /api/v1/integration/drive-assets/import/` risponde subito (202, `batch_id`); lo scaricamento da Drive gira
+    in background (`services/background.py`, un import per sito alla volta);
+  - ogni foto entra nella coda di lettura del passo 1 (`metadata.auto_read`), ripresa dal cron orario
+    `read_reception_documents`;
+  - `GET /api/v1/integration/import-batches/<id>/`: stato, avanzamento, riepilogo o errore Drive; la pagina lo segue.
+  Il comando `sync_drive_assets` (cron) resta com'era: lì nessuno aspetta.
 
 ### 4. Punti vendita dalle etichette (multisito)
 - Nessun trasferimento registrato: il registro ricava punto e periodo di utilizzo dalle etichette interne
