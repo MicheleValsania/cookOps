@@ -59,7 +59,8 @@ Per gli altri prodotti (scatolame, secco, ortofrutta non pronta, pane…) bastan
 
 | Momento | Chi | Cosa | Dove |
 |---|---|---|---|
-| Ricevimento | addetto al ricevimento | controllo merce + foto di ogni lotto sensibile | Traccia › Capture |
+| Ricevimento | addetto al ricevimento | controllo, foto della bolla, foto di ogni lotto sensibile, decontaminazione | Traccia |
+| Controllo del ricevimento | responsabile | bolle ↔ lotti: foto mancanti e altre eccezioni | CookOps **[in arrivo]** |
 | Distribuzione ai punti (multisito) | magazzino centrale | nessuna registrazione in più: il punto risulta dall'etichetta | — |
 | Apertura, sottovuoto, congelazione, decongelazione | cuoco | etichetta interna con lotto di origine | Traccia › Etichette |
 | Fine lotto, eliminazione | cuoco / responsabile | conferma | Traccia / CookOps **[in arrivo]** |
@@ -69,21 +70,33 @@ Per gli altri prodotti (scatolame, secco, ortofrutta non pronta, pane…) bastan
 
 ## 5. Al ricevimento
 
-Dopo i controlli abituali (temperatura, integrità, date, documenti), per **ogni lotto** di prodotto sensibile:
+Per ogni consegna, **in quest'ordine**:
 
-1. Apri **Traccia › Capture** **[oggi]**.
-2. Fotografa l'**etichetta**: devono leggersi **prodotto**, **lotto**, **data** (DLC o DDM), **fornitore** e,
-   se presente, il **bollo sanitario** (ovale «FR xx.xxx.xxx CE» o equivalente). Foto nitida, etichetta intera,
-   senza riflessi; più foto se serve.
-3. Il lotto compare in Traccia subito; i dati vengono letti dall'app e restano **«da verificare»** finché
-   sono incerti **[in arrivo]**.
+1. **Controllo**: conformità alla bolla, integrità degli imballi, date, **temperature** dei prodotti
+   refrigerati e surgelati, secondo il PMS. Un problema (temperatura fuori norma, imballo rotto, prodotto
+   rifiutato) si registra subito come **non conformità** in Traccia **[in arrivo]**.
+2. **Foto della bolla** di consegna in Traccia (tutte le pagine): va negli Acquisti di CookOps, come un
+   documento caricato in ufficio **[in arrivo]**.
+3. **Foto delle etichette** dei prodotti sensibili, **una per lotto**, in **Traccia › Capture** **[oggi]**.
+   Devono leggersi **prodotto**, **lotto**, **data** (DLC o DDM), **fornitore** e, se presente, il **bollo
+   sanitario** (ovale «FR xx.xxx.xxx CE» o equivalente). Foto nitida, etichetta intera, senza riflessi; più
+   foto se serve. Le foto fatte subito dopo la bolla vengono collegate a quella consegna **[in arrivo]**.
+4. **Decontaminazione** del fresco (togliere cartoni e imballi esterni) **dopo** le foto: spesso il lotto è
+   scritto solo sul cartone.
+5. Rimessa a temperatura (celle, freezer).
+
+Il lotto compare in Traccia subito; i dati vengono letti dall'app e restano **«da verificare»** finché sono
+incerti **[in arrivo]**.
 
 - **Più colli con lo stesso numero di lotto**: una foto sola.
 - **Stesso prodotto, lotti diversi**: una foto per lotto.
 - **Nel dubbio** (lotto non visibile senza aprire): una foto per collo. Due foto dello stesso lotto danno
   comunque un solo lotto nel registro **[in arrivo]**.
-- **Surgelati**: foto dell'etichetta del cartone prima di riporlo.
-- **Bolla di consegna**: si archivia come oggi (Acquisti); il registro la collega al lotto quando possibile.
+- **Surgelati**: foto dell'**esterno del cartone**, nessuna decontaminazione; controllo della temperatura e
+  rimessa in freezer senza attese.
+- **Molluschi vivi**: foto dell'etichetta sanitaria **e** conservazione dell'originale (sezione 8).
+- **Fattura**: arriva spesso dopo (settimanale, mensile); si carica negli Acquisti come oggi e si collega alla
+  bolla.
 
 **Lotto non leggibile o assente sull'etichetta**: se il prodotto è identificabile (fornitore, prodotto,
 data, documento), registra il lotto come **provvisorio** con la foto di ciò che c'è e segnala al
@@ -184,6 +197,12 @@ nel PMS **[in arrivo]**.
 
 In **CookOps › Tracciabilità** **[in arrivo]**:
 
+- **Controllo del ricevimento**, consegna per consegna: le righe sensibili della bolla sono collegate **in
+  automatico** ai lotti fotografati; restano da guardare solo le eccezioni:
+  - **foto mancante** (riga sensibile senza lotto): recuperare la foto se il prodotto è ancora in stock,
+    altrimenti non conformità;
+  - **foto senza riga** (documento mancante o prodotto non riconosciuto): verificare;
+  - **abbinamento dubbio** (es. due righe dello stesso prodotto, un lotto): confermare con un tocco.
 - **Ogni giorno**: dati da verificare (letture incerte, foto illeggibili da rifare), lotti provvisori,
   lotti da chiudere, non conformità aperte.
 - **Registro dei lotti**: ricevimento, documenti, punti vendita e periodi (dalle etichette), trasformazioni, esiti;

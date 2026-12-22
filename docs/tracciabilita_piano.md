@@ -19,7 +19,7 @@ all'etichetta interna; i controlli al responsabile).
 |---|---|
 | Documenti | Tutte le derrate tracciate dai documenti (bolle **e** fatture; fornitore, prodotto, quantità, date, riferimenti). Non si presume che le fatture bastino: il registro collega bolla e lotto quando possibile. |
 | Prodotti sensibili | **Elenco configurabile** per esercizio, motivato dall'analisi dei rischi (base: pesce/molluschi, carni, latticini freschi e uova, gli stessi surgelati, congelati/sottovuoto in proprio; se pertinenti IV gamma, germogli, preparazioni refrigerate). |
-| Foto | Una foto leggibile **per lotto** al ricevimento, da Traccia (Capture) inviata **a CookOps** (Drive solo come import occasionale). |
+| Ricevimento | Sequenza: controllo (conformità, temperature) → **foto della bolla** → **foto delle etichette** dei sensibili (una per lotto) → decontaminazione (togliere i cartoni) del fresco. Surgelati: foto dell'esterno del cartone, nessuna decontaminazione. Non conformità registrate subito. Tutto da **Traccia**, inviato **a CookOps** (Drive solo come import occasionale). |
 | Multisito | **Siti distinti: un sito di ricevimento e i siti punto vendita** (deciso il 22/12); un punto può essere rifornito da più siti (es. preparazioni di un'altra cucina). **Tutti i lotti passano dal ricevimento centrale.** Nessun trasferimento registrato: il punto vendita e il periodo di utilizzo risultano dalle **etichette interne** stampate nel punto. Ogni punto vede i lotti del centrale. Sensibili usati senza etichetta: in un richiamo si considerano tutti i punti che li ricevono. |
 | Utilizzo | L'etichetta interna porta i lotti di origine (più lotti possibili), proposti in ordine **FEFO** (FIFO a parità di scadenza) tra quelli del ricevimento (centrale, nei multisito); l'operatore conferma il lotto fisico. |
 | Fine lotto | **Nessuna chiusura automatica** per selezione di un lotto più recente: l'app chiede di verificare. Chiusura per conferma («ultimi pezzi», «terminato»), esiti distinti: consumato, eliminato, restituito. |
@@ -30,7 +30,7 @@ all'etichetta interna; i controlli al responsabile).
 | Congelazione | Lotto interno collegato all'origine; prodotto, data, inizio/fine ciclo, temperatura al cuore, durata, conservazione; fuori norma → non conformità. |
 | Decongelazione | Lotto congelato collegato; inizio, modalità, nuova data limite validata. |
 | Dati | Osservati e dedotti distinti; storico di ogni correzione (chi, quando, fonte, prima/dopo, motivo). Nessuna quantità residua inventata. |
-| Riconciliazione etichette ↔ fatture | **Abbandonata** come lavoro manuale (pagina #96). Il collegamento ai documenti si fa da fornitore, data e bolla. |
+| Controllo del ricevimento | Sostituisce la riconciliazione manuale etichette ↔ fatture (pagina #96). Per ogni **consegna** (sito, fornitore, giorno): righe sensibili della bolla ↔ lotti fotografati, collegate **in automatico**; il responsabile vede solo le eccezioni: **foto mancante**, foto senza riga, abbinamento dubbio. La fattura si collega dopo, tramite la bolla. |
 | Continuità | Procedura cartacea/offline e reinserimento con data originale. |
 
 Parametri da fissare nel PMS di ogni esercizio (non nel codice): elenco sensibili, durate di conservazione,
@@ -38,6 +38,7 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
 ## 3. Cosa esiste già (verificato nel codice il 21–22/12/2026)
 
+- **Traccia**: nessuna funzione per fotografare una bolla (le bolle si caricano oggi da CookOps › Acquisti).
 - **Traccia › Capture** (`traccia/mobile/src/screens/CaptureScreen.tsx`) → `CaptureLabelView`
   (`backend/apps/traccia/views.py`): foto caricata **su Drive**, `Asset` senza lotto.
 - **Import Drive** (`DriveAssetImportView`, `services/drive_importer.py`): fino a 80 foto lette dall'AI dentro
@@ -81,24 +82,45 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
   senza duplicare entità; chiarire il ruolo di `inventory.Lot`.
 - Verificare isolamento multi-tenant e autorizzazioni (chi corregge una DLC, chi chiude un lotto).
 
-### 1. La foto crea il lotto subito
+### 1. Ricevimento da Traccia: bolla ed etichette
+- **Nuova funzione in Traccia: foto della bolla** → documento `goods_receipt` negli Acquisti del sito di
+  ricevimento (stesso percorso dei documenti caricati in CookOps: lettura AI, revisione, registrazione).
+  Più pagine per bolla. Verificare che la lettura delle bolle accetti foto (non solo PDF).
+- Le foto delle etichette fatte subito dopo la bolla sono raggruppate nella stessa **consegna** (stesso sito,
+  pochi minuti; fornitore confermato dalla lettura).
+- Non conformità del ricevimento (temperatura, imballo, rifiuto) dalla stessa schermata.
 - Capture → CookOps (senza Drive): documento + lotto subito, con foto, sito, autore, ora.
 - Lettura AI **in background**; campi incerti «da verificare»; schema esteso (sezione 3).
 - Due foto dello stesso lotto → un lotto con due foto.
 - Lotto provvisorio (identificabile, dati incompleti) e prodotto isolato.
 - Test: foto → lotto proponibile in < 1 min; foto illeggibile; due foto stesso lotto; origine sconosciuta.
 
-### 2. Import Drive senza timeout
+### 2. Controllo del ricevimento (sostituisce la pagina di riconciliazione)
+- Vista per consegna: righe della bolla (categorie di prodotto degli Acquisti, #90: quelle sensibili secondo
+  l'elenco configurato) ↔ lotti fotografati.
+- Collegamento **automatico** riga ↔ lotto: fornitore, prodotto, numero di lotto se presente in bolla, peso/
+  quantità; riusa la logica di confronto di `lib/reconciliation.ts` / `lib/documents.ts` (#96, #97).
+- Eccezioni per il responsabile: **riga sensibile senza foto** (foto da recuperare se il prodotto è ancora in
+  stock, altrimenti non conformità), **foto senza riga** (documento mancante o prodotto non riconosciuto),
+  **abbinamento dubbio** (conferma con un tocco). Correzioni nello storico.
+- Fattura: collegata alla bolla quando arriva (spesso settimanale o mensile), non alle foto.
+- Rimozione della vecchia pagina `#traceability-reconciliation`, dei pulsanti «Ouvrir le rapprochement», delle
+  decisioni di riconciliazione e delle colonne del Report che le leggono, quando la nuova vista è in uso.
+  Non riguarda «Rapprochements» bolle ↔ fatture degli Acquisti.
+- Test: consegna completa; riga sensibile senza foto; foto senza riga; due righe dello stesso prodotto e un
+  lotto; fattura arrivata dopo.
+
+### 3. Import Drive senza timeout
 - Risposta immediata; lettura nella stessa coda del passo 1. Test: 80 foto.
 
-### 3. Punti vendita dalle etichette (multisito)
+### 4. Punti vendita dalle etichette (multisito)
 - Nessun trasferimento registrato: il registro ricava punto e periodo di utilizzo dalle etichette interne
   (dalla prima all'ultima etichetta nel punto; per prudenza fino a «terminato» o DLC).
 - I punti vedono i lotti del ricevimento centrale (secondo il modello scelto al passo 0).
 - «Ultimi pezzi» vale per il punto; «terminato» globale al ricevimento centrale.
 - Test: lotto usato in due punti; chiuso in uno solo; sensibile senza etichetta → tutti i punti nel richiamo.
 
-### 4. Lotto di origine all'etichetta
+### 5. Lotto di origine all'etichetta
 - Modello legato a prodotto o categoria; proposta dei lotti del ricevimento, FEFO preselezionato, conferma.
 - Più lotti di origine; «ultimi pezzi»; richiesta di verifica sul lotto più vecchio ancora aperto.
 - DLC: filtro al momento della richiesta (data locale, come #94); oltre DLC non proponibile né selezionabile;
@@ -106,25 +128,21 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - Lotto assente: foto immediata → provvisorio; altrimenti isolamento. Niente stampa senza lotto per i sensibili.
 - Test: lotti sovrapposti; DLC errata da OCR; DLC realmente superata; DDM superata; multi-lotto.
 
-### 5. Congelazione e decongelazione
+### 6. Congelazione e decongelazione
 - FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.
 - THAW: lotto congelato, inizio, modalità, data limite validata.
 - Registro dei cicli. Test: congelazione e decongelazione, fuori soglia.
 
-### 6. Registro, richiamo, non conformità
+### 7. Registro, richiamo, non conformità
 - Registro dei lotti (osservato / dedotto), ricerca per lotto, bollo, prodotto, fornitore, periodo, punto.
 - Richiamo: punti, periodi, preparazioni; blocco; esito documentato. «Lotti in uso il giorno D».
 - Non conformità: gravità, isolamento, azione, responsabile, verifica, chiusura.
 - Storico delle correzioni. Esportazione PDF/CSV. Molluschi: scadenza dei 60 giorni.
 - Test: richiamo con lotto usato in più punti e trasformato; ripristino da copia di sicurezza.
 
-### 7. Continuità e conservazione
+### 8. Continuità e conservazione
 - Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).
 - Durate di conservazione per categoria dalla configurazione; archiviazione; esportazione leggibile.
-
-### 8. Togliere la riconciliazione etichette ↔ fatture
-- Pagina `#traceability-reconciliation`, «Ouvrir le rapprochement», decisioni di riconciliazione e colonne del
-  Report che le leggono. Non riguarda «Rapprochements» bolle ↔ fatture degli Acquisti.
 
 ### 9. Guida e formazione
 - Aggiornare `tracciabilita_guida.md` a ogni passo; versione francese; documentazione PMS.
