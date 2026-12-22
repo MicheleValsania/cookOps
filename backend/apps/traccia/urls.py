@@ -2,6 +2,7 @@ from django.urls import path
 
 from .controls import ControlPointDetailView, ControlPointListView, ControlRecordListCreateView
 from .non_conformities import NonConformityDetailView, NonConformityListCreateView
+from .reception_views import ReceptionDeliveryNoteView, ReceptionDeliveryView, ReceptionLabelPhotoView
 
 from .haccp_views import (
     HaccpAssetDownloadView,
@@ -107,6 +108,9 @@ urlpatterns = [
     path("sites", SiteListCreateView.as_view(), name="site-list-create"),
     path("import/fiches", FicheImportView.as_view(), name="fiches-import"),
     path("capture/label-photo", CaptureLabelView.as_view(), name="capture-label-photo"),
+    path("reception/delivery-notes", ReceptionDeliveryNoteView.as_view(), name="reception-delivery-note"),
+    path("reception/labels", ReceptionLabelPhotoView.as_view(), name="reception-label-photo"),
+    path("reception/delivery", ReceptionDeliveryView.as_view(), name="reception-delivery"),
     path("cold-sectors", ColdSectorListCreateView.as_view(), name="cold-sector-list-create"),
     path("cold-sectors/<uuid:sector_id>", ColdSectorDetailView.as_view(), name="cold-sector-detail"),
     path("cold-points", ColdPointListCreateView.as_view(), name="cold-point-list-create"),
