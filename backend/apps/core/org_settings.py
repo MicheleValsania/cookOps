@@ -15,6 +15,8 @@ SETTINGS = {
     # Traceability: purchase categories whose lines need a label photo at reception (PMS of the establishment).
     # A product can also be marked one by one (supplier product «traceability» flag).
     "traceability_sensitive_categories": (list, ["viande", "poissons", "bof"]),
+    # Traceability, multisite: {point_site_id: [ids of the sites that supply it]} (see apps/traccia/supply.py).
+    "traceability_supply": (dict, {}),
 }
 
 
@@ -40,6 +42,10 @@ def update(organization: Organization, changes) -> dict:
             unknown_categories = [item for item in value if item not in PURCHASING_PRODUCT_CATEGORIES]
             if unknown_categories:
                 raise ValueError(f"Categorie sconosciute: {', '.join(map(str, unknown_categories))}.")
+        if key == "traceability_supply":
+            from apps.traccia.supply import validate
+
+            changes = {**changes, key: validate(organization, value)}
     organization.settings = {**(organization.settings or {}), **changes}
     organization.save(update_fields=["settings", "updated_at"])
     return read(organization)

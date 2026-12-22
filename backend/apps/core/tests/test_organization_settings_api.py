@@ -22,10 +22,10 @@ class OrganizationSettingsApiTests(TestCase):
 
     def test_default_and_update(self):
         traced = ["viande", "poissons", "bof"]
-        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False, "traceability_sensitive_categories": traced})
+        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False, "traceability_sensitive_categories": traced, "traceability_supply": {}})
         response = self.client.patch(URL, {"orders_subtract_stock": True}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"orders_subtract_stock": True, "traceability_sensitive_categories": traced})
+        self.assertEqual(response.json(), {"orders_subtract_stock": True, "traceability_sensitive_categories": traced, "traceability_supply": {}})
         self.organization.refresh_from_db()
         self.assertEqual(self.organization.settings, {"orders_subtract_stock": True})
 

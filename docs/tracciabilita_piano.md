@@ -154,6 +154,17 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - I punti vedono i lotti del ricevimento centrale (secondo il modello scelto al passo 0).
 - «Ultimi pezzi» vale per il punto; «terminato» globale al ricevimento centrale.
 - Test: lotto usato in due punti; chiuso in uno solo; sensibile senza etichetta → tutti i punti nel richiamo.
+- **Stato.** Fatto senza migrazione (`apps/traccia/supply.py`, `lot_usage.py`):
+  - «rifornito da» nell'impostazione dell'organizzazione `traceability_supply` ({punto: [siti che lo riforniscono]}),
+    controllata (siti della stessa organizzazione, mai sé stesso); pannello «Rifornimento dei punti vendita» in
+    Traçabilité. La relazione tra `Site` resta proposta in `tracciabilita_migrazione.md`;
+  - ricerca lotti di Traccia: lotti del punto + dei siti che lo riforniscono, con sito d'origine (`site_code`, `site_name`);
+  - stampa (telefono e sessioni CookOps): lotto di origine del punto o di un sito che lo rifornisce, altrimenti
+    `origin_lot_other_site`; destinazione facoltativa (`destination_site_code`, solo siti riforniti); «ultimi pezzi»
+    (`last_pieces_lot_ids`, solo tra le origini) nel payload dell'etichetta;
+  - `GET /api/v1/haccp/lots/<id>/usage/?site=`: punti osservati (prima/ultima etichetta, copie, lotti prodotti,
+    «ultimi pezzi», destinazioni, fine dedotta) e punti possibili senza etichetta (tutti i punti riforniti).
+  «Terminato» globale: passo 5.
 
 ### 5. Lotto di origine all'etichetta
 - Modello legato a prodotto o categoria; proposta dei lotti del ricevimento, FEFO preselezionato, conferma.

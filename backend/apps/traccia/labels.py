@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from .models import FicheProduct, LabelPrintJob, LabelProfile, LabelShelfLifeUnit, Lot, LotStatus
 from .kitchen_time import KITCHEN_TZ
+from .supply import lot_site_ids, supplied_site_ids
 
 
 class LabelError(ValueError):
@@ -158,6 +159,8 @@ def print_label(
     created_by=None,
     extra_payload: dict | None = None,
     allocate_production_lot: bool = True,
+    destination_site=None,
+    last_pieces=(),
 ) -> LabelPrintJob:
     """Records one print of ``copies`` identical labels and returns it (with its production lot, if any).
 
@@ -168,8 +171,16 @@ def print_label(
     origins = list(origin_lots)
     if lot is not None and lot.site_id != site.id:
         raise LabelError("lot_other_site", "the lot belongs to another site.")
-    if any(origin.site_id != site.id for origin in origins):
-        raise LabelError("origin_lot_other_site", "an origin lot belongs to another site.")
+    # Multisite: a point uses the lots of the sites that supply it (all lots enter at the reception site).
+    allowed_sites = set(lot_site_ids(site)) if any(origin.site_id != site.id for origin in origins) else {site.id}
+    if any(origin.site_id not in allowed_sites for origin in origins):
+        raise LabelError("origin_lot_other_site", "an origin lot belongs to a site that does not supply this one.")
+    # «Last pieces»: this point has taken the last of these lots (closes them for the point, not everywhere).
+    last_pieces_ids = {str(value) for value in last_pieces}
+    if not last_pieces_ids <= {str(origin.id) for origin in origins}:
+        raise LabelError("last_pieces_not_origin", "«last pieces» names a lot that is not an origin of the label.")
+    if destination_site is not None and destination_site.id not in set(supplied_site_ids(site)):
+        raise LabelError("destination_not_supplied", "the destination is not a site supplied by this one.")
 
     produced_at = _check_produced_at(produced_at)
     produced_on = timezone.localtime(produced_at, KITCHEN_TZ).date()
@@ -200,6 +211,12 @@ def print_label(
         "packaging": profile.packaging,
         "storage_instructions": profile.storage_instructions,
         "allergen_text": profile.allergen_text,
+        **({"last_pieces_lot_ids": sorted(last_pieces_ids)} if last_pieces_ids else {}),
+        **(
+            {"destination_site": {"id": str(destination_site.id), "code": destination_site.code, "name": destination_site.name}}
+            if destination_site is not None
+            else {}
+        ),
         **(extra_payload or {}),
     }
     job = LabelPrintJob.objects.create(

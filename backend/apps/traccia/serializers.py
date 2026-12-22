@@ -351,6 +351,10 @@ class LabelPrintRequestSerializer(serializers.Serializer):
     produced_at = serializers.DateTimeField(required=False)
     label_name = serializers.CharField(required=False, allow_blank=True, max_length=160, default="")
     origin_lot_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=30)
+    # Multisite: a prepared product sent to another point (chosen among the sites this one supplies).
+    destination_site_code = serializers.CharField(required=False, allow_blank=True, max_length=64, default="")
+    # Origin lots whose last pieces this label takes (the lot is finished for this point).
+    last_pieces_lot_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=30)
 
 
 class LabelPrintJobSerializer(serializers.ModelSerializer):
@@ -498,6 +502,9 @@ class ActiveLotSearchFilterSerializer(serializers.Serializer):
 
 class ActiveLotSearchResultSerializer(serializers.ModelSerializer):
     display_product_name = serializers.SerializerMethodField()
+    # Multisite: the site holding the lot (the reception site for a point of sale).
+    site_code = serializers.CharField(source="site.code", read_only=True)
+    site_name = serializers.CharField(source="site.name", read_only=True)
 
     class Meta:
         model = Lot
@@ -513,6 +520,8 @@ class ActiveLotSearchResultSerializer(serializers.ModelSerializer):
             "quantity_unit",
             "status",
             "category_snapshot",
+            "site_code",
+            "site_name",
         ]
 
     def get_display_product_name(self, obj):
