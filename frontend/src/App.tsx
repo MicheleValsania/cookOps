@@ -25,6 +25,8 @@ import { ProductsWorkspace } from "./components/ProductsWorkspace";
 import { LabelsWorkspace } from "./components/LabelsWorkspace";
 import { ReceptionCheckWorkspace } from "./components/ReceptionCheckWorkspace";
 import { SiteSupplyPanel } from "./components/SiteSupplyPanel";
+import { FreezeRegisterPanel } from "./components/FreezeRegisterPanel";
+import { LotRegisterWorkspace } from "./components/LotRegisterWorkspace";
 import { TraceabilityReconciliationWorkspace } from "./components/TraceabilityReconciliationWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
@@ -2669,7 +2671,27 @@ function App() {
             />
           ) : null}
 
+          {nav === "tracciabilita" && siteId ? (
+            <LotRegisterWorkspace
+              siteId={siteId}
+              sites={sites}
+              locale={lang === "fr" ? "fr-FR" : lang === "it" ? "it-IT" : "en-GB"}
+              t={t}
+              notifyError={notifyError}
+              notifyOk={notifyOk}
+            />
+          ) : null}
+
           {nav === "tracciabilita" ? <SiteSupplyPanel sites={sites} t={t} notifyError={notifyError} /> : null}
+
+          {nav === "tracciabilita" && siteId ? (
+            <FreezeRegisterPanel
+              siteId={siteId}
+              locale={lang === "fr" ? "fr-FR" : lang === "it" ? "it-IT" : "en-GB"}
+              t={t}
+              notifyError={notifyError}
+            />
+          ) : null}
 
           {nav === "tracciabilita" && (
             <TraceabilityWorkspace

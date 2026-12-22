@@ -26,6 +26,15 @@ class ClaudeExtractionResult:
     extractor_name: str = "claude"
 
 
+_LABEL_RULES = (
+    "For a traceability label: dlc_date is the date printed after «à consommer jusqu'au» (date_kind DLC) or after "
+    "«à consommer de préférence avant» / «à consommer de préférence avant fin» (date_kind DDM); when only a month "
+    "and year are printed for a DDM, use the last day of that month. date_kind is null when no such wording is visible. "
+    "health_mark is the oval identification mark (e.g. FR 83.118.001 CE). fao_area and catch_method are the fishing "
+    "zone and method printed on fish labels. "
+)
+
+
 def _build_schema_hint(document_type: str) -> dict[str, Any]:
     if document_type == DocumentType.LABEL_CAPTURE:
         return {
@@ -36,7 +45,14 @@ def _build_schema_hint(document_type: str) -> dict[str, Any]:
             "supplier_lot_code": "string|null",
             "origin_lot_code": "string|null",
             "dlc_date": "YYYY-MM-DD|null",
+            # Which date the label prints: «à consommer jusqu'au» (DLC, use-by) or «à consommer de préférence avant»
+            # / «à consommer de préférence avant fin» (DDM, best before). Only what is printed, never a guess.
+            "date_kind": "DLC|DDM|null",
             "production_date": "YYYY-MM-DD|null",
+            "health_mark": "string|null",
+            "origin_country": "string|null",
+            "fao_area": "string|null",
+            "catch_method": "string|null",
             "packaging": "string|null",
             "storage_hint": "string|null",
             "allergens_text": "string|null",
@@ -266,6 +282,7 @@ def _run_claude_extraction(document: IntegrationDocument, file_bytes: bytes) -> 
         "Return compact JSON (single line) and omit optional fields that are null at line level. "
         "If supplier/site UUIDs are not present in the file, keep them as null. "
         f"{_purchase_rules(document) if document.document_type in (DocumentType.INVOICE, DocumentType.GOODS_RECEIPT) else ''}"
+        f"{_LABEL_RULES if document.document_type == DocumentType.LABEL_CAPTURE else ''}"
         f"Target schema: {json.dumps(schema_hint)}"
     )
     content_type = (document.content_type or "application/pdf").strip().lower()

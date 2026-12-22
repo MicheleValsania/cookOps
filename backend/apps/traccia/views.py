@@ -1,4 +1,5 @@
 import base64
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -13,9 +14,10 @@ from rest_framework.views import APIView
 
 from . import access
 from .non_conformities import open_for_temperature
-from .kitchen_time import kitchen_day_end, kitchen_day_start, kitchen_today
+from .kitchen_time import KITCHEN_TZ, kitchen_day_end, kitchen_day_start, kitchen_today
 from .label_zpl import label_zpl, site_printer_settings
 from .labels import LabelError, print_label, profile_source_values
+from . import freeze, lot_rules
 from .supply import lot_site_ids
 from .models import (
     Alert,
@@ -38,6 +40,7 @@ from .models import (
     TemperatureRoute,
     TemperatureRouteStep,
     LabelProfile,
+    LabelPrintJob,
 )
 from .serializers import (
     AlertSerializer,
@@ -825,7 +828,8 @@ class ActiveLotSearchView(APIView):
         qs = (
             Lot.objects.select_related("fiche_product", "site")
             .filter(site_id__in=lot_site_ids(site), status=LotStatus.ACTIVE)
-            .filter(Q(dlc_date__isnull=True) | Q(dlc_date__gte=kitchen_today()))
+            # Past a best-before date (DDM) a lot is still offered, with a warning; blocked lots never.
+            .filter(lot_rules.usable_filter(kitchen_today()))
         )
 
         if params.get("from_date"):
@@ -849,6 +853,88 @@ class ActiveLotSearchView(APIView):
         # FEFO: first expired, first out; same date (or none) → first received. The phone offers the first one.
         qs = qs.order_by(F("dlc_date").asc(nulls_last=True), "received_date", "created_at")[: params["limit"]]
         return Response(ActiveLotSearchResultSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+
+
+class FreezeCycleKitchenListView(APIView):
+    """GET ?site_code=: freezing cycles of the site still open (last 7 days), for the cook to end them."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        site = Site.objects.filter(code=str(request.query_params.get("site_code") or "")).first()
+        if not site:
+            return Response({"detail": "Unknown site_code."}, status=status.HTTP_400_BAD_REQUEST)
+        auth_error = _ensure_site_role(request, site, SITE_READ_ROLES)
+        if auth_error:
+            return auth_error
+        today = kitchen_today()
+        rows = [row for row in freeze.register(site, today - timedelta(days=7), today) if (row["freeze"] or {}).get("status") == "open"]
+        return Response({"results": rows, "limits": freeze.limits(site.organization)}, status=status.HTTP_200_OK)
+
+
+class FreezeCycleKitchenEndView(APIView):
+    """POST {site_code, cycle_end (default now), core_temp_c, immediate_action}: end of a freezing cycle."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, job_id):
+        site = Site.objects.filter(code=str(request.data.get("site_code") or "")).first()
+        if not site:
+            return Response({"detail": "Unknown site_code."}, status=status.HTTP_400_BAD_REQUEST)
+        auth_error = _ensure_site_role(request, site, SITE_WRITE_ROLES)
+        if auth_error:
+            return auth_error
+        job = LabelPrintJob.objects.filter(id=job_id, site=site).first()
+        if job is None:
+            return Response({"detail": "Unknown label for site.", "code": "unknown_label"}, status=status.HTTP_404_NOT_FOUND)
+        return freeze_end_response(request, site, job)
+
+
+def freeze_end_response(request, site, job):
+    from django.utils.dateparse import parse_datetime
+
+    raw_end = request.data.get("cycle_end")
+    cycle_end = parse_datetime(str(raw_end)) if raw_end else None
+    if raw_end and cycle_end is None:
+        return Response({"detail": "cycle_end: ISO date-time.", "code": "invalid_cycle_end"}, status=status.HTTP_400_BAD_REQUEST)
+    if cycle_end is not None and timezone.is_naive(cycle_end):
+        cycle_end = timezone.make_aware(cycle_end, KITCHEN_TZ)
+    try:
+        job = freeze.complete_cycle(job, cycle_end=cycle_end, core_temp_c=request.data.get("core_temp_c"),
+                                    by=access.actor_label(request) or site.code, user=access.actor(request),
+                                    immediate_action=str(request.data.get("immediate_action") or ""))
+    except freeze.FreezeError as exc:
+        return Response({"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
+    log_audit_event(action="FREEZE_CYCLE_ENDED", request=request, site=site, object_type="LabelPrintJob", object_id=str(job.id),
+                    payload={"status": job.payload["freeze"]["status"], "core_temp_c": job.payload["freeze"]["core_temp_c"]})
+    return Response({"id": str(job.id), "freeze": job.payload["freeze"]}, status=status.HTTP_200_OK)
+
+
+class LotCloseFromKitchenView(APIView):
+    """POST {site_code, outcome: consumed|discarded|returned, note}: «finished» from the phone (all points)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, lot_id):
+        from .lot_actions import LotActionError, close_lot
+
+        site = Site.objects.filter(code=str(request.data.get("site_code") or "")).first()
+        if not site:
+            return Response({"detail": "Unknown site_code."}, status=status.HTTP_400_BAD_REQUEST)
+        auth_error = _ensure_site_role(request, site, SITE_WRITE_ROLES)
+        if auth_error:
+            return auth_error
+        lot = Lot.objects.filter(id=lot_id, site_id__in=lot_site_ids(site)).first()
+        if lot is None:
+            return Response({"detail": "Unknown lot for site.", "code": "unknown_lot"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            lot = close_lot(lot, outcome=str(request.data.get("outcome") or "consumed"), by=access.actor_label(request) or site.code,
+                            note=str(request.data.get("note") or ""))
+        except LotActionError as exc:
+            return Response({"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
+        log_audit_event(action="LOT_CLOSED", request=request, site=site, object_type="Lot", object_id=str(lot.id),
+                        payload={"outcome": lot.ai_payload["closure"]["outcome"], "from": "kitchen"})
+        return Response({"lot_id": str(lot.id), "status": lot.status, "closure": lot.ai_payload["closure"]}, status=status.HTTP_200_OK)
 
 
 class LabelProfileListCreateView(APIView):
@@ -1002,6 +1088,8 @@ class LabelPrintView(APIView):
                 created_by=access.actor(request),
                 destination_site=destination,
                 last_pieces=data.get("last_pieces_lot_ids") or [],
+                thaw_mode=data.get("thaw_mode", ""),
+                late_reason=data.get("late_entry_reason", ""),
             )
         except LabelError as error:
             return Response({"detail": str(error), "code": error.code}, status=status.HTTP_400_BAD_REQUEST)

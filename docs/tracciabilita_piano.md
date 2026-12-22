@@ -173,11 +173,35 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
   correzione DLC dal responsabile con storico. DDM: avviso. DLC assente: lotto «da verificare».
 - Lotto assente: foto immediata → provvisorio; altrimenti isolamento. Niente stampa senza lotto per i sensibili.
 - Test: lotti sovrapposti; DLC errata da OCR; DLC realmente superata; DDM superata; multi-lotto.
+- **Stato.** Backend fatto senza migrazione (`apps/traccia/lot_rules.py`, `lot_actions.py`; dati in `Lot.ai_payload`
+  fino all'approvazione di M2, M3, M6 in `tracciabilita_migrazione.md`):
+  - lettura AI: `date_kind` (DLC/DDM, solo se stampato; sconosciuto = DLC), bollo sanitario, paese, zona FAO, metodo;
+  - DLC superata: rifiutata (come prima). DDM superata: proposta con `best_before_passed`, stampa con avviso.
+    Lotto bloccato: mai proposto, `origin_lot_blocked` alla stampa;
+  - avviso `older_lot_open` quando esiste un lotto dello stesso prodotto che viene prima (FEFO), ancora utilizzabile e
+    senza «ultimi pezzi» nel punto; nessuna chiusura automatica;
+  - prodotto tracciato (modello legato a un prodotto fornitore con flag o categoria sensibile) senza lotto:
+    `origin_lot_required` (non per le sessioni solo pianificate in CookOps);
+  - «terminato» globale: `POST /api/traccia/lots/<id>/close` (telefono) e `POST /api/v1/haccp/lots/<id>/close/`, esiti
+    consumato / eliminato / restituito; riapertura con motivo (`/reopen/`);
+  - correzione della data (`/date/`: data, tipo, motivo obbligatorio, prova) e blocco/sblocco (`/block/`) riservati al
+    responsabile (admin, manager, chef); storico in `ai_payload.corrections` + `AuditLog`; DLC assente → `to_check`.
+  Restano: schermate (Traccia: avvisi, «ultimi pezzi», «terminato»; CookOps: registro, passo 7).
 
 ### 6. Congelazione e decongelazione
 - FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.
 - THAW: lotto congelato, inizio, modalità, data limite validata.
 - Registro dei cicli. Test: congelazione e decongelazione, fuori soglia.
+- **Stato.** Fatto senza migrazione (`apps/traccia/freeze.py`; dati in `LabelPrintJob.payload` fino a M7):
+  - etichetta FREEZE stampata → ciclo aperto all'ora di preparazione; fine ciclo con temperatura a cuore scritta a mano
+    (telefono: `GET /api/traccia/labels/freeze-cycles`, `POST /api/traccia/labels/jobs/<id>/freeze-cycle`; CookOps:
+    `POST /api/v1/haccp/freeze-cycles/<id>/`);
+  - soglie dall'impostazione `traceability_freeze_limits` (predefinite: cuore ≤ −18 °C, durata non controllata);
+    fuori soglia → non conformità sui lotti (prodotto e origini), con l'azione immediata;
+  - etichetta THAW: inizio, modalità (frigorifero, cottura diretta, altro), lotti congelati d'origine, data limite
+    (calcolata dal modello);
+  - registro `GET /api/v1/haccp/freeze-cycles/` e pannello «Registre congélation et décongélation» in Traçabilité.
+  Resta: schermata di fine ciclo in Traccia.
 
 ### 7. Registro, richiamo, non conformità
 - Registro dei lotti (osservato / dedotto), ricerca per lotto, bollo, prodotto, fornitore, periodo, punto.
@@ -185,13 +209,41 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - Non conformità: gravità, isolamento, azione, responsabile, verifica, chiusura.
 - Storico delle correzioni. Esportazione PDF/CSV. Molluschi: scadenza dei 60 giorni.
 - Test: richiamo con lotto usato in più punti e trasformato; ripristino da copia di sicurezza.
+- **Stato.** Fatto senza migrazione (`apps/traccia/lot_register.py`, pagina «Registre des lots» in Traçabilité):
+  - registro dei lotti della rete del sito (propri, dei siti che lo riforniscono e di quelli riforniti): osservato
+    (fornitore, lotto, bollo, origine, zona FAO, prodotto in etichetta, quantità) e dedotto (prodotto, categoria, punti)
+    separati; ricerca per lotto, fornitore, bollo, prodotto; filtri periodo, punto, stato; esportazione CSV;
+  - richiamo (`GET /api/v1/haccp/lots/<id>/recall/`): lotti d'origine, lotti prodotti (a catena), punti osservati con
+    periodo e punti possibili senza etichetta, preparazioni, non conformità collegate;
+  - avvio del richiamo (`POST …/recall/`, responsabile): blocca il lotto e i lotti prodotti, apre una non conformità
+    con gravità (minore, maggiore, critica) e l'elenco dei lotti (`metadata.lot_ids`, fino a M4);
+  - «lotti in uso il giorno D» (`GET /api/v1/haccp/lots-in-use/`): etichettati quel giorno (osservato) o aperti e nella
+    data (dedotto);
+  - molluschi bivalvi vivi: parole dell'impostazione `traceability_live_shellfish_keywords` o segno sul lotto;
+    «etichetta da conservare fino al» = fine del sacco (o data) + 60 giorni; filtro dedicato;
+  - azioni sul lotto dalla pagina: terminato, riapertura, blocco, correzione della data, molluschi, richiamo.
+  Il ripristino da copia di sicurezza è descritto in `backup_restore.md` (nessun codice nuovo).
 
 ### 8. Continuità e conservazione
 - Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).
 - Durate di conservazione per categoria dalla configurazione; archiviazione; esportazione leggibile.
+- **Stato.** Fatto senza migrazione:
+  - ricevimento: il telefono invia `captured_at` (ora della foto, conservata nella coda senza rete); il lotto è
+    ricevuto quel giorno, il documento porta `late_entry` e `entered_at`; un'ora futura o oltre 30 giorni non è
+    accettata (resta in `captured_at_claimed`);
+  - etichette: `produced_at` fino a 7 giorni prima (come prima) + `late_entry_reason`; oltre un'ora di ritardo o con
+    motivo, il payload porta `late_entry` (ora d'inserimento, motivo);
+  - conservazione: impostazione `traceability_retention` (mesi dopo la data del lotto, predefinito 6; mesi dopo il
+    ricevimento senza data, predefinito 60 — **valori da verificare nel PMS**); il registro mostra «da conservare
+    fino al» (mai prima dei 60 giorni dei molluschi vivi) e lo esporta nel CSV. Nessuna cancellazione automatica:
+    l'archivio è l'esportazione CSV/PDF e la copia di sicurezza (`backup_restore.md`).
+  Resta: invio di `captured_at` da Traccia (coda della schermata Ricevimento).
 
 ### 9. Guida e formazione
 - Aggiornare `tracciabilita_guida.md` a ogni passo; versione francese; documentazione PMS.
+- **Stato.** Guida aggiornata al 23/12/2026 (passi 1–8, segni [oggi] / [in arrivo]); versione francese
+  `tracabilite_guide.md`; allegato B: parametri del PMS e dove si impostano. Resta: rilettura dello chef,
+  formazione dell'addetto al ricevimento e dei cuochi prima della stagione.
 
 Regola per tutti i passi: **nessuna modifica al database di produzione né migrazione senza approvazione**;
 ogni PR descrive impatti e migrazioni.

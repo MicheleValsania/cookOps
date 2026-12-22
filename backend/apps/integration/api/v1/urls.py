@@ -33,7 +33,18 @@ from apps.integration.api.v1.connector_views import (
     InvoiceConnectorRunView,
 )
 from apps.integration.api.v1.inbound_email_views import inbound_email_webhook, resend_inbound_webhook
-from apps.traccia.lot_views import LotUsageView
+from apps.traccia.freeze_views import FreezeCycleEndView, FreezeRegisterView
+from apps.traccia.lot_views import (
+    LotBlockView,
+    LotCloseView,
+    LotDateCorrectionView,
+    LotRecallView,
+    LotRegisterView,
+    LotReopenView,
+    LotShellfishView,
+    LotsInUseView,
+    LotUsageView,
+)
 
 # Reception check: kitchen data read in process (no proxy), see apps/traccia/reception_check.py.
 from apps.traccia.reception_check_views import (
@@ -325,6 +336,16 @@ urlpatterns = [
     path("haccp/reception-checks/lots/<uuid:lot_id>/", ReceptionCheckLotDecisionView.as_view(), name="haccp-reception-check-lot"),
     path("haccp/reception-checks/lines/<uuid:line_id>/", ReceptionCheckLineResolutionView.as_view(), name="haccp-reception-check-line"),
     path("haccp/lots/<uuid:lot_id>/usage/", LotUsageView.as_view(), name="haccp-lot-usage"),
+    path("haccp/freeze-cycles/", FreezeRegisterView.as_view(), name="haccp-freeze-register"),
+    path("haccp/freeze-cycles/<uuid:job_id>/", FreezeCycleEndView.as_view(), name="haccp-freeze-cycle-end"),
+    path("haccp/lots/<uuid:lot_id>/close/", LotCloseView.as_view(), name="haccp-lot-close"),
+    path("haccp/lots/<uuid:lot_id>/reopen/", LotReopenView.as_view(), name="haccp-lot-reopen"),
+    path("haccp/lots/<uuid:lot_id>/date/", LotDateCorrectionView.as_view(), name="haccp-lot-date"),
+    path("haccp/lots/<uuid:lot_id>/block/", LotBlockView.as_view(), name="haccp-lot-block"),
+    path("haccp/lots/<uuid:lot_id>/shellfish/", LotShellfishView.as_view(), name="haccp-lot-shellfish"),
+    path("haccp/lots/<uuid:lot_id>/recall/", LotRecallView.as_view(), name="haccp-lot-recall"),
+    path("haccp/lot-register/", LotRegisterView.as_view(), name="haccp-lot-register"),
+    path("haccp/lots-in-use/", LotsInUseView.as_view(), name="haccp-lots-in-use"),
     path(
         "haccp/label-sessions/",
         HaccpLabelSessionListCreateView.as_view(),
