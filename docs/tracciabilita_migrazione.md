@@ -2,7 +2,10 @@
 
 Stato al 23/12/2026. Documento di lavoro (italiano), collegato a `tracciabilita_piano.md`.
 
-**Nessuna di queste migrazioni è nel codice.** Su Railway `run-web.sh` esegue `migrate` a ogni rilascio: una PR con
+**Stato:** M2, M3 e M6 approvate il 22/12/2026 → migrazione `traccia/0004_lot_status_date_kind_closure` (una sola,
+come proposto). Le altre (M1, M4, M5, M7–M9) non sono nel codice e restano da approvare.
+
+Su Railway `run-web.sh` esegue `migrate` a ogni rilascio: una PR con
 un file di migrazione cambierebbe il database di produzione al momento del merge. Per questo i passi 4–8 sono stati
 fatti **senza migrazione** (dati in campi JSON esistenti) e le modifiche di schema sono raccolte qui. Ogni blocco si
 approva da solo; dopo l'approvazione: una PR per blocco, con migrazione, copia dei dati JSON nei nuovi campi e test.
@@ -42,7 +45,7 @@ class Site(models.Model):
 - Vincoli: stessa organizzazione (controllo applicativo, come oggi), mai sé stesso.
 - Impatti: `apps/traccia/supply.py` (3 funzioni), pannello CookOps. Nessun impatto su Traccia (riceve gli stessi dati).
 
-## M2 — Stati del lotto `BLOCKED` e `RETURNED`
+## M2 — Stati del lotto `BLOCKED` e `RETURNED` — fatta (0004)
 
 ```python
 class LotStatus(models.TextChoices):
@@ -60,7 +63,7 @@ class LotStatus(models.TextChoices):
 - «Da verificare» resta un'informazione (`to_check`), non uno stato: un lotto da verificare può essere usato se la DLC
   è leggibile.
 
-## M3 — Tipo di data (DLC / DDM)
+## M3 — Tipo di data (DLC / DDM) — fatta (0004)
 
 ```python
 class LotDateKind(models.TextChoices):
@@ -113,7 +116,7 @@ class Lot(models.Model):
 - Dipendenza tra app (`traccia` → `purchasing`): da verificare l'ordine delle migrazioni; `SET_NULL` per non bloccare
   la cancellazione di una bolla.
 
-## M6 — Chiusura del lotto
+## M6 — Chiusura del lotto — fatta (0004)
 
 ```python
 class Lot(models.Model):
@@ -124,6 +127,13 @@ class Lot(models.Model):
 ```
 
 - Oggi: `ai_payload.closure` (`outcome`, `at`, `by`, `note`), stato `CONSUMED` o `DISCARDED`.
+- Esito: non serve una colonna `closure_outcome`, lo dice lo stato (`CONSUMED`, `DISCARDED`, `RETURNED`).
+- Come è stata fatta (vale per M2, M3, M6): colonne aggiunte, copia dei dati da `ai_payload` nella stessa migrazione
+  (senza cambiare `updated_at`), il codice legge solo le colonne. `ai_payload.closure` e `ai_payload.date_kind` si
+  scrivono ancora, come copia, finché le colonne non sono verificate in produzione; `ai_payload.block` resta il
+  dettaglio (motivo, chi, quando) dello stato `BLOCKED`. Si blocca solo un lotto `ACTIVE`. Un lotto bloccato riletto o
+  convalidato di nuovo resta bloccato; i suoi avvisi di scadenza restano (è ancora in cella, isolato).
+- Ritorno indietro: `migrate traccia 0003` toglie le colonne e rimette `BLOCKED` → `ACTIVE`, `RETURNED` → `DISCARDED`.
 - Serve per filtrare in SQL «lotti in uso il giorno D» senza leggere i JSON (oggi il calcolo è fatto in Python sui lotti
   del periodo: sufficiente per qualche migliaio di lotti per stagione).
 

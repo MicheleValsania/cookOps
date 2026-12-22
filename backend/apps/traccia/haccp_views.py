@@ -811,7 +811,8 @@ class HaccpTraceabilityValidationUpsertView(APIView):
         if category:
             lot.category_snapshot = category
         lot.validated_at = timezone.now()
-        lot.status = LotStatus.ACTIVE
+        if lot.status != LotStatus.BLOCKED:  # a blocked lot validated again stays isolated
+            lot.status = LotStatus.ACTIVE
 
         payload = lot.ai_payload if isinstance(lot.ai_payload, dict) else {}
         corrected_payload = data.get("corrected_payload") if isinstance(data.get("corrected_payload"), dict) else {}

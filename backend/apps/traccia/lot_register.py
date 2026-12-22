@@ -14,11 +14,13 @@ from datetime import date, timedelta
 
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils import timezone
 
 from apps.core import org_settings
 
+from .kitchen_time import KITCHEN_TZ
 from .lot_actions import set_block
-from .lot_rules import date_kind, is_blocked
+from .lot_rules import closure, date_kind, is_blocked
 from .lot_usage import CLOSED_STATUSES, label_jobs, lot_usage
 from .models import LabelPrintJob, Lot, LotStatus, NonConformity, NonConformitySource
 from .supply import lot_site_ids, supplied_site_ids
@@ -39,8 +41,7 @@ def _read(lot: Lot) -> dict:
 
 
 def _closed_on(lot: Lot) -> date | None:
-    at = ((lot.ai_payload or {}).get("closure") or {}).get("at") or ""
-    return date.fromisoformat(at[:10]) if at else None
+    return timezone.localtime(lot.closed_at, KITCHEN_TZ).date() if lot.closed_at else None
 
 
 def is_live_shellfish(lot: Lot, keywords: list[str]) -> bool:
@@ -83,7 +84,7 @@ def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None, retenti
         "dlc_date": lot.dlc_date.isoformat() if lot.dlc_date else None,
         "date_kind": date_kind(lot),
         "blocked": is_blocked(lot),
-        "closure": payload.get("closure"),
+        "closure": closure(lot),
         "to_check": payload.get("to_check") or [],
         "corrections": len(payload.get("corrections") or []),
         "source": payload.get("source") or ("label_photo" if payload.get("reading") else "manual"),
@@ -141,7 +142,7 @@ def register(site, *, q: str = "", date_from=None, date_to=None, point_id=None, 
     elif state == "closed":
         lots = lots.filter(status__in=CLOSED_STATUSES)
     elif state == "blocked":
-        lots = lots.filter(ai_payload__contains={"block": {"active": True}})
+        lots = lots.filter(status=LotStatus.BLOCKED)
     elif state == "to_check":
         lots = lots.exclude(ai_payload__to_check=[]).filter(ai_payload__has_key="to_check")
     lots = lots.order_by(F("received_date").desc(nulls_last=True), "-created_at")[:limit]

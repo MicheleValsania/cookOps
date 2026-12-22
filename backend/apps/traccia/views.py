@@ -933,8 +933,8 @@ class LotCloseFromKitchenView(APIView):
         except LotActionError as exc:
             return Response({"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
         log_audit_event(action="LOT_CLOSED", request=request, site=site, object_type="Lot", object_id=str(lot.id),
-                        payload={"outcome": lot.ai_payload["closure"]["outcome"], "from": "kitchen"})
-        return Response({"lot_id": str(lot.id), "status": lot.status, "closure": lot.ai_payload["closure"]}, status=status.HTTP_200_OK)
+                        payload={"outcome": lot_rules.closure(lot)["outcome"], "from": "kitchen"})
+        return Response({"lot_id": str(lot.id), "status": lot.status, "closure": lot_rules.closure(lot)}, status=status.HTTP_200_OK)
 
 
 class LabelProfileListCreateView(APIView):
@@ -1382,7 +1382,7 @@ class AlertListView(generics.ListAPIView):
     def get_queryset(self):
         qs = (
             Alert.objects.select_related("lot")
-            .filter(lot__status__in=[LotStatus.DRAFT, LotStatus.ACTIVE])
+            .filter(lot__status__in=[LotStatus.DRAFT, LotStatus.ACTIVE, LotStatus.BLOCKED])
             .order_by("trigger_at")
         )
         site_code = self.request.query_params.get("site_code")

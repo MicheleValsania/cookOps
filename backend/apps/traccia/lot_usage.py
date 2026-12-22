@@ -9,13 +9,15 @@ a recall includes when in doubt.
 from __future__ import annotations
 
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.core.models import Site
 
+from .kitchen_time import KITCHEN_TZ
 from .models import LabelPrintJob, Lot, LotStatus
 from .supply import supplied_site_ids
 
-CLOSED_STATUSES = {LotStatus.CONSUMED, LotStatus.DISCARDED, LotStatus.TRANSFORMED}
+CLOSED_STATUSES = {LotStatus.CONSUMED, LotStatus.DISCARDED, LotStatus.RETURNED, LotStatus.TRANSFORMED}
 
 
 def label_jobs(lot: Lot):
@@ -60,8 +62,7 @@ def lot_usage(lot: Lot) -> dict:
         if destination and destination not in row["destinations"]:
             row["destinations"].append(destination)
 
-    closed = (lot.ai_payload or {}).get("closure") or {}
-    finished_on = (closed.get("at") or "")[:10] or None
+    finished_on = timezone.localtime(lot.closed_at, KITCHEN_TZ).date().isoformat() if lot.closed_at else None
     # Deduced end of use: finished («terminated») or, failing that, the date on the lot; none if neither.
     deduced_until = finished_on or (lot.dlc_date.isoformat() if lot.dlc_date else None)
     for row in points.values():

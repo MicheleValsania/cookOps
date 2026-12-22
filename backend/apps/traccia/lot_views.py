@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import access, lot_register
+from . import access, lot_register, lot_rules
 from .haccp_views import _ensure_access, _membership_role, _organization_id_for_request, _resolve_site
 from .lot_actions import LotActionError, close_lot, correct_date, reopen_lot, set_block, set_live_shellfish
 from .lot_usage import lot_usage
@@ -56,9 +56,9 @@ def _lot_body(lot: Lot) -> dict:
         "internal_lot_code": lot.internal_lot_code,
         "status": lot.status,
         "dlc_date": lot.dlc_date.isoformat() if lot.dlc_date else None,
-        "date_kind": payload.get("date_kind") or "DLC",
-        "closure": payload.get("closure"),
-        "block": payload.get("block"),
+        "date_kind": lot_rules.date_kind(lot),
+        "closure": lot_rules.closure(lot),
+        "block": lot_rules.block(lot),
         "corrections": payload.get("corrections") or [],
     }
 

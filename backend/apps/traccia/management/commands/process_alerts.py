@@ -11,7 +11,8 @@ class Command(BaseCommand):
         now = timezone.now()
         resolved = (
             Alert.objects.filter(status__in=[AlertStatus.PENDING, AlertStatus.SENT, AlertStatus.ACKED])
-            .exclude(lot__status__in=[LotStatus.ACTIVE, LotStatus.DRAFT])
+            # A blocked lot is still in the cold room (isolated): its date alerts stay.
+            .exclude(lot__status__in=[LotStatus.ACTIVE, LotStatus.DRAFT, LotStatus.BLOCKED])
             .update(status=AlertStatus.RESOLVED, resolved_at=now)
         )
         sent = (
