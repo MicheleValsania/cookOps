@@ -42,12 +42,12 @@ from apps.integration.models import (
     DocumentStatus,
     DocumentType,
     IntegrationDocument,
+    IntegrationImportBatch,
     TraceabilityReconciliationDecision,
 )
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
-from apps.integration.services.drive_client import DriveClientError
-from apps.integration.services.drive_importer import import_drive_assets_for_site
+from apps.integration.services.drive_importer import batch_body, start_import
 from apps.integration.services.supplier_memory import (
     remember_customer_number,
     remember_name_alias,
@@ -1520,30 +1520,25 @@ class DriveAssetImportView(APIView):
                 result = existing.result or {}
                 return Response(result.get("data", {}), status=result.get("status_code", status.HTTP_200_OK))
 
-        batch = start_batch(
-            organization_id_for(request),
-            "drive",
-            "asset_import",
-            idempotency_key,
-            {"site": str(site.id), "folder_id": folder_id, "limit": limit, "document_type": document_type},
+        # Answered at once: Drive and the reading run in the background (80 photos took longer than the 120 s a
+        # request may last). The page follows the import on import-batches/<batch_id>/.
+        batch, started = start_import(
+            organization_id=organization_id_for(request),
+            site=site,
+            limit=limit,
+            folder_id=folder_id,
+            document_type=document_type,
+            idempotency_key=idempotency_key,
         )
+        return Response({**batch_body(batch), "already_running": not started}, status=status.HTTP_202_ACCEPTED)
 
-        try:
-            result = import_drive_assets_for_site(
-                site=site,
-                limit=limit,
-                folder_id=folder_id,
-                document_type=document_type,
-                auto_extract=True,
-            ).as_dict()
-            complete_batch(batch, status.HTTP_201_CREATED, result)
-            return Response(result, status=status.HTTP_201_CREATED)
-        except DriveClientError as exc:
-            fail_batch(batch, exc.status_code, exc.payload)
-            return Response(exc.payload, status=exc.status_code)
-        except Exception as exc:
-            fail_batch(batch, status.HTTP_500_INTERNAL_SERVER_ERROR, {"detail": str(exc)})
-            raise
+
+class ImportBatchDetailView(APIView):
+    """GET: an import of the organization (state, counts so far, final summary)."""
+
+    def get(self, request, batch_id):
+        batch = get_object_or_404(IntegrationImportBatch, pk=batch_id, organization_id=organization_id_for(request))
+        return Response(batch_body(batch), status=status.HTTP_200_OK)
 
 
 class DocumentExtractionViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):

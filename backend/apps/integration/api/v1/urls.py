@@ -57,6 +57,7 @@ from apps.integration.api.v1.cleaning_views import (
 )
 from apps.integration.api.v1.views import (
     DriveAssetImportView,
+    ImportBatchDetailView,
     DocumentClaudeExtractView,
     DocumentExtractionViewSet,
     DocumentFileView,
@@ -127,6 +128,11 @@ urlpatterns = [
         "integration/drive-assets/import/",
         DriveAssetImportView.as_view(),
         name="integration-drive-asset-import",
+    ),
+    path(
+        "integration/import-batches/<uuid:batch_id>/",
+        ImportBatchDetailView.as_view(),
+        name="integration-import-batch-detail",
     ),
     path(
         "integration/documents/<uuid:document_id>/file/",

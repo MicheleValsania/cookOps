@@ -6,36 +6,32 @@ of a sensitive product. Each photo becomes a CookOps document at once, on the re
 - each label photo is a `label_capture` document *and* a kitchen lot, created right away with its internal code;
   the reading fills the lot (supplier, lot number, use-by date, weight, product) a little later.
 
-Reading runs in the background (a small pool of threads in the web process), so the phone never waits on the AI.
+Reading runs in the background (apps/integration/services/background.py), so the phone never waits on the AI.
 What a restart interrupts is picked up by `manage.py read_reception_documents` (cron). Photos of one delivery
 share a `delivery_id` chosen by the phone. Two photos of the same lot end in one lot with both photos.
 """
 
 from __future__ import annotations
 
-import logging
 import re
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
-from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from apps.core.models import Site
 from apps.integration.models import DocumentStatus, DocumentType, IntegrationDocument
+from apps.integration.services import background
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 
 from .kitchen_time import kitchen_today
 from .models import FicheProduct, Lot, LotStatus, ProductAlias
 from .services import next_internal_code, normalize_quantity_unit, parse_date_or_none
-
-logger = logging.getLogger(__name__)
 
 SOURCE_APP = "traccia_reception"
 MAX_PAGES = 10
@@ -43,8 +39,6 @@ MAX_PHOTO_BYTES = 20 * 1024 * 1024
 # Long edge of a stored photo: the text of a label or a delivery note stays sharp, and the image stays under the
 # size the AI accepts.
 MAX_EDGE = 2200
-READ_WORKERS = 2
-_executor: ThreadPoolExecutor | None = None
 
 
 class ReceptionError(Exception):
@@ -110,6 +104,7 @@ def _metadata(*, delivery_id: str, captured_by: str, captured_at, extra: dict | 
     return {
         "source_app": SOURCE_APP,
         "reception": True,
+        "auto_read": True,
         "delivery_id": delivery_id,
         "captured_by": captured_by,
         "captured_at": (captured_at or timezone.now()).isoformat(),
@@ -189,28 +184,8 @@ def lot_for_document(document: IntegrationDocument) -> Lot | None:
 
 
 def schedule_reading(document_id) -> None:
-    """Read the document once the request is saved; a test (or a dry run) reads it inline."""
-
-    def start():
-        if getattr(settings, "RECEPTION_READ_INLINE", False):
-            read_reception_document(document_id)
-            return
-        global _executor
-        if _executor is None:
-            _executor = ThreadPoolExecutor(max_workers=READ_WORKERS, thread_name_prefix="reception-read")
-        _executor.submit(_read_in_thread, document_id)
-
-    transaction.on_commit(start)
-
-
-def _read_in_thread(document_id) -> None:
-    close_old_connections()
-    try:
-        read_reception_document(document_id)
-    except Exception:  # the cron picks it up again
-        logger.exception("Reception reading failed. document_id=%s", document_id)
-    finally:
-        close_old_connections()
+    """Read the document once the request is saved (reception photos, Drive imports)."""
+    background.submit("reading", read_reception_document, document_id)
 
 
 def _claim(document_id, *, stale_after: timedelta | None = None) -> bool:
