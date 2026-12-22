@@ -299,6 +299,8 @@ def apply_label_reading(lot: Lot, document: IntegrationDocument, payload: dict) 
         "product_guess": product_guess,
         "supplier_lot_code": lot.supplier_lot_code,
         "dlc_date": lot.dlc_date.isoformat() if lot.dlc_date else "",
+        # DLC unless the label says best before (DDM): an unknown kind is treated as a use-by date.
+        "date_kind": "DDM" if _text(payload, "date_kind").upper() == "DDM" else "DLC",
         "to_check": to_check,
         "read_payload": payload,
     }
