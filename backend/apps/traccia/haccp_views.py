@@ -771,6 +771,14 @@ class HaccpTraceabilityValidationUpsertView(APIView):
             .order_by("-updated_at")
             .first()
         )
+        if lot is None:
+            # A second photo of a lot received from the phone joined the first one (reception.py).
+            lot = (
+                Lot.objects.select_for_update()
+                .filter(site=site, ai_payload__source_document_ids__contains=[source_document_id])
+                .order_by("-updated_at")
+                .first()
+            )
         created = lot is None
         if lot is None:
             requested_internal_code = str(data.get("internal_lot_code") or "").strip()

@@ -97,6 +97,18 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - Due foto dello stesso lotto → un lotto con due foto.
 - Lotto provvisorio (identificabile, dati incompleti) e prodotto isolato.
 - Test: foto → lotto proponibile in < 1 min; foto illeggibile; due foto stesso lotto; origine sconosciuta.
+- **Stato.** Backend fatto (`apps/traccia/reception.py`, senza migrazione):
+  - `POST /api/traccia/reception/delivery-notes` (pagine → un PDF `goods_receipt`) e `POST /api/traccia/reception/labels`
+    (foto → documento `label_capture` + lotto `DRAFT` subito, con codice interno); `GET /api/traccia/reception/delivery`
+    per il riepilogo della consegna;
+  - consegna = `delivery_id` scelto dal telefono; reinvio dalla coda riconosciuto (`client_ref`);
+  - lettura in background (2 thread), ripresa dal cron orario (`read_reception_documents`); dopo la lettura il lotto
+    è `ACTIVE` con fornitore, lotto, DLC, peso e prodotto (solo se un unico prodotto dei modelli d'etichetta
+    corrisponde); `to_check` elenca lotto o DLC mancanti; lettura fallita → resta `DRAFT`;
+  - due foto dello stesso lotto (stesso numero, DLC e fornitore) → un lotto con due foto;
+  - la convalida in ufficio aggiorna lo stesso lotto.
+  Restano: schermata in Traccia (coda persistente su file), non conformità del ricevimento, isolamento (`BLOCKED`,
+  migrazione da approvare).
 
 ### 2. Controllo del ricevimento (sostituisce la pagina di riconciliazione)
 - Vista per consegna: righe della bolla (categorie di prodotto degli Acquisti, #90: quelle sensibili secondo
