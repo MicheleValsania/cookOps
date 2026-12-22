@@ -31,6 +31,23 @@ describe("document references", () => {
   it("reads the invoice number from its field or from the notes", () => {
     expect(extractInvoiceReferenceFromPayload({ invoice_number: "F-1" })).toBe("F-1");
     expect(extractInvoiceReferenceFromPayload({ notes: "voir facture: FA2026-9" })).toBe("FA2026-9");
+    expect(extractInvoiceReferenceFromPayload({ notes: "voir facture FA2026-9" })).toBe("FA2026-9");
+  });
+
+  it("reads the number after n°, no, numéro or #", () => {
+    expect(extractInvoiceReferenceFromPayload({ notes: "Livré avec facture n° FA2026-9" })).toBe("FA2026-9");
+    expect(extractInvoiceReferenceFromPayload({ notes: "Facture N°FA-100" })).toBe("FA-100");
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture n° : 4512" })).toBe("4512");
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture no. 4512" })).toBe("4512");
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture numéro 4512" })).toBe("4512");
+    expect(extractInvoiceReferenceFromPayload({ notes: "invoice #INV-22" })).toBe("INV-22");
+    expect(extractInvoiceReferenceFromPayload({ notes: "invoice number 77" })).toBe("77");
+  });
+
+  it("does not take a word for a number", () => {
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture du 12/12/2026" })).toBe("");
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture nord" })).toBe("");
+    expect(extractInvoiceReferenceFromPayload({ notes: "facture à venir, voir facture n° 88" })).toBe("88");
     expect(extractInvoiceReferenceFromPayload({})).toBe("");
   });
 
