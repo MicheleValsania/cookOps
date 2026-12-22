@@ -11,6 +11,7 @@ from apps.catalog.models import Supplier, SupplierProduct
 from apps.core.models import Organization, Site
 from apps.traccia.labels import LabelError, add_months, compute_use_by, print_label
 from apps.traccia.models import LabelPrintJob, LabelProfile, Lot, LotStatus
+from apps.traccia.kitchen_time import kitchen_today
 from apps.traccia.tests.helpers import default_organization
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -69,7 +70,7 @@ class PrintLabelServiceTests(TestCase):
         made = timezone.now() - timedelta(hours=1)
         job = print_label(self.linguine, copies=3, produced_at=made)
         self.assertEqual(job.produced_at, made)
-        self.assertEqual(job.dlc_date, timezone.localtime(made).date() + timedelta(days=2))
+        self.assertEqual(job.dlc_date, timezone.localtime(made, PARIS).date() + timedelta(days=2))  # a kitchen (French) date
         self.assertIsNone(job.dlc_at)
         self.assertIsNone(job.production_lot)
         self.assertEqual((job.label_name, job.template_type, job.copies), ("Linguine précuites", "PREPARATION", 3))
@@ -102,6 +103,29 @@ class PrintLabelServiceTests(TestCase):
         with self.assertRaises(LabelError):
             print_label(self.dorade, origin_lots=[foreign])
         self.assertFalse(LabelPrintJob.objects.exists())
+
+    def test_expired_origin_lot_is_refused(self):
+        expired = Lot.objects.create(
+            site=self.site, internal_lot_code="JDP-REC-0002", status=LotStatus.ACTIVE, dlc_date=kitchen_today() - timedelta(days=1)
+        )
+        with self.assertRaises(LabelError) as caught:
+            print_label(self.dorade, origin_lots=[self.supplier_lot, expired])
+        self.assertEqual(caught.exception.code, "origin_lot_expired")
+        self.assertIn("JDP-REC-0002", str(caught.exception))
+        self.assertFalse(LabelPrintJob.objects.exists())
+
+    def test_origin_lot_is_usable_until_the_end_of_its_use_by_day(self):
+        last_day = Lot.objects.create(site=self.site, internal_lot_code="JDP-REC-0003", status=LotStatus.ACTIVE, dlc_date=kitchen_today())
+        job = print_label(self.dorade, origin_lots=[last_day])
+        self.assertEqual(list(job.origin_lots.all()), [last_day])
+
+    def test_backdated_label_checks_the_use_by_date_on_the_preparation_day(self):
+        yesterday = Lot.objects.create(
+            site=self.site, internal_lot_code="JDP-REC-0004", status=LotStatus.ACTIVE, dlc_date=kitchen_today() - timedelta(days=1)
+        )
+        made = timezone.now() - timedelta(days=1)
+        job = print_label(self.dorade, origin_lots=[yesterday], produced_at=made)
+        self.assertEqual(list(job.origin_lots.all()), [yesterday])
 
 
 class LabelApiTests(TestCase):
@@ -191,7 +215,7 @@ class KitchenAppLabelPrintTests(TestCase):
         self.assertEqual((job["label_name"], job["template_type"], job["copies"]), ("Épaule d'agneau", "FREEZE", 2))
         self.assertEqual(job["origin_lot_codes"], ["CUI-REC-1"])
         self.assertTrue(job["production_lot_code"].startswith("CUI-"))
-        self.assertEqual(job["dlc_date"], add_months(timezone.localtime(made).date(), 3).isoformat())
+        self.assertEqual(job["dlc_date"], add_months(timezone.localtime(made, PARIS).date(), 3).isoformat())
 
     def test_future_time_is_refused(self):
         resp = self.client.post(
@@ -200,6 +224,46 @@ class KitchenAppLabelPrintTests(TestCase):
             format="json",
         )
         self.assertEqual((resp.status_code, resp.json()["code"]), (400, "produced_at_in_future"))
+
+    def test_expired_origin_lot_is_refused(self):
+        self.origin.dlc_date = kitchen_today() - timedelta(days=2)
+        self.origin.save(update_fields=["dlc_date"])
+        resp = self.client.post(
+            "/api/traccia/labels/print",
+            {"site_code": "CUI", "profile_id": str(self.profile.id), "origin_lot_ids": [str(self.origin.id)]},
+            format="json",
+        )
+        self.assertEqual((resp.status_code, resp.json()["code"]), (400, "origin_lot_expired"))
+
+    def test_lot_search_offers_usable_lots_first_expired_first_out(self):
+        today = kitchen_today()
+        Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-OLD", status=LotStatus.ACTIVE, dlc_date=today - timedelta(days=1))
+        Lot.objects.create(
+            site=self.site, internal_lot_code="CUI-REC-LATE", status=LotStatus.ACTIVE,
+            dlc_date=today + timedelta(days=5), received_date=today - timedelta(days=3),
+        )
+        Lot.objects.create(
+            site=self.site, internal_lot_code="CUI-REC-SOON", status=LotStatus.ACTIVE,
+            dlc_date=today + timedelta(days=1), received_date=today,
+        )
+        Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-TODAY", status=LotStatus.ACTIVE, dlc_date=today)
+        Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-DONE", status=LotStatus.CONSUMED, dlc_date=today + timedelta(days=2))
+        resp = self.client.get("/api/traccia/lots/active-search?site_code=CUI")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        codes = [row["internal_lot_code"] for row in resp.json()]
+        self.assertEqual(codes, ["CUI-REC-TODAY", "CUI-REC-SOON", "CUI-REC-LATE", "CUI-REC-1"])
+
+    def test_lot_search_by_product_of_the_label_model(self):
+        import uuid
+
+        from apps.traccia.models import FicheProduct
+
+        lamb = FicheProduct.objects.create(id=uuid.uuid4(), title="Épaule d'agneau")
+        beef = FicheProduct.objects.create(id=uuid.uuid4(), title="Paleron")
+        Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-LAMB", status=LotStatus.ACTIVE, fiche_product=lamb)
+        Lot.objects.create(site=self.site, internal_lot_code="CUI-REC-BEEF", status=LotStatus.ACTIVE, fiche_product=beef)
+        resp = self.client.get(f"/api/traccia/lots/active-search?site_code=CUI&fiche_product={lamb.id}")
+        self.assertEqual([row["internal_lot_code"] for row in resp.json()], ["CUI-REC-LAMB"])
 
 
 class PrintedModelDeleteTests(TestCase):

@@ -173,6 +173,11 @@ def print_label(
 
     produced_at = _check_produced_at(produced_at)
     produced_on = timezone.localtime(produced_at, KITCHEN_TZ).date()
+    # A product past its use-by date is not used: an expired origin lot is refused, never "forced". The use-by
+    # date is a French date and holds until the end of that day. A date read wrong is corrected in CookOps.
+    expired = [origin.internal_lot_code for origin in origins if origin.dlc_date and origin.dlc_date < produced_on]
+    if expired:
+        raise LabelError("origin_lot_expired", f"origin lot past its use-by date: {', '.join(expired)}.")
     dlc_date, dlc_at = compute_use_by(produced_at, profile.shelf_life_value, profile.shelf_life_unit)
     name = (label_name or "").strip() or profile.name
 

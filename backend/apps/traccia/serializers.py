@@ -491,6 +491,8 @@ class ActiveLotSearchFilterSerializer(serializers.Serializer):
     from_date = serializers.DateField(required=False)
     to_date = serializers.DateField(required=False)
     category = serializers.CharField(required=False, allow_blank=True)
+    # The product of the label model: the phone then offers only lots of that product.
+    fiche_product = serializers.UUIDField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=100, default=30)
 
 
