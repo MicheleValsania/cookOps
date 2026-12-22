@@ -105,6 +105,18 @@ Se tutta la merce arriva in un **ricevimento centrale** e viene poi distribuita 
   in caso di richiamo si considerano **tutti i punti** che li ricevono abitualmente. Se succede spesso,
   conviene prevedere per quei prodotti un'etichetta («Ouvert») al punto vendita.
 
+**Preparazioni di una cucina per altri punti vendita.** Se una cucina prepara prodotti destinati ad altri
+punti (es. una cucina principale che rifornisce snack o bar):
+
+- l'etichetta si stampa **nella cucina che prepara**, con i lotti di origine; il prodotto riceve il **lotto
+  interno** di quella cucina;
+- alla stampa si può indicare la **destinazione** (il punto vendita) **[in arrivo]**: facoltativo, ma è il
+  modo più semplice per sapere dove va;
+- se il punto che riceve fa a sua volta un'etichetta (es. «Décongelé»), sceglie come origine il lotto
+  interno della cucina che ha preparato **[in arrivo]**;
+- senza destinazione né etichetta al punto, in caso di richiamo si considerano tutti i punti riforniti da
+  quella cucina.
+
 Per un ristorante singolo questa sezione non si applica.
 
 ## 7. All'utilizzo — etichette interne
@@ -218,6 +230,7 @@ fissate a caso: verificarle sul GBPH e con il consulente.
 | Siti in CookOps | un **sito contabile centrale** (acquisti, documenti, foto dei lotti) e **quattro siti punto vendita** (etichette) |
 | Punti vendita | ristorante-pizzeria, snack bar, lounge, crêperie-gelateria |
 | Distribuzione | dal magazzino centrale ai punti; il punto risulta dall'etichetta interna (sezione 6) |
+| Preparazioni per altri punti | dalla cucina di **Jardin des Pins**: etichetta stampata a Jardin des Pins, destinazione indicata alla stampa (sezione 6) |
 | Etichette interne | stampate in cucina con Traccia, modelli programmati in CookOps |
 | Congelazione in proprio | sì, con abbattitore; temperatura di fine ciclo annotata a mano finora |
 | Metodo 2026 da abbandonare | foto al prelievo dallo stock centrale su un gruppo WhatsApp |
