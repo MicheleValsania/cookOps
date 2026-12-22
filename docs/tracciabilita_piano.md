@@ -192,6 +192,16 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.
 - THAW: lotto congelato, inizio, modalità, data limite validata.
 - Registro dei cicli. Test: congelazione e decongelazione, fuori soglia.
+- **Stato.** Fatto senza migrazione (`apps/traccia/freeze.py`; dati in `LabelPrintJob.payload` fino a M7):
+  - etichetta FREEZE stampata → ciclo aperto all'ora di preparazione; fine ciclo con temperatura a cuore scritta a mano
+    (telefono: `GET /api/traccia/labels/freeze-cycles`, `POST /api/traccia/labels/jobs/<id>/freeze-cycle`; CookOps:
+    `POST /api/v1/haccp/freeze-cycles/<id>/`);
+  - soglie dall'impostazione `traceability_freeze_limits` (predefinite: cuore ≤ −18 °C, durata non controllata);
+    fuori soglia → non conformità sui lotti (prodotto e origini), con l'azione immediata;
+  - etichetta THAW: inizio, modalità (frigorifero, cottura diretta, altro), lotti congelati d'origine, data limite
+    (calcolata dal modello);
+  - registro `GET /api/v1/haccp/freeze-cycles/` e pannello «Registre congélation et décongélation» in Traçabilité.
+  Resta: schermata di fine ciclo in Traccia.
 
 ### 7. Registro, richiamo, non conformità
 - Registro dei lotti (osservato / dedotto), ricerca per lotto, bollo, prodotto, fornitore, periodo, punto.

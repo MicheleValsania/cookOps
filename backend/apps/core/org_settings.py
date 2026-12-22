@@ -17,6 +17,8 @@ SETTINGS = {
     "traceability_sensitive_categories": (list, ["viande", "poissons", "bof"]),
     # Traceability, multisite: {point_site_id: [ids of the sites that supply it]} (see apps/traccia/supply.py).
     "traceability_supply": (dict, {}),
+    # Traceability, freezing in the blast chiller: limits of the food safety plan (see apps/traccia/freeze.py).
+    "traceability_freeze_limits": (dict, {"core_temp_max_c": -18, "max_cycle_minutes": None}),
 }
 
 
@@ -46,6 +48,10 @@ def update(organization: Organization, changes) -> dict:
             from apps.traccia.supply import validate
 
             changes = {**changes, key: validate(organization, value)}
+        if key == "traceability_freeze_limits":
+            from apps.traccia.freeze import validate_limits
+
+            validate_limits(value)
     organization.settings = {**(organization.settings or {}), **changes}
     organization.save(update_fields=["settings", "updated_at"])
     return read(organization)

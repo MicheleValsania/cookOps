@@ -355,6 +355,8 @@ class LabelPrintRequestSerializer(serializers.Serializer):
     destination_site_code = serializers.CharField(required=False, allow_blank=True, max_length=64, default="")
     # Origin lots whose last pieces this label takes (the lot is finished for this point).
     last_pieces_lot_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=30)
+    # THAW labels: how the product is thawed (fridge, cooking, other).
+    thaw_mode = serializers.CharField(required=False, allow_blank=True, max_length=16, default="")
 
 
 class LabelPrintJobSerializer(serializers.ModelSerializer):
