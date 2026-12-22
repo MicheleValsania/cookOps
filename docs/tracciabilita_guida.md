@@ -215,6 +215,7 @@ fissate a caso: verificarle sul GBPH e con il consulente.
 | Parametro | Les Tournels |
 |---|---|
 | Ricevimento | **Centrale**, una persona (sostituta nei giorni di riposo) |
+| Siti in CookOps | un **sito contabile centrale** (acquisti, documenti, foto dei lotti) e **quattro siti punto vendita** (etichette) |
 | Punti vendita | ristorante-pizzeria, snack bar, lounge, crêperie-gelateria |
 | Distribuzione | dal magazzino centrale ai punti; il punto risulta dall'etichetta interna (sezione 6) |
 | Etichette interne | stampate in cucina con Traccia, modelli programmati in CookOps |

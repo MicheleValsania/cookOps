@@ -20,7 +20,7 @@ all'etichetta interna; i controlli al responsabile).
 | Documenti | Tutte le derrate tracciate dai documenti (bolle **e** fatture; fornitore, prodotto, quantità, date, riferimenti). Non si presume che le fatture bastino: il registro collega bolla e lotto quando possibile. |
 | Prodotti sensibili | **Elenco configurabile** per esercizio, motivato dall'analisi dei rischi (base: pesce/molluschi, carni, latticini freschi e uova, gli stessi surgelati, congelati/sottovuoto in proprio; se pertinenti IV gamma, germogli, preparazioni refrigerate). |
 | Foto | Una foto leggibile **per lotto** al ricevimento, da Traccia (Capture) inviata **a CookOps** (Drive solo come import occasionale). |
-| Multisito | **Tutti i lotti passano dal ricevimento centrale.** Nessun trasferimento registrato: il punto vendita e il periodo di utilizzo risultano dalle **etichette interne** stampate nel punto. Ogni punto vede i lotti del centrale. Sensibili usati senza etichetta: in un richiamo si considerano tutti i punti che li ricevono. |
+| Multisito | **Siti distinti: un sito di ricevimento e i siti punto vendita** (deciso il 22/12). **Tutti i lotti passano dal ricevimento centrale.** Nessun trasferimento registrato: il punto vendita e il periodo di utilizzo risultano dalle **etichette interne** stampate nel punto. Ogni punto vede i lotti del centrale. Sensibili usati senza etichetta: in un richiamo si considerano tutti i punti che li ricevono. |
 | Utilizzo | L'etichetta interna porta i lotti di origine (più lotti possibili), proposti in ordine **FEFO** (FIFO a parità di scadenza) tra quelli del ricevimento (centrale, nei multisito); l'operatore conferma il lotto fisico. |
 | Fine lotto | **Nessuna chiusura automatica** per selezione di un lotto più recente: l'app chiede di verificare. Chiusura per conferma («ultimi pezzi», «terminato»), esiti distinti: consumato, eliminato, restituito. |
 | DLC | Oltre DLC il lotto **è bloccato**: non proposto, non utilizzabile, nessun bypass. Correzione di una DLC letta male solo dal responsabile, con prova e storico. |
@@ -60,11 +60,19 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 
 ### 0. Matrice requisiti (prima di scrivere codice)
 - Per ogni requisito della sezione 2: implementazione attuale (Traccia, CookOps, Fiches), lacuna, test.
-- Decidere il **modello multisito**: i lotti nascono nel sito del ricevimento centrale e le etichette si
-  stampano nei punti vendita. Se i punti sono `Site` distinti, la regola `origin_lot_other_site` va estesa
-  (lotto di origine del sito di ricevimento della stessa organizzazione, ammesso); se sono zone di un sito,
-  l'etichetta deve registrare il punto (stampante / postazione / zona). Verificare come è configurato oggi
-  Les Tournels.
+- **Modello multisito — deciso il 22/12/2026**: `Site` distinti. Un **sito di ricevimento** (a Les Tournels
+  il sito contabile centrale: acquisti, documenti, foto dei lotti) e i **siti punto vendita** (etichette).
+  Conseguenze da progettare (migrazione da approvare):
+  - ogni punto vendita indica il sito da cui è **rifornito** (es. campo `supplied_by` su `Site`, stessa
+    organizzazione; più generale di un «sito centrale» unico per organizzazione: vale anche per gruppi con
+    più magazzini);
+  - `origin_lot_other_site` (`traccia/labels.py`): ammettere un lotto di origine del proprio sito **o del
+    sito che lo rifornisce**; sempre rifiutato tra organizzazioni o da siti non collegati;
+  - ricerca dei lotti in Traccia (`ActiveLotSearchView`, oggi per `site_code`): lotti del punto + del sito
+    che lo rifornisce;
+  - il lotto di produzione (sottovuoto, congelato) nasce nel **punto vendita** dove si stampa l'etichetta;
+  - il registro mostra per ogni lotto del centrale i punti vendita che l'hanno usato.
+  Un ristorante singolo resta un solo sito, senza `supplied_by`.
 - Mappare gli stati richiesti su `LotStatus` esistente (aggiungere al massimo «da verificare» e «bloccato»),
   senza duplicare entità; chiarire il ruolo di `inventory.Lot`.
 - Verificare isolamento multi-tenant e autorizzazioni (chi corregge una DLC, chi chiude un lotto).
@@ -121,7 +129,7 @@ Regola per tutti i passi: **nessuna modifica al database di produzione né migra
 ogni PR descrive impatti e migrazioni.
 
 ## 5. Domande aperte
-- Modello multisito (passo 0).
+- Modello multisito: deciso (passo 0); resta da progettare la migrazione.
 - Parametri PMS: elenco sensibili, conservazione, congelazione/decongelazione.
 - Chi può correggere una DLC o chiudere un lotto (ruoli).
 - Giorni di riposo dell'addetto al ricevimento: accessi e telefono.
