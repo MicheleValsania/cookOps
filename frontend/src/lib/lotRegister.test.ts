@@ -20,6 +20,7 @@ const base: RegisterLot = {
   origin_lot_codes: [],
   document_ids: [],
   keep_label_until: null,
+  keep_record_until: "2027-06-26",
 };
 
 describe("lot register", () => {

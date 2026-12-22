@@ -59,7 +59,19 @@ def keep_label_until(lot: Lot, keywords: list[str]) -> str | None:
     return (end + timedelta(days=SHELLFISH_KEEP_DAYS)).isoformat()
 
 
-def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None) -> dict:
+def keep_record_until(lot: Lot, retention: dict, label_until: str | None) -> str:
+    """Until when the lot record is kept: date on the lot (or reception) + the months of the setting; never before
+    the end of the 60 days of a live shellfish label."""
+    from .labels import add_months
+
+    if lot.dlc_date:
+        until = add_months(lot.dlc_date, int(retention.get("months_after_date") or 6))
+    else:
+        until = add_months(lot.received_date, int(retention.get("months_without_date") or 60))
+    return max(until.isoformat(), label_until or "")
+
+
+def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None, retention: dict | None = None) -> dict:
     payload = lot.ai_payload or {}
     read = _read(lot)
     return {
@@ -94,6 +106,7 @@ def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None) -> dict
         "origin_lot_codes": [origin.internal_lot_code for origin in lot.origin_lots.all()],
         "document_ids": payload.get("source_document_ids") or ([payload["source_document_id"]] if payload.get("source_document_id") else []),
         "keep_label_until": keep_label_until(lot, keywords),
+        "keep_record_until": keep_record_until(lot, retention or {}, keep_label_until(lot, keywords)),
     }
 
 
@@ -133,11 +146,12 @@ def register(site, *, q: str = "", date_from=None, date_to=None, point_id=None, 
         lots = lots.exclude(ai_payload__to_check=[]).filter(ai_payload__has_key="to_check")
     lots = lots.order_by(F("received_date").desc(nulls_last=True), "-created_at")[:limit]
     keywords = _keywords(site.organization)
+    retention = org_settings.read(site.organization)["traceability_retention"]
     rows = []
     lots = list(lots)
     point_counts = _point_counts([lot.id for lot in lots])
     for lot in lots:
-        rows.append(lot_row(lot, keywords=keywords, points=point_counts.get(lot.id, 0)))
+        rows.append(lot_row(lot, keywords=keywords, points=point_counts.get(lot.id, 0), retention=retention))
     if state == "keep_label":
         rows = [row for row in rows if row["keep_label_until"]]
     return rows
@@ -157,7 +171,7 @@ CSV_COLUMNS = [
     ("dlc_date", "Date"), ("date_kind", "Type de date"), ("supplier_name", "Fournisseur"), ("supplier_lot_code", "Lot fournisseur"),
     ("health_mark", "Estampille"), ("product_on_label", "Produit (étiquette)"), ("product", "Produit (déduit)"),
     ("points", "Points (étiquettes)"), ("blocked", "Bloqué"), ("closure", "Fin"), ("to_check", "À vérifier"),
-    ("keep_label_until", "Étiquette à garder jusqu'au"),
+    ("keep_label_until", "Étiquette à garder jusqu'au"), ("keep_record_until", "Conserver jusqu'au"),
 ]
 
 
@@ -194,6 +208,7 @@ def _downstream(lot: Lot, limit: int = 200) -> list[Lot]:
 
 def recall(lot: Lot) -> dict:
     keywords = _keywords(lot.site.organization)
+    retention = org_settings.read(lot.site.organization)["traceability_retention"]
     derived = _downstream(lot)
     usages = [lot_usage(item) for item in [lot, *derived]]
     points: dict[str, dict] = {}
@@ -224,9 +239,9 @@ def recall(lot: Lot) -> dict:
         if set((nc.metadata or {}).get("lot_ids") or []) & set(lot_ids)
     ]
     return {
-        "lot": lot_row(lot, keywords=keywords),
-        "upstream": [lot_row(origin, keywords=keywords) for origin in lot.origin_lots.select_related("site", "fiche_product")],
-        "derived": [lot_row(item, keywords=keywords) for item in derived],
+        "lot": lot_row(lot, keywords=keywords, retention=retention),
+        "upstream": [lot_row(origin, keywords=keywords, retention=retention) for origin in lot.origin_lots.select_related("site", "fiche_product")],
+        "derived": [lot_row(item, keywords=keywords, retention=retention) for item in derived],
         "points": sorted(points.values(), key=lambda row: (not row["observed"], row["site"]["name"])),
         "preparations": sorted(unique.values(), key=lambda row: row["produced_at"]),
         "non_conformities": ncs,
@@ -262,6 +277,7 @@ def lots_in_use(site, day: date) -> list[dict]:
     """Lots that may have been used on ``day`` in the network: labelled that day (observed), or received before and
     neither finished nor past their use-by date (deduced)."""
     keywords = _keywords(site.organization)
+    retention = org_settings.read(site.organization)["traceability_retention"]
     from .kitchen_time import kitchen_day_end, kitchen_day_start
 
     labelled = set(
@@ -282,5 +298,5 @@ def lots_in_use(site, day: date) -> list[dict]:
         if lot.status == LotStatus.TRANSFORMED and not observed:
             open_then = False
         if observed or open_then:
-            rows.append({**lot_row(lot, keywords=keywords), "evidence": "label" if observed else "open"})
+            rows.append({**lot_row(lot, keywords=keywords, retention=retention), "evidence": "label" if observed else "open"})
     return sorted(rows, key=lambda row: (row["evidence"] != "label", row["internal_lot_code"]))

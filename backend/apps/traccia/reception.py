@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
@@ -29,7 +29,7 @@ from apps.integration.models import DocumentStatus, DocumentType, IntegrationDoc
 from apps.integration.services import background
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 
-from .kitchen_time import kitchen_today
+from .kitchen_time import KITCHEN_TZ
 from .models import FicheProduct, Lot, LotStatus, ProductAlias
 from .services import next_internal_code, normalize_quantity_unit, parse_date_or_none
 
@@ -100,14 +100,36 @@ def _already_sent(site: Site, client_ref: str) -> IntegrationDocument | None:
     return IntegrationDocument.objects.filter(site__organization_id=site.organization_id, external_ref=ref).first()
 
 
+LATE_AFTER = timedelta(hours=1)
+MAX_CAPTURE_AGE = timedelta(days=30)
+
+
+def capture_time(claimed) -> tuple[datetime, dict]:
+    """When the photo was taken (sent by the phone, kept in its queue while offline), within limits.
+
+    Returns the time to record and what to add to the metadata: a photo sent late keeps its original time
+    (`late_entry`); a time in the future or older than 30 days is not trusted (kept as `captured_at_claimed`)."""
+    now = timezone.now()
+    if claimed is None:
+        return now, {}
+    if timezone.is_naive(claimed):
+        claimed = timezone.make_aware(claimed, KITCHEN_TZ)
+    if claimed > now + timedelta(minutes=5) or claimed < now - MAX_CAPTURE_AGE:
+        return now, {"captured_at_claimed": claimed.isoformat()}
+    extra = {"late_entry": True, "entered_at": now.isoformat()} if claimed < now - LATE_AFTER else {}
+    return claimed, extra
+
+
 def _metadata(*, delivery_id: str, captured_by: str, captured_at, extra: dict | None = None) -> dict:
+    captured_at, timing = capture_time(captured_at)
     return {
         "source_app": SOURCE_APP,
         "reception": True,
         "auto_read": True,
         "delivery_id": delivery_id,
         "captured_by": captured_by,
-        "captured_at": (captured_at or timezone.now()).isoformat(),
+        "captured_at": captured_at.isoformat(),
+        **timing,
         **(extra or {}),
     }
 
@@ -119,7 +141,7 @@ def record_delivery_note(*, site: Site, pages: list[bytes], delivery_id: str, cl
     if existing:
         return existing, False
     pdf = delivery_note_pdf(pages)
-    stamp = timezone.localtime(captured_at or timezone.now()).strftime("%Y%m%d-%H%M%S")
+    stamp = timezone.localtime(capture_time(captured_at)[0], KITCHEN_TZ).strftime("%Y%m%d-%H%M%S")
     document = create_document_from_bytes(
         site=site,
         document_type=DocumentType.GOODS_RECEIPT,
@@ -144,11 +166,12 @@ def record_label_photo(*, site: Site, photo: bytes, delivery_id: str, client_ref
         if lot is not None:
             return existing, lot, False
     jpeg = label_photo_jpeg(photo)
-    stamp = timezone.localtime(captured_at or timezone.now()).strftime("%Y%m%d-%H%M%S")
+    stamp = timezone.localtime(capture_time(captured_at)[0], KITCHEN_TZ).strftime("%Y%m%d-%H%M%S")
     lot = Lot.objects.create(
         site=site,
         internal_lot_code=next_internal_code(site.code),
-        received_date=kitchen_today(),
+        # The day of the photo (a photo sent late from the phone's queue keeps its day).
+        received_date=timezone.localtime(capture_time(captured_at)[0], KITCHEN_TZ).date(),
         status=LotStatus.DRAFT,  # until it is read: not offered for labels yet
         ai_suggested=True,
         ai_payload={"delivery_id": delivery_id, "reading": "pending", "captured_by": captured_by},
