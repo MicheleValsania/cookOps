@@ -3953,3 +3953,50 @@ p.cleaning-warning {
 .products-check input {
   width: auto;
 }
+
+/* Reception check (ReceptionCheckWorkspace): one card per delivery, exceptions first. */
+.reception-check__delivery {
+  border-top: 1px solid var(--border, #d4dfd8);
+  padding: 12px 0;
+}
+.reception-check__delivery h3 {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+.reception-check__delivery .status-ok {
+  color: #2a8f7f;
+}
+.reception-check__delivery .status-warn {
+  color: #c97e1c;
+}
+.reception-check__exceptions {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.reception-check__exception {
+  border-left: 4px solid #c97e1c;
+  padding: 6px 10px;
+  background: rgba(201, 126, 28, 0.06);
+}
+.reception-check__exception--critical {
+  border-left-color: #c72e42;
+  background: rgba(199, 46, 66, 0.06);
+}
+.reception-check__exception p {
+  margin: 4px 0;
+}
+.reception-check__exception a {
+  margin-left: 6px;
+}
+.reception-check .link-btn {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+

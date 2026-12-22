@@ -124,6 +124,19 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
   Non riguarda «Rapprochements» bolle ↔ fatture degli Acquisti.
 - Test: consegna completa; riga sensibile senza foto; foto senza riga; due righe dello stesso prodotto e un
   lotto; fattura arrivata dopo.
+- **Stato.** Fatto senza migrazione (`apps/traccia/reception_check.py`, vista «Contrôle des réceptions» in
+  Traçabilité):
+  - consegna = `delivery_id` del telefono; bolla registrata altrimenti = consegna a sé; lotti fotografati fuori
+    consegna (import Drive) → bolla dello stesso giorno e fornitore;
+  - righe sensibili = flag «traçabilité» del prodotto fornitore o categoria dell'impostazione
+    `traceability_sensitive_categories` (predefinite: viande, poissons, BOF; modificabile dalla vista);
+  - collegamento automatico: numero di lotto, prodotto tramite i modelli d'etichetta, nome (due parole in comune),
+    DLC, peso; eccezioni: foto mancante, foto senza riga, collegamento da confermare, lotto incompleto, bolla
+    mancante o non registrata; due righe dello stesso prodotto coperte da un lotto; fattura tramite la bolla;
+  - decisioni sul lotto (`ai_payload.reception_check`) e sulla bolla (`GoodsReceipt.metadata.reception_check`),
+    più `AuditLog`.
+  Resta: togliere la vecchia pagina di riconciliazione, le sue decisioni e le colonne del Report, dopo la prova
+  con dati reali.
 
 ### 3. Import Drive senza timeout
 - Risposta immediata; lettura nella stessa coda del passo 1. Test: 80 foto.

@@ -21,16 +21,18 @@ class OrganizationSettingsApiTests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_default_and_update(self):
-        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False})
+        traced = ["viande", "poissons", "bof"]
+        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False, "traceability_sensitive_categories": traced})
         response = self.client.patch(URL, {"orders_subtract_stock": True}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"orders_subtract_stock": True})
+        self.assertEqual(response.json(), {"orders_subtract_stock": True, "traceability_sensitive_categories": traced})
         self.organization.refresh_from_db()
         self.assertEqual(self.organization.settings, {"orders_subtract_stock": True})
 
     def test_unknown_key_and_wrong_type_are_rejected(self):
         self.assertEqual(self.client.patch(URL, {"is_admin": True}, format="json").status_code, 400)
         self.assertEqual(self.client.patch(URL, {"orders_subtract_stock": "yes"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(URL, {"traceability_sensitive_categories": ["viande", "pizza"]}, format="json").status_code, 400)
         self.assertEqual(self.client.patch(URL, {}, format="json").status_code, 400)
         self.organization.refresh_from_db()
         self.assertEqual(self.organization.settings, {})
@@ -39,4 +41,4 @@ class OrganizationSettingsApiTests(TestCase):
         self.client.patch(URL, {"orders_subtract_stock": True}, format="json")
         other = Organization.objects.create(name="Other", slug="other")
         self.authenticate(other)
-        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False})
+        self.assertFalse(self.client.get(URL).json()["orders_subtract_stock"])
