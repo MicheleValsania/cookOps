@@ -2,7 +2,7 @@ import base64
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import F, OuterRef, Q, Subquery
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import generics, status
@@ -818,7 +818,13 @@ class ActiveLotSearchView(APIView):
         if auth_error:
             return auth_error
 
-        qs = Lot.objects.select_related("fiche_product").filter(site=site, status=LotStatus.ACTIVE)
+        # Only lots that can still be used: past their use-by date (a French date, valid until the end of the
+        # day) they are not offered. A lot without a date stays (it is checked in the office).
+        qs = (
+            Lot.objects.select_related("fiche_product")
+            .filter(site=site, status=LotStatus.ACTIVE)
+            .filter(Q(dlc_date__isnull=True) | Q(dlc_date__gte=kitchen_today()))
+        )
 
         if params.get("from_date"):
             qs = qs.filter(received_date__gte=params["from_date"])
@@ -826,6 +832,8 @@ class ActiveLotSearchView(APIView):
             qs = qs.filter(received_date__lte=params["to_date"])
         if params.get("category"):
             qs = qs.filter(category_snapshot__icontains=params["category"])
+        if params.get("fiche_product"):
+            qs = qs.filter(fiche_product_id=params["fiche_product"])
         q_text = str(params.get("q", "") or "").strip()
         if q_text:
             qs = qs.filter(
@@ -836,7 +844,8 @@ class ActiveLotSearchView(APIView):
                 | Q(fiche_product__title__icontains=q_text)
             )
 
-        qs = qs.order_by("-received_date", "-updated_at")[: params["limit"]]
+        # FEFO: first expired, first out; same date (or none) → first received. The phone offers the first one.
+        qs = qs.order_by(F("dlc_date").asc(nulls_last=True), "received_date", "created_at")[: params["limit"]]
         return Response(ActiveLotSearchResultSerializer(qs, many=True).data, status=status.HTTP_200_OK)
 
 
