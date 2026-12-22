@@ -4,6 +4,7 @@ from django.conf import settings
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.core import org_settings
 from apps.core.api.tokens import issue_access_token
 from apps.core.models import Organization
 
@@ -21,11 +22,12 @@ class OrganizationSettingsApiTests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_default_and_update(self):
-        traced = ["viande", "poissons", "bof"]
-        self.assertEqual(self.client.get(URL).json(), {"orders_subtract_stock": False, "traceability_sensitive_categories": traced, "traceability_supply": {}, "traceability_freeze_limits": {"core_temp_max_c": -18, "max_cycle_minutes": None}})
+        defaults = {key: default for key, (_kind, default) in org_settings.SETTINGS.items()}
+        self.assertEqual(defaults["traceability_sensitive_categories"], ["viande", "poissons", "bof"])
+        self.assertEqual(self.client.get(URL).json(), defaults)
         response = self.client.patch(URL, {"orders_subtract_stock": True}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"orders_subtract_stock": True, "traceability_sensitive_categories": traced, "traceability_supply": {}, "traceability_freeze_limits": {"core_temp_max_c": -18, "max_cycle_minutes": None}})
+        self.assertEqual(response.json(), {**defaults, "orders_subtract_stock": True})
         self.organization.refresh_from_db()
         self.assertEqual(self.organization.settings, {"orders_subtract_stock": True})
 

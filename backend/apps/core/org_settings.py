@@ -19,6 +19,9 @@ SETTINGS = {
     "traceability_supply": (dict, {}),
     # Traceability, freezing in the blast chiller: limits of the food safety plan (see apps/traccia/freeze.py).
     "traceability_freeze_limits": (dict, {"core_temp_max_c": -18, "max_cycle_minutes": None}),
+    # Traceability: words that mark live bivalve molluscs (original label kept 60 days, 853/2004). A lot can also
+    # be marked one by one in the register.
+    "traceability_live_shellfish_keywords": (list, ["huître", "huitre", "palourde", "praire", "coque", "moule vivante", "bivalve"]),
 }
 
 

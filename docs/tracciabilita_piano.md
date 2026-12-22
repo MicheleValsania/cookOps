@@ -209,6 +209,20 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - Non conformità: gravità, isolamento, azione, responsabile, verifica, chiusura.
 - Storico delle correzioni. Esportazione PDF/CSV. Molluschi: scadenza dei 60 giorni.
 - Test: richiamo con lotto usato in più punti e trasformato; ripristino da copia di sicurezza.
+- **Stato.** Fatto senza migrazione (`apps/traccia/lot_register.py`, pagina «Registre des lots» in Traçabilité):
+  - registro dei lotti della rete del sito (propri, dei siti che lo riforniscono e di quelli riforniti): osservato
+    (fornitore, lotto, bollo, origine, zona FAO, prodotto in etichetta, quantità) e dedotto (prodotto, categoria, punti)
+    separati; ricerca per lotto, fornitore, bollo, prodotto; filtri periodo, punto, stato; esportazione CSV;
+  - richiamo (`GET /api/v1/haccp/lots/<id>/recall/`): lotti d'origine, lotti prodotti (a catena), punti osservati con
+    periodo e punti possibili senza etichetta, preparazioni, non conformità collegate;
+  - avvio del richiamo (`POST …/recall/`, responsabile): blocca il lotto e i lotti prodotti, apre una non conformità
+    con gravità (minore, maggiore, critica) e l'elenco dei lotti (`metadata.lot_ids`, fino a M4);
+  - «lotti in uso il giorno D» (`GET /api/v1/haccp/lots-in-use/`): etichettati quel giorno (osservato) o aperti e nella
+    data (dedotto);
+  - molluschi bivalvi vivi: parole dell'impostazione `traceability_live_shellfish_keywords` o segno sul lotto;
+    «etichetta da conservare fino al» = fine del sacco (o data) + 60 giorni; filtro dedicato;
+  - azioni sul lotto dalla pagina: terminato, riapertura, blocco, correzione della data, molluschi, richiamo.
+  Il ripristino da copia di sicurezza è descritto in `backup_restore.md` (nessun codice nuovo).
 
 ### 8. Continuità e conservazione
 - Inserimento differito con data/ora originali (registro cartaceo, etichette manuali).
