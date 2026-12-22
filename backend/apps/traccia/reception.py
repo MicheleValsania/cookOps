@@ -30,7 +30,7 @@ from apps.integration.services import background
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
 
 from .kitchen_time import KITCHEN_TZ
-from .models import FicheProduct, Lot, LotStatus, ProductAlias
+from .models import FicheProduct, Lot, LotDateKind, LotStatus, ProductAlias
 from .services import next_internal_code, normalize_quantity_unit, parse_date_or_none
 
 SOURCE_APP = "traccia_reception"
@@ -264,7 +264,8 @@ def _same_lot(lot: Lot, supplier_lot_code: str, dlc_date, supplier_name: str) ->
         return None
     candidates = (
         Lot.objects.select_for_update()
-        .filter(site=lot.site, supplier_lot_code__iexact=supplier_lot_code, status__in=[LotStatus.ACTIVE, LotStatus.DRAFT])
+        .filter(site=lot.site, supplier_lot_code__iexact=supplier_lot_code,
+                status__in=[LotStatus.ACTIVE, LotStatus.DRAFT, LotStatus.BLOCKED])
         .exclude(id=lot.id)
         .order_by("created_at")
     )
@@ -316,18 +317,21 @@ def apply_label_reading(lot: Lot, document: IntegrationDocument, payload: dict) 
     if lot.fiche_product_id is None:
         lot.fiche_product = match_fiche_product(lot.site, product_guess)
     to_check = [name for name, value in (("supplier_lot_code", lot.supplier_lot_code), ("dlc_date", lot.dlc_date)) if not value]
+    # DLC unless the label says best before (DDM): an unknown kind is treated as a use-by date.
+    kind = LotDateKind.DDM if _text(payload, "date_kind").upper() == "DDM" else LotDateKind.DLC
     lot.ai_payload = {
         **(lot.ai_payload or {}),
         "reading": "done",
         "product_guess": product_guess,
         "supplier_lot_code": lot.supplier_lot_code,
         "dlc_date": lot.dlc_date.isoformat() if lot.dlc_date else "",
-        # DLC unless the label says best before (DDM): an unknown kind is treated as a use-by date.
-        "date_kind": "DDM" if _text(payload, "date_kind").upper() == "DDM" else "DLC",
+        "date_kind": kind.value,
         "to_check": to_check,
         "read_payload": payload,
     }
-    lot.status = LotStatus.ACTIVE
+    lot.date_kind = kind
+    if lot.status != LotStatus.BLOCKED:  # a blocked lot read again stays isolated
+        lot.status = LotStatus.ACTIVE
     lot.save()
     lot.schedule_expiry_alerts()
     return lot

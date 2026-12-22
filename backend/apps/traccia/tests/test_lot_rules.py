@@ -13,6 +13,7 @@ from apps.core.models import Site
 from apps.traccia.kitchen_time import kitchen_today
 from apps.traccia.labels import LabelError, print_label
 from apps.traccia.lot_actions import LotActionError, close_lot, correct_date, reopen_lot, set_block
+from apps.traccia.lot_rules import closure
 from apps.traccia.models import FicheProduct, LabelProfile, Lot, LotStatus, MembershipRole
 from apps.traccia.tests.helpers import default_organization, grant, login
 
@@ -28,14 +29,15 @@ class LotRulesTestCase(TestCase):
         )
 
     def lot(self, code, days=3, **extra):
-        return Lot.objects.create(site=self.site, internal_lot_code=code, status=LotStatus.ACTIVE,
+        extra.setdefault("status", LotStatus.ACTIVE)
+        return Lot.objects.create(site=self.site, internal_lot_code=code,
                                   dlc_date=self.today + timedelta(days=days) if days is not None else None, **extra)
 
 
 class DateKindTests(LotRulesTestCase):
     def test_use_by_passed_is_refused_best_before_passed_is_a_warning(self):
         dlc = self.lot("DLC-1", days=-1)
-        ddm = self.lot("DDM-1", days=-10, ai_payload={"date_kind": "DDM"})
+        ddm = self.lot("DDM-1", days=-10, date_kind="DDM")
         with self.assertRaises(LabelError) as caught:
             print_label(self.profile, origin_lots=[dlc])
         self.assertEqual(caught.exception.code, "origin_lot_expired")
@@ -106,18 +108,30 @@ class LotActionTests(LotRulesTestCase):
         lot = self.lot("OCR-2", days=4)
         lot = correct_date(lot, dlc_date=None, date_kind="DDM", reason="pas de date", by="chef")
         self.assertIn("dlc_date", lot.ai_payload["to_check"])
-        self.assertEqual(lot.ai_payload["date_kind"], "DDM")
+        self.assertEqual((lot.date_kind, lot.ai_payload["date_kind"]), ("DDM", "DDM"))
         self.assertEqual([row["field"] for row in lot.ai_payload["corrections"]], ["dlc_date", "date_kind"])
 
     def test_close_and_reopen(self):
         lot = self.lot("END-1")
         lot = close_lot(lot, outcome="returned", by="chef", note="odeur")
-        self.assertEqual((lot.status, lot.ai_payload["closure"]["outcome"]), (LotStatus.DISCARDED, "returned"))
+        self.assertEqual((lot.status, lot.closed_by, lot.closure_note), (LotStatus.RETURNED, "chef", "odeur"))
+        self.assertIsNotNone(lot.closed_at)
+        self.assertEqual(closure(lot)["outcome"], "returned")
         with self.assertRaises(LotActionError):
             close_lot(lot, outcome="consumed", by="chef")
         lot = reopen_lot(lot, by="chef", reason="trouvé en chambre froide")
-        self.assertEqual(lot.status, LotStatus.ACTIVE)
+        self.assertEqual((lot.status, lot.closed_at, closure(lot)), (LotStatus.ACTIVE, None, None))
         self.assertEqual(len(lot.ai_payload["corrections"]), 2)
+
+    def test_block_changes_the_status_and_only_an_active_lot_is_blocked(self):
+        lot = set_block(self.lot("BLK-3"), blocked=True, reason="rappel", by="chef")
+        self.assertEqual((lot.status, lot.ai_payload["block"]["reason"]), (LotStatus.BLOCKED, "rappel"))
+        lot = set_block(lot, blocked=False, reason="fournisseur: lot hors rappel", by="chef")
+        self.assertEqual(lot.status, LotStatus.ACTIVE)
+        finished = close_lot(self.lot("BLK-4"), outcome="consumed", by="chef")
+        with self.assertRaises(LotActionError) as caught:
+            set_block(finished, blocked=True, reason="rappel", by="chef")
+        self.assertEqual(caught.exception.code, "lot_not_active")
 
 
 class LotRulesApiTests(LotRulesTestCase):
@@ -129,8 +143,8 @@ class LotRulesApiTests(LotRulesTestCase):
         login(self.client, self.cook)
 
     def test_search_offers_past_best_before_with_flag_and_hides_blocked(self):
-        self.lot("DDM-2", days=-3, ai_payload={"date_kind": "DDM"})
-        self.lot("BLK-2", ai_payload={"block": {"active": True}})
+        self.lot("DDM-2", days=-3, date_kind="DDM")
+        self.lot("BLK-2", status=LotStatus.BLOCKED)
         self.lot("DLC-2", days=-1)
         rows = self.client.get("/api/traccia/lots/active-search?site_code=CUI").json()
         self.assertEqual([(row["internal_lot_code"], row["date_kind"], row["best_before_passed"]) for row in rows], [("DDM-2", "DDM", True)])

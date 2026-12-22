@@ -296,7 +296,7 @@ def _receipt_of_document(document: IntegrationDocument) -> GoodsReceipt | None:
 
 
 def _photo_lots(site: Site):
-    return Lot.objects.select_related("fiche_product").filter(site=site, status__in=[LotStatus.ACTIVE, LotStatus.DRAFT]).filter(
+    return Lot.objects.select_related("fiche_product").filter(site=site, status__in=[LotStatus.ACTIVE, LotStatus.DRAFT, LotStatus.BLOCKED]).filter(
         Q(ai_payload__has_key="source_document_id") | Q(ai_payload__has_key="source_document_ids")
     )
 
@@ -329,7 +329,7 @@ def deliveries(site: Site, date_from: date, date_to: date) -> list[dict]:
                 used_receipts.add(receipt.id)
             continue
         lot = lot_for_document(document)
-        if lot and lot.id not in used_lots and lot.status in (LotStatus.ACTIVE, LotStatus.DRAFT):
+        if lot and lot.id not in used_lots and lot.status in (LotStatus.ACTIVE, LotStatus.DRAFT, LotStatus.BLOCKED):
             used_lots.add(lot.id)
             group["lots"].append(lot)
 

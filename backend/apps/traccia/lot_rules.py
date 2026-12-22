@@ -3,8 +3,7 @@
 - Use-by date (DLC): past it the lot is not offered and cannot be named; no bypass. A date read wrong is corrected
   by the person in charge, with history (lot_actions.correct_date).
 - Best-before date (DDM): past it the lot is still offered, with a warning (check integrity and storage).
-- Blocked lot (isolated: identity or origin to check, recall): not offered, refused at print. Stored in
-  `ai_payload.block` until the BLOCKED status is approved (docs/tracciabilita_migrazione.md, M2).
+- Blocked lot (isolated: identity or origin to check, recall): status BLOCKED, not offered, refused at print.
 - An older lot of the same product still open at the point: warning, never an automatic closing.
 - A sensitive product is not labelled without its origin lot.
 """
@@ -13,23 +12,37 @@ from __future__ import annotations
 
 from django.db.models import F, Q
 
-from .models import LabelPrintJob, Lot, LotStatus
+from .models import LabelPrintJob, Lot, LotDateKind, LotStatus
 from .supply import lot_site_ids
 
 
+CLOSE_OUTCOME_BY_STATUS = {LotStatus.CONSUMED: "consumed", LotStatus.DISCARDED: "discarded", LotStatus.RETURNED: "returned"}
+
+
 def date_kind(lot: Lot) -> str:
-    return "DDM" if (lot.ai_payload or {}).get("date_kind") == "DDM" else "DLC"
+    return LotDateKind.DDM if lot.date_kind == LotDateKind.DDM else LotDateKind.DLC
 
 
 def is_blocked(lot: Lot) -> bool:
-    return bool(((lot.ai_payload or {}).get("block") or {}).get("active"))
+    return lot.status == LotStatus.BLOCKED
+
+
+def closure(lot: Lot) -> dict | None:
+    """«Finished» for every point: {outcome, at, by, note}, or None."""
+    if lot.closed_at is None or lot.status not in CLOSE_OUTCOME_BY_STATUS:
+        return None
+    return {"outcome": CLOSE_OUTCOME_BY_STATUS[lot.status], "at": lot.closed_at.isoformat(), "by": lot.closed_by,
+            "note": lot.closure_note}
+
+
+def block(lot: Lot) -> dict | None:
+    """The last block or release (reason, who, when), kept in ai_payload.block as detail of the status."""
+    return (lot.ai_payload or {}).get("block")
 
 
 def usable_filter(today) -> Q:
-    """Lots that can still be named on a label on ``today`` (date kind and block read from ai_payload)."""
-    # JSON containment, never NULL: a key transform would be NULL on lots without the key and drop them.
-    in_date = Q(dlc_date__isnull=True) | Q(dlc_date__gte=today) | Q(ai_payload__contains={"date_kind": "DDM"})
-    return in_date & ~Q(ai_payload__contains={"block": {"active": True}})
+    """Lots whose date still allows naming them on a label on ``today`` (combine with status ACTIVE)."""
+    return Q(dlc_date__isnull=True) | Q(dlc_date__gte=today) | Q(date_kind=LotDateKind.DDM)
 
 
 def expired_use_by(origins, day) -> list[str]:

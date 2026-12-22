@@ -33,6 +33,8 @@ describe("lot register", () => {
     expect(lotState(base)).toBe("open");
     expect(lotState({ ...base, to_check: ["dlc_date"] })).toBe("to_check");
     expect(lotState({ ...base, status: "CONSUMED" })).toBe("closed");
+    expect(lotState({ ...base, status: "RETURNED" })).toBe("closed");
+    expect(lotState({ ...base, status: "BLOCKED" })).toBe("blocked");
     expect(lotState({ ...base, status: "CONSUMED", blocked: true })).toBe("blocked");
   });
 

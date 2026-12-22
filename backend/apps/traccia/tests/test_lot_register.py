@@ -74,7 +74,7 @@ class RecallTests(RegisterTestCase):
         nc = lot_register.start_recall(self.bream, reason="alerte fournisseur", severity="critical", by="chef")
         self.assertEqual(set(nc.metadata["lot_ids"]), {str(self.bream.id), str(vacuum_job.production_lot_id)})
         self.bream.refresh_from_db()
-        self.assertTrue(self.bream.ai_payload["block"]["active"])
+        self.assertEqual(self.bream.status, LotStatus.BLOCKED)
         self.assertEqual(lot_register.recall(self.bream)["non_conformities"][0]["severity"], "critical")
         with self.assertRaises(ValueError):
             lot_register.start_recall(self.bream, reason="x", severity="huge", by="chef")

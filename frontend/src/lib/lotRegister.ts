@@ -65,9 +65,9 @@ export function productName(lot: RegisterLot): string {
 
 /** One status word for the table: blocked wins, then finished, then to check, else open. */
 export function lotState(lot: RegisterLot): "blocked" | "closed" | "to_check" | "open" | "draft" {
-  if (lot.blocked) return "blocked";
+  if (lot.blocked || lot.status === "BLOCKED") return "blocked";
   if (lot.status === "DRAFT") return "draft";
-  if (["CONSUMED", "DISCARDED", "TRANSFORMED"].includes(lot.status)) return "closed";
+  if (["CONSUMED", "DISCARDED", "RETURNED", "TRANSFORMED"].includes(lot.status)) return "closed";
   if (lot.to_check.length) return "to_check";
   return "open";
 }

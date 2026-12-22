@@ -63,6 +63,15 @@ class LotStatus(models.TextChoices):
     TRANSFORMED = "TRANSFORMED", "TRANSFORMED"
     CONSUMED = "CONSUMED", "CONSUMED"
     DISCARDED = "DISCARDED", "DISCARDED"
+    # Isolated (identity or origin to check, recall, non-conformity): not offered, refused at print.
+    BLOCKED = "BLOCKED", "BLOCKED"
+    # Sent back to the supplier.
+    RETURNED = "RETURNED", "RETURNED"
+
+
+class LotDateKind(models.TextChoices):
+    DLC = "DLC", "DLC"  # date limite de consommation: past it the lot is not used
+    DDM = "DDM", "DDM"  # date de durabilite minimale: past it, a warning and a check
 
 
 class Lot(models.Model):
@@ -78,13 +87,19 @@ class Lot(models.Model):
     quantity_unit = models.CharField(max_length=32, blank=True, default="")
     received_date = models.DateField(default=date.today)
     production_date = models.DateField(null=True, blank=True)
+    # The date on the lot (named dlc_date also when it is a best-before date) and its kind.
     dlc_date = models.DateField(null=True, blank=True)
+    date_kind = models.CharField(max_length=8, choices=LotDateKind.choices, default=LotDateKind.DLC)
     category_snapshot = models.CharField(max_length=120, blank=True, default="")
     status = models.CharField(max_length=24, choices=LotStatus.choices, default=LotStatus.DRAFT)
     ai_payload = models.JSONField(default=dict, blank=True)
     ai_suggested = models.BooleanField(default=False)
     validated_by = models.CharField(max_length=64, blank=True, default="")
     validated_at = models.DateTimeField(null=True, blank=True)
+    # «Finished» for every point (status CONSUMED, DISCARDED or RETURNED): when, by whom, why.
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.CharField(max_length=160, blank=True, default="")
+    closure_note = models.TextField(blank=True, default="")
     # A production lot made on site lists the lots it was made from (traceability raw material -> product).
     origin_lots = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="derived_lots")
     created_at = models.DateTimeField(auto_now_add=True)
