@@ -25,7 +25,7 @@ from django.utils import timezone
 
 from .models import FicheProduct, LabelPrintJob, LabelProfile, LabelShelfLifeUnit, Lot, LotStatus
 from .kitchen_time import KITCHEN_TZ
-from . import lot_rules
+from . import freeze, lot_rules
 from .supply import lot_site_ids, supplied_site_ids
 
 
@@ -162,6 +162,7 @@ def print_label(
     allocate_production_lot: bool = True,
     destination_site=None,
     last_pieces=(),
+    thaw_mode: str = "",
 ) -> LabelPrintJob:
     """Records one print of ``copies`` identical labels and returns it (with its production lot, if any).
 
@@ -202,6 +203,10 @@ def print_label(
     warnings += lot_rules.older_open_lots(site, origins, produced_on)
     dlc_date, dlc_at = compute_use_by(produced_at, profile.shelf_life_value, profile.shelf_life_unit)
     name = (label_name or "").strip() or profile.name
+    try:
+        cycle = freeze.print_payload(profile.template_type, produced_at, origins, thaw_mode=thaw_mode, dlc_date=dlc_date) if allocate_production_lot else {}
+    except freeze.FreezeError as exc:
+        raise LabelError(exc.code, str(exc)) from exc
 
     production_lot = (
         _new_production_lot(profile, name, produced_on, dlc_date, origins)
@@ -224,6 +229,7 @@ def print_label(
         "allergen_text": profile.allergen_text,
         **({"last_pieces_lot_ids": sorted(last_pieces_ids)} if last_pieces_ids else {}),
         **({"warnings": warnings} if warnings else {}),
+        **cycle,
         **(
             {"destination_site": {"id": str(destination_site.id), "code": destination_site.code, "name": destination_site.name}}
             if destination_site is not None
