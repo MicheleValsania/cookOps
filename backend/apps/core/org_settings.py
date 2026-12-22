@@ -12,6 +12,9 @@ SETTINGS = {
     # Comande: propose the need minus the recorded stock (for kitchens that record every entry and exit).
     # Off by default: service consumption is usually not recorded, so the stock is too high between inventories.
     "orders_subtract_stock": (bool, False),
+    # Traceability: purchase categories whose lines need a label photo at reception (PMS of the establishment).
+    # A product can also be marked one by one (supplier product «traceability» flag).
+    "traceability_sensitive_categories": (list, ["viande", "poissons", "bof"]),
 }
 
 
@@ -31,6 +34,12 @@ def update(organization: Organization, changes) -> dict:
         kind = SETTINGS[key][0]
         if not isinstance(value, kind):
             raise ValueError(f"{key}: valore {kind.__name__} atteso.")
+        if key == "traceability_sensitive_categories":
+            from apps.catalog.categories import PURCHASING_PRODUCT_CATEGORIES
+
+            unknown_categories = [item for item in value if item not in PURCHASING_PRODUCT_CATEGORIES]
+            if unknown_categories:
+                raise ValueError(f"Categorie sconosciute: {', '.join(map(str, unknown_categories))}.")
     organization.settings = {**(organization.settings or {}), **changes}
     organization.save(update_fields=["settings", "updated_at"])
     return read(organization)
