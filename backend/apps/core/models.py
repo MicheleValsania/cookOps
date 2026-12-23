@@ -101,6 +101,9 @@ class Site(models.Model):
     name = models.CharField(max_length=255)
     code = models.CharField(max_length=100)
     is_active = models.BooleanField(default=True)
+    # Traceability, multisite: the sites whose lots this site uses (a point of sale supplied by the reception site
+    # or by another kitchen). Same organization, never itself: checked by apps/traccia/supply.py.
+    supplied_by = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="supplies")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
