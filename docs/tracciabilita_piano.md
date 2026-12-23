@@ -248,8 +248,22 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 Regola per tutti i passi: **nessuna modifica al database di produzione né migrazione senza approvazione**;
 ogni PR descrive impatti e migrazioni.
 
-## 5. Domande aperte
-- Modello multisito: deciso (passo 0); resta da progettare la migrazione.
-- Parametri PMS: elenco sensibili, conservazione, congelazione/decongelazione.
-- Chi può correggere una DLC o chiudere un lotto (ruoli).
-- Giorni di riposo dell'addetto al ricevimento: accessi e telefono.
+## 5. Decisioni del 23/12/2026 (prima domande aperte)
+
+| Tema | Decisione | Dove si applica |
+|---|---|---|
+| Correzione di una DLC | Proprietario, admin e manager (come nel codice), con prova e storico | nessuna modifica |
+| «Terminato» dal telefono | Anche gli operatori (come nel codice); resta registrato chi l'ha fatto | nessuna modifica |
+| Blocco e riapertura di un lotto | Proprietario, admin e manager (come nel codice) | nessuna modifica |
+| Categorie sensibili (Les Tournels) | Carni, pesce e molluschi, latticini freschi e uova, **surgelati acquistati**. Non sensibili: IV gamma e germogli, preparazioni refrigerate acquistate | `traceability_sensitive_categories` = `["viande", "poissons", "bof", "surgeles"]` (oggi il predefinito è senza `surgeles`): Traçabilité › Contrôle des réceptions › catégories |
+| Congelazione in proprio | Da +10 °C a ≤ −18 °C al cuore **in 3 ore** (pratica dello chef, da scrivere nel PMS; nessuna fonte ufficiale trovata con una durata fissa: il GBPH rinvia alle prestazioni dell'attrezzatura) | `traceability_freeze_limits` = `{"core_temp_max_c": -18, "max_cycle_minutes": 180}` (oggi la durata non è controllata) |
+| Conservazione del registro | Come nel codice: 6 mesi dopo la data, 60 mesi senza data | nessuna modifica |
+| Riposo dell'addetto al ricevimento | **Un sostituto fisso**, formato, con il telefono di cucina e il suo PIN | squadra e PIN in CookOps › Équipe; formazione prima della stagione |
+
+Attenzione: un prodotto è sensibile se la sua **categoria** in «Produits achetés» è tra quelle sensibili. Un
+prodotto senza categoria non è controllato al ricevimento: assegnare le categorie (in blocco, #90) prima della
+stagione.
+
+## 6. Domande aperte
+- Modello multisito: deciso (passo 0); resta da progettare la migrazione (M1).
+- Durate dei modelli d'etichetta (aperto, sottovuoto, congelato, decongelato): da fissare nel PMS e nei modelli.
