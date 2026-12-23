@@ -155,9 +155,9 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - «Ultimi pezzi» vale per il punto; «terminato» globale al ricevimento centrale.
 - Test: lotto usato in due punti; chiuso in uno solo; sensibile senza etichetta → tutti i punti nel richiamo.
 - **Stato.** Fatto senza migrazione (`apps/traccia/supply.py`, `lot_usage.py`):
-  - «rifornito da» nell'impostazione dell'organizzazione `traceability_supply` ({punto: [siti che lo riforniscono]}),
+  - «rifornito da» in `Site.supplied_by` (M1), letto e scritto dall'impostazione `traceability_supply` ({punto: [siti]}),
     controllata (siti della stessa organizzazione, mai sé stesso); pannello «Rifornimento dei punti vendita» in
-    Traçabilité. La relazione tra `Site` resta proposta in `tracciabilita_migrazione.md`;
+    Traçabilité. La relazione tra `Site` è `Site.supplied_by` (M1, 23/12/2026);
   - ricerca lotti di Traccia: lotti del punto + dei siti che lo riforniscono, con sito d'origine (`site_code`, `site_name`);
   - stampa (telefono e sessioni CookOps): lotto di origine del punto o di un sito che lo rifornisce, altrimenti
     `origin_lot_other_site`; destinazione facoltativa (`destination_site_code`, solo siti riforniti); «ultimi pezzi»
@@ -192,7 +192,7 @@ soglie e tempi di congelazione, durate dei congelati e dei decongelati.
 - FREEZE: inizio/fine ciclo, temperatura al cuore (inserimento manuale), soglie dal PMS → non conformità.
 - THAW: lotto congelato, inizio, modalità, data limite validata.
 - Registro dei cicli. Test: congelazione e decongelazione, fuori soglia.
-- **Stato.** Fatto senza migrazione (`apps/traccia/freeze.py`; dati in `LabelPrintJob.payload` fino a M7):
+- **Stato.** Fatto senza migrazione (`apps/traccia/freeze.py`; ciclo in colonne di `LabelPrintJob` da M7, 23/12/2026):
   - etichetta FREEZE stampata → ciclo aperto all'ora di preparazione; fine ciclo con temperatura a cuore scritta a mano
     (telefono: `GET /api/traccia/labels/freeze-cycles`, `POST /api/traccia/labels/jobs/<id>/freeze-cycle`; CookOps:
     `POST /api/v1/haccp/freeze-cycles/<id>/`);
