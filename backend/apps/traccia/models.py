@@ -100,6 +100,11 @@ class Lot(models.Model):
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.CharField(max_length=160, blank=True, default="")
     closure_note = models.TextField(blank=True, default="")
+    # Traceability (M5): the delivery note line this lot was received with, once confirmed at the reception check.
+    # SET_NULL: deleting a delivery note never deletes a lot of the register.
+    goods_receipt_line = models.ForeignKey(
+        "purchasing.GoodsReceiptLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="kitchen_lots"
+    )
     # A production lot made on site lists the lots it was made from (traceability raw material -> product).
     origin_lots = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="derived_lots")
     created_at = models.DateTimeField(auto_now_add=True)

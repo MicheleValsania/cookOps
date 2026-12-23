@@ -106,6 +106,12 @@ def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None, retenti
         },
         "origin_lot_codes": [origin.internal_lot_code for origin in lot.origin_lots.all()],
         "document_ids": payload.get("source_document_ids") or ([payload["source_document_id"]] if payload.get("source_document_id") else []),
+        # Confirmed at the reception check (M5): the delivery note, and through it the invoice.
+        "delivery_note": (
+            {"line_id": str(lot.goods_receipt_line_id), "receipt_id": str(lot.goods_receipt_line.receipt_id),
+             "number": lot.goods_receipt_line.receipt.delivery_note_number}
+            if lot.goods_receipt_line_id else None
+        ),
         "keep_label_until": keep_label_until(lot, keywords),
         "keep_record_until": keep_record_until(lot, retention or {}, keep_label_until(lot, keywords)),
     }
@@ -121,7 +127,7 @@ def _keywords(organization) -> list[str]:
 def register(site, *, q: str = "", date_from=None, date_to=None, point_id=None, state: str = "", limit: int = 300) -> list[dict]:
     lots = (
         Lot.objects.filter(site_id__in=network_site_ids(site)).exclude(status=LotStatus.DRAFT, ai_payload__reading="failed")
-        .select_related("site", "fiche_product").prefetch_related("origin_lots")
+        .select_related("site", "fiche_product", "goods_receipt_line__receipt").prefetch_related("origin_lots")
     )
     if date_from:
         lots = lots.filter(received_date__gte=date_from)

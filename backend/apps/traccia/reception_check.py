@@ -379,20 +379,29 @@ def decide_lot(*, site: Site, lot_id, action: str, line_id=None, by: str = "") -
     if lot is None:
         raise CheckError("unknown_lot", "Unknown lot for this site.")
     payload = dict(lot.ai_payload or {})
+    linked = lot.goods_receipt_line_id
     if action == "reset":
         payload.pop("reception_check", None)
+        linked = None
     elif action in ("link", "unlink"):
         line = GoodsReceiptLine.objects.select_related("receipt").filter(id=line_id, receipt__site=site).first()
         if line is None:
             raise CheckError("unknown_line", "Unknown delivery note line for this site.")
         payload["reception_check"] = {"action": action, "line_id": str(line.id), "receipt_id": str(line.receipt_id),
                                       "by": by, "at": timezone.now().isoformat()}
+        if action == "link":
+            linked = line.id
+        elif linked == line.id:
+            linked = None
     elif action == "no_line":
         payload["reception_check"] = {"action": "no_line", "by": by, "at": timezone.now().isoformat()}
+        linked = None
     else:
         raise CheckError("unknown_action", "Unknown action.")
+    # The decision stays in ai_payload (who, when, which action); the confirmed link is also a column (M5).
     lot.ai_payload = payload
-    lot.save(update_fields=["ai_payload", "updated_at"])
+    lot.goods_receipt_line_id = linked
+    lot.save(update_fields=["ai_payload", "goods_receipt_line", "updated_at"])
     return lot
 
 
