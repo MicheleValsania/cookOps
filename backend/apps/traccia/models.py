@@ -624,6 +624,13 @@ class NonConformitySource(models.TextChoices):
     CONTROL = "control", "control"
     RECEPTION = "reception", "reception"
     MANUAL = "manual", "manual"
+    TRACEABILITY = "traceability", "traceability"  # recall, freezing cycle out of limits
+
+
+class NonConformitySeverity(models.TextChoices):
+    MINOR = "minor", "minor"
+    MAJOR = "major", "major"
+    CRITICAL = "critical", "critical"
 
 
 class NonConformityStatus(models.TextChoices):
@@ -663,6 +670,10 @@ class NonConformity(models.Model):
     verification_note = models.TextField(blank=True, default="")
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Traceability (M4): the lots concerned (a recall lists the lot and everything made from it), how serious.
+    severity = models.CharField(max_length=16, choices=NonConformitySeverity.choices, blank=True, default="")
+    lots = models.ManyToManyField("Lot", blank=True, related_name="non_conformities")
+    responsible = models.CharField(max_length=160, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

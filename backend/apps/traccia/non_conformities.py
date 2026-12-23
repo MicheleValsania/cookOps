@@ -59,6 +59,9 @@ def serialize_non_conformity(row: NonConformity) -> dict:
         "closed_by_name": _person_name(row.closed_by) or (row.metadata or {}).get("closed_by_name"),
         "verified_at": row.verified_at.isoformat() if row.verified_at else None,
         "verified_by_name": _person_name(row.verified_by) or (row.metadata or {}).get("verified_by_name"),
+        "severity": row.severity,
+        "responsible": row.responsible,
+        "lot_codes": [lot.internal_lot_code for lot in row.lots.all()],
         "metadata": row.metadata or {},
     }
 
@@ -88,7 +91,7 @@ def open_for_temperature(reading: TemperatureReading, *, warnings: list[str], im
 
 
 def _queryset():
-    return NonConformity.objects.select_related("site", "cold_point", "opened_by", "closed_by", "verified_by")
+    return NonConformity.objects.select_related("site", "cold_point", "opened_by", "closed_by", "verified_by").prefetch_related("lots")
 
 
 class NonConformityListCreateView(APIView):

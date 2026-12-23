@@ -109,7 +109,8 @@ def complete_cycle(job: LabelPrintJob, *, cycle_end: datetime | None, core_temp_
         lot_ids += [str(pk) for pk in job.origin_lots.values_list("id", flat=True)]
         nc = NonConformity.objects.create(
             site=job.site,
-            source=NonConformitySource.CONTROL,
+            source=NonConformitySource.TRACEABILITY,
+            severity="major",
             title=f"Congélation hors seuil — {job.label_name}"[:255],
             description=(f"Cycle de {minutes} min, température à cœur {temperature} °C "
                          f"(limites : {rule['core_temp_max_c']} °C, {rule['max_cycle_minutes'] or '—'} min)."),
@@ -125,6 +126,7 @@ def complete_cycle(job: LabelPrintJob, *, cycle_end: datetime | None, core_temp_
                 "opened_by_name": by,
             },
         )
+        nc.lots.set([pk for pk in [job.production_lot_id, *job.origin_lots.values_list("id", flat=True)] if pk])
         freeze["non_conformity_id"] = str(nc.id)
     job.payload = {**(job.payload or {}), "freeze": freeze}
     job.save(update_fields=["payload"])

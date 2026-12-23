@@ -234,10 +234,10 @@ def recall(lot: Lot) -> dict:
     unique = {row["id"]: row for row in preparations}
     lot_ids = [str(item.id) for item in [lot, *derived]]
     ncs = [
-        {"id": str(nc.id), "title": nc.title, "status": nc.status, "severity": (nc.metadata or {}).get("severity", ""),
-         "opened_at": nc.opened_at.isoformat()}
-        for nc in NonConformity.objects.filter(site__organization_id=lot.site.organization_id)
-        if set((nc.metadata or {}).get("lot_ids") or []) & set(lot_ids)
+        {"id": str(nc.id), "title": nc.title, "status": nc.status, "severity": nc.severity, "opened_at": nc.opened_at.isoformat()}
+        for nc in NonConformity.objects.filter(site__organization_id=lot.site.organization_id, lots__id__in=lot_ids)
+        .distinct()
+        .order_by("opened_at")
     ]
     return {
         "lot": lot_row(lot, keywords=keywords, retention=retention),
@@ -260,15 +260,19 @@ def start_recall(lot: Lot, *, reason: str, severity: str, by: str, user=None, si
     for item in targets:
         if item.status == LotStatus.ACTIVE:
             set_block(item, blocked=True, reason=f"rappel: {reason}", by=by)
-    return NonConformity.objects.create(
+    nc = NonConformity.objects.create(
         site=site or lot.site,
-        source=NonConformitySource.CONTROL,
+        source=NonConformitySource.TRACEABILITY,
         title=f"Rappel / retrait — lot {lot.internal_lot_code}"[:255],
         description=reason.strip()[:2000],
         immediate_action="Lots bloqués : " + ", ".join(item.internal_lot_code for item in targets),
         opened_by=user,
+        severity=severity,
+        # metadata keeps a copy of lots and severity (read by older code paths until the columns are checked)
         metadata={"kind": "recall", "lot_ids": [str(item.id) for item in targets], "severity": severity, "opened_by_name": by},
     )
+    nc.lots.set(targets)
+    return nc
 
 
 # --- lots in use on day D -----------------------------------------------------------------------------------------

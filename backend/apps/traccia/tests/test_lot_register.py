@@ -79,6 +79,32 @@ class RecallTests(RegisterTestCase):
         with self.assertRaises(ValueError):
             lot_register.start_recall(self.bream, reason="x", severity="huge", by="chef")
 
+    def test_recall_non_conformity_has_lots_severity_and_source(self):
+        # M4: lots and severity are columns, not only metadata.
+        vacuum_job = print_label(self.vacuum, origin_lots=[self.bream])
+        nc = lot_register.start_recall(self.bream, reason="alerte", severity="major", by="chef")
+        self.assertEqual(nc.source, "traceability")
+        self.assertEqual(nc.severity, "major")
+        self.assertEqual(set(nc.lots.values_list("id", flat=True)), {self.bream.id, vacuum_job.production_lot_id})
+        # Found from the derived lot too, through the relation.
+        self.assertEqual(len(lot_register.recall(vacuum_job.production_lot)["non_conformities"]), 1)
+
+    def test_m4_copy_from_metadata(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.traccia.models import NonConformity
+
+        migration = importlib.import_module("apps.traccia.migrations.0005_nonconformity_lots_severity")
+        old = NonConformity.objects.create(site=self.central, source="control", title="ancien rappel",
+                                           metadata={"kind": "recall", "lot_ids": [str(self.bream.id), "x"], "severity": "critical",
+                                                     "responsible": "Chef"})
+        migration.copy_from_metadata(django_apps, None)
+        old.refresh_from_db()
+        self.assertEqual((old.source, old.severity, old.responsible), ("traceability", "critical", "Chef"))
+        self.assertEqual(list(old.lots.all()), [self.bream])
+
 
 class LotsInUseTests(RegisterTestCase):
     def test_open_closed_and_labelled(self):
