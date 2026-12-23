@@ -453,6 +453,10 @@ class LabelPrintJob(models.Model):
     production_lot = models.ForeignKey(Lot, null=True, blank=True, on_delete=models.SET_NULL, related_name="production_label_jobs")
     origin_lots = models.ManyToManyField(Lot, blank=True, related_name="origin_label_jobs")
     copies = models.PositiveIntegerField(default=1)
+    # Freezing cycle of a FREEZE label (M7): start (the preparation time), end and core temperature read at the end.
+    cycle_started_at = models.DateTimeField(null=True, blank=True)
+    cycle_ended_at = models.DateTimeField(null=True, blank=True)
+    core_temperature_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
     payload = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="label_print_jobs")
     created_at = models.DateTimeField(auto_now_add=True)

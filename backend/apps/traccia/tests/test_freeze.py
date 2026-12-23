@@ -37,6 +37,11 @@ class FreezeCycleTests(FreezeTestCase):
         job = complete_cycle(job, cycle_end=self.started + timedelta(hours=2), core_temp_c="-19,5", by="chef")
         self.assertEqual((job.payload["freeze"]["status"], job.payload["freeze"]["minutes"]), ("ok", 120))
         self.assertFalse(NonConformity.objects.exists())
+        # M7: the cycle is also in columns.
+        job.refresh_from_db()
+        self.assertEqual(job.cycle_started_at, self.started)
+        self.assertEqual(job.cycle_ended_at, self.started + timedelta(hours=2))
+        self.assertEqual(str(job.core_temperature_c), "-19.5")
         with self.assertRaises(FreezeError):
             complete_cycle(job, cycle_end=None, core_temp_c="-20", by="chef")
 
@@ -94,3 +99,25 @@ class FreezeApiTests(FreezeTestCase):
         self.assertEqual((row["template_type"], row["origin_lot_codes"]), ("FREEZE", ["CUI-REC-1"]))
         resp = self.client.post(f"/api/v1/haccp/freeze-cycles/{row['id']}/", {"site": str(self.site.id), "core_temp_c": "-10"}, format="json")
         self.assertEqual(resp.json()["freeze"]["status"], "out_of_limits")
+
+    def test_m7_copy_from_payload(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        migration = importlib.import_module("apps.traccia.migrations.0007_labelprintjob_freeze_cycle")
+        job = print_label(self.freezer, origin_lots=[self.raw], produced_at=self.started)
+        end = self.started + timedelta(hours=2)
+        job.payload = {**job.payload, "freeze": {"cycle_start": self.started.isoformat(), "cycle_end": end.isoformat(),
+                                                 "core_temp_c": "-18.0", "status": "ok"}}
+        job.cycle_started_at = None
+        job.save(update_fields=["payload", "cycle_started_at"])
+        bad = print_label(self.freezer, origin_lots=[self.raw], produced_at=self.started)
+        bad.payload = {**bad.payload, "freeze": {"cycle_start": "x", "core_temp_c": "abc"}}
+        bad.cycle_started_at = None
+        bad.save(update_fields=["payload", "cycle_started_at"])
+        migration.copy_from_payload(django_apps, None)
+        job.refresh_from_db()
+        bad.refresh_from_db()
+        self.assertEqual((job.cycle_started_at, job.cycle_ended_at, str(job.core_temperature_c)), (self.started, end, "-18.0"))
+        self.assertEqual((bad.cycle_started_at, bad.core_temperature_c), (None, None))
