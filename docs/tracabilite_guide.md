@@ -303,7 +303,7 @@ Dans **CookOps › Traçabilité** :
 | Paramètre | Où | Valeur par défaut (exemple) |
 |---|---|---|
 | Catégories sensibles | Traçabilité › Paramètres de traçabilité | viande, poissons, BOF |
-| Produits sensibles un par un | produit fournisseur › « traçabilité » | — |
+| Produits sensibles un par un (ex. poisson et viande surgelés) | Achats › Produits achetés › colonne « Traçabilité » | — |
 | Sites qui approvisionnent chaque point | Traçabilité › Paramètres de traçabilité (si plusieurs sites) | aucun (restaurant seul) |
 | Durées des modèles d'étiquette (ouvert, sous vide, congelé, décongelé) | modèles d'étiquette dans CookOps | par modèle |
 | Seuil de fin de congélation (température à cœur, durée maximale) | Traçabilité › Paramètres de traçabilité (entre −40 et 0 °C) | ≤ −18 °C ; durée non contrôlée |
