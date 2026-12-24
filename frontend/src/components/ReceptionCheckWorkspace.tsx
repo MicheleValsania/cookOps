@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiFetch } from "../api/client";
-import { PRODUCT_CATEGORY_OPTIONS, productCategoryLabel } from "../lib/categories";
+import { productCategoryLabel } from "../lib/categories";
 import { getDocumentFileUrl } from "../lib/documents";
 import {
   type CheckDelivery,
@@ -52,7 +52,6 @@ export function ReceptionCheckWorkspace({ siteId, locale, t, notifyError }: Prop
   const [data, setData] = useState<CheckResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
-  const [editingCategories, setEditingCategories] = useState(false);
   const [lineNotes, setLineNotes] = useState<Record<string, string>>({});
   // The parent gives new functions at each render: kept aside so that loading depends only on site and period.
   const report = useRef({ t, notifyError });
@@ -98,19 +97,6 @@ export function ReceptionCheckWorkspace({ siteId, locale, t, notifyError }: Prop
     post(`/haccp/reception-checks/lots/${lotId}/`, { action, line_id: lineId }, `lot:${lotId}`);
   const resolveLine = (lineId: string, reason: string) =>
     post(`/haccp/reception-checks/lines/${lineId}/`, { reason, note: lineNotes[lineId] ?? "" }, `line:${lineId}`);
-
-  async function saveCategories(categories: string[]) {
-    const response = await apiFetch("/organization/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ traceability_sensitive_categories: categories }),
-    });
-    if (!response.ok) {
-      notifyError(t("receptionCheck.saveFailed", { detail: await errorText(response) }));
-      return;
-    }
-    await load();
-  }
 
   const deliveries = useMemo(
     () => (data?.deliveries ?? []).filter((delivery) => !onlyToReview || delivery.status !== "ok"),
@@ -251,27 +237,8 @@ export function ReceptionCheckWorkspace({ siteId, locale, t, notifyError }: Prop
 
       <p className="muted">
         {t("receptionCheck.categories", { list: categories.map((slug) => productCategoryLabel(t, slug)).join(", ") || "—" })}{" "}
-        <button type="button" className="link-btn no-print" onClick={() => setEditingCategories((value) => !value)}>
-          {t("action.edit")}
-        </button>
+        {t("receptionCheck.categoriesWhere")}
       </p>
-      {editingCategories ? (
-        <div className="entry-actions no-print">
-          {PRODUCT_CATEGORY_OPTIONS.filter(Boolean).map((slug) => (
-            <label key={slug}>
-              <input
-                type="checkbox"
-                checked={categories.includes(slug)}
-                onChange={(event) =>
-                  void saveCategories(event.target.checked ? [...categories, slug] : categories.filter((item) => item !== slug))
-                }
-              />{" "}
-              {productCategoryLabel(t, slug)}
-            </label>
-          ))}
-          <p className="muted">{t("receptionCheck.categoriesHelp")}</p>
-        </div>
-      ) : null}
 
       {!deliveries.length ? <p className="muted">{loading ? t("receptionCheck.loading") : t(onlyToReview ? "receptionCheck.nothingToReview" : "receptionCheck.none")}</p> : null}
 

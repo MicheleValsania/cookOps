@@ -73,6 +73,11 @@ class FreezeCycleTests(FreezeTestCase):
             org_settings.update(self.organization, {"traceability_freeze_limits": {"core_temp_max_c": "cold"}})
         with self.assertRaises(ValueError):
             org_settings.update(self.organization, {"traceability_freeze_limits": {"other": 1}})
+        for wrong in ({"core_temp_max_c": 18}, {"max_cycle_minutes": 90.5}, {"max_cycle_minutes": 0}):
+            with self.assertRaises(ValueError):
+                org_settings.update(self.organization, {"traceability_freeze_limits": wrong})
+        values = org_settings.update(self.organization, {"traceability_freeze_limits": {"core_temp_max_c": -18, "max_cycle_minutes": 180}})
+        self.assertEqual(values["traceability_freeze_limits"], {"core_temp_max_c": -18, "max_cycle_minutes": 180})
 
 
 class FreezeApiTests(FreezeTestCase):

@@ -122,6 +122,15 @@ class LotsInUseTests(RegisterTestCase):
 
 
 class ShellfishTests(RegisterTestCase):
+    def test_keywords_setting_is_checked_and_normalised(self):
+        from apps.core import org_settings
+
+        values = org_settings.update(self.central.organization, {"traceability_live_shellfish_keywords": [" Huître ", "moule"]})
+        self.assertEqual(values["traceability_live_shellfish_keywords"], ["huître", "moule"])
+        for wrong in (["ok", 3], [""], ["x" * 61]):
+            with self.assertRaises(ValueError):
+                org_settings.update(self.central.organization, {"traceability_live_shellfish_keywords": wrong})
+
     def test_live_shellfish_label_kept_sixty_days_after_the_end(self):
         oysters = Lot.objects.create(site=self.central, internal_lot_code="COMPTA-3", status=LotStatus.ACTIVE,
                                      ai_payload={"product_guess": "Huîtres creuses n°3"})

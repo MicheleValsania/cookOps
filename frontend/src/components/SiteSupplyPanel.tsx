@@ -1,69 +1,34 @@
-import { useEffect, useRef, useState } from "react";
-
-import { apiFetch } from "../api/client";
-import { Panel } from "./Panel";
-
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 type SiteRow = { id: string; name: string; code: string; is_active: boolean };
 
+export type SupplyMap = Record<string, string[]>;
+
 type Props = {
   sites: SiteRow[];
+  supply: SupplyMap;
+  saving: boolean;
+  onChange: (next: SupplyMap) => void;
   t: Translate;
-  notifyError: (text: string) => void;
 };
-
-type SupplyMap = Record<string, string[]>;
 
 /**
  * Multisite: which sites supply each point of sale (reception site, a kitchen preparing for the others).
- * A point then sees their lots in Traccia and names them on its labels. A single restaurant leaves it empty.
+ * A point then sees their lots in Traccia and names them on its labels. A single restaurant has nothing to set:
+ * the table is not shown. Saved by the traceability settings panel (relation Site.supplied_by, M1).
  */
-export function SiteSupplyPanel({ sites, t, notifyError }: Props) {
-  const [supply, setSupply] = useState<SupplyMap>({});
-  const [saving, setSaving] = useState(false);
-  const report = useRef({ t, notifyError });
-  report.current = { t, notifyError };
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const response = await apiFetch("/organization/settings");
-      if (!response.ok || cancelled) return;
-      const body = await response.json();
-      setSupply((body?.traceability_supply as SupplyMap) ?? {});
-    })().catch((error) => report.current.notifyError(String(error)));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function toggle(pointId: string, sourceId: string, on: boolean) {
-    const current = supply[pointId] ?? [];
-    const next: SupplyMap = { ...supply, [pointId]: on ? [...current, sourceId] : current.filter((id) => id !== sourceId) };
-    setSaving(true);
-    try {
-      const response = await apiFetch("/organization/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ traceability_supply: next }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        notifyError(t("supply.saveFailed", { detail: String(body?.detail ?? response.statusText) }));
-        return;
-      }
-      setSupply((body?.traceability_supply as SupplyMap) ?? next);
-    } finally {
-      setSaving(false);
-    }
-  }
-
+export function SiteSupplyTable({ sites, supply, saving, onChange, t }: Props) {
   const active = sites.filter((site) => site.is_active);
   if (active.length < 2) return null;
 
+  function toggle(pointId: string, sourceId: string, on: boolean) {
+    const current = supply[pointId] ?? [];
+    onChange({ ...supply, [pointId]: on ? [...current, sourceId] : current.filter((id) => id !== sourceId) });
+  }
+
   return (
-    <Panel id="traceability-supply" t={t} title={t("supply.title")} subtitle={t("supply.subtitle")} defaultFolded>
+    <>
+      <h3>{t("supply.title")}</h3>
       <table className="data-table">
         <thead>
           <tr>
@@ -75,16 +40,16 @@ export function SiteSupplyPanel({ sites, t, notifyError }: Props) {
           {active.map((point) => (
             <tr key={point.id}>
               <td>{point.name}</td>
-              <td>
+              <td className="check-group">
                 {active
                   .filter((source) => source.id !== point.id)
                   .map((source) => (
-                    <label key={source.id} style={{ marginRight: "1rem" }}>
+                    <label key={source.id} className="checkline">
                       <input
                         type="checkbox"
                         disabled={saving}
                         checked={(supply[point.id] ?? []).includes(source.id)}
-                        onChange={(event) => void toggle(point.id, source.id, event.target.checked)}
+                        onChange={(event) => toggle(point.id, source.id, event.target.checked)}
                       />{" "}
                       {source.name}
                     </label>
@@ -95,6 +60,6 @@ export function SiteSupplyPanel({ sites, t, notifyError }: Props) {
         </tbody>
       </table>
       <p className="muted">{t("supply.help")}</p>
-    </Panel>
+    </>
   );
 }
