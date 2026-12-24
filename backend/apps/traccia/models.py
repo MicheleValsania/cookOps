@@ -100,6 +100,11 @@ class Lot(models.Model):
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.CharField(max_length=160, blank=True, default="")
     closure_note = models.TextField(blank=True, default="")
+    # Traceability (M5): the delivery note line this lot was received with, once confirmed at the reception check.
+    # SET_NULL: deleting a delivery note never deletes a lot of the register.
+    goods_receipt_line = models.ForeignKey(
+        "purchasing.GoodsReceiptLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="kitchen_lots"
+    )
     # A production lot made on site lists the lots it was made from (traceability raw material -> product).
     origin_lots = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="derived_lots")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -448,6 +453,10 @@ class LabelPrintJob(models.Model):
     production_lot = models.ForeignKey(Lot, null=True, blank=True, on_delete=models.SET_NULL, related_name="production_label_jobs")
     origin_lots = models.ManyToManyField(Lot, blank=True, related_name="origin_label_jobs")
     copies = models.PositiveIntegerField(default=1)
+    # Freezing cycle of a FREEZE label (M7): start (the preparation time), end and core temperature read at the end.
+    cycle_started_at = models.DateTimeField(null=True, blank=True)
+    cycle_ended_at = models.DateTimeField(null=True, blank=True)
+    core_temperature_c = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
     payload = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="label_print_jobs")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -624,6 +633,13 @@ class NonConformitySource(models.TextChoices):
     CONTROL = "control", "control"
     RECEPTION = "reception", "reception"
     MANUAL = "manual", "manual"
+    TRACEABILITY = "traceability", "traceability"  # recall, freezing cycle out of limits
+
+
+class NonConformitySeverity(models.TextChoices):
+    MINOR = "minor", "minor"
+    MAJOR = "major", "major"
+    CRITICAL = "critical", "critical"
 
 
 class NonConformityStatus(models.TextChoices):
@@ -663,6 +679,10 @@ class NonConformity(models.Model):
     verification_note = models.TextField(blank=True, default="")
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Traceability (M4): the lots concerned (a recall lists the lot and everything made from it), how serious.
+    severity = models.CharField(max_length=16, choices=NonConformitySeverity.choices, blank=True, default="")
+    lots = models.ManyToManyField("Lot", blank=True, related_name="non_conformities")
+    responsible = models.CharField(max_length=160, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

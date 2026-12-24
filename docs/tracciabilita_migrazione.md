@@ -2,8 +2,18 @@
 
 Stato al 23/12/2026. Documento di lavoro (italiano), collegato a `tracciabilita_piano.md`.
 
-**Stato:** M2, M3 e M6 approvate il 22/12/2026 → migrazione `traccia/0004_lot_status_date_kind_closure` (una sola,
-come proposto). Le altre (M1, M4, M5, M7–M9) non sono nel codice e restano da approvare.
+**Stato:**
+- M2, M3 e M6 approvate il 22/12/2026 → `traccia/0004_lot_status_date_kind_closure` (una sola, come proposto).
+- M1, M4, M5 e M7 approvate il 23/12/2026 → una migrazione ciascuna:
+  - M1 `core/0011_site_supplied_by` (`Site.supplied_by`; l'impostazione `traceability_supply` si legge e si scrive
+    da qui, la copia in `Organization.settings` resta);
+  - M4 `traccia/0005_nonconformity_lots_severity` (`severity`, `responsible`, M2M `lots`, origine `traceability`
+    per richiami e cicli fuori limite);
+  - M5 `traccia/0006_lot_goods_receipt_line` (`Lot.goods_receipt_line`, scritta dal controllo delle ricezioni);
+  - M7 `traccia/0007_labelprintjob_freeze_cycle` (`cycle_started_at`, `cycle_ended_at`, `core_temperature_c`).
+  Tutte aggiuntive: colonne nullable o con default, dati copiati dal JSON, che resta. Ritorno indietro: le
+  migrazioni inverse tolgono le colonne (M4 rimette l'origine `control`), il JSON è intatto.
+- M8 e M9 non sono nel codice e restano da approvare.
 
 Su Railway `run-web.sh` esegue `migrate` a ogni rilascio: una PR con
 un file di migrazione cambierebbe il database di produzione al momento del merge. Per questo i passi 4–8 sono stati
@@ -176,9 +186,9 @@ class LabelPrintJob(models.Model):
 ## Ordine proposto
 
 1. **M2 + M3 + M6** (lotto: stati, tipo di data, chiusura) — insieme, una sola migrazione su `traccia_lot`.
-2. **M1** (siti) — dopo una stagione di prova dell'impostazione, o subito se l'impostazione funziona.
-3. **M4** (non conformità) e **M5** (bolla).
-4. **M7, M8, M9** — solo se il registro lo richiede.
+2. **M1** (siti) — fatta il 23/12/2026.
+3. **M4** (non conformità) e **M5** (bolla) — fatte il 23/12/2026.
+4. **M7** — fatta il 23/12/2026. **M8, M9** — solo se il registro lo richiede.
 
 Per approvare: indicare i blocchi (es. «approvo M2, M3, M6»). Ogni PR di migrazione indicherà: file di migrazione,
 copia dei dati, prova su copia locale del database di produzione, tempo stimato, ritorno indietro.

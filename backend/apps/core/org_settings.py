@@ -30,7 +30,12 @@ SETTINGS = {
 
 def read(organization: Organization) -> dict:
     stored = organization.settings or {}
-    return {key: stored.get(key, default) if isinstance(stored.get(key), kind) else default for key, (kind, default) in SETTINGS.items()}
+    values = {key: stored.get(key, default) if isinstance(stored.get(key), kind) else default for key, (kind, default) in SETTINGS.items()}
+    # Multisite supply lives in the relation Site.supplied_by (M1); the setting is how it is read and written.
+    from apps.traccia.supply import supply_map
+
+    values["traceability_supply"] = supply_map(organization)
+    return values
 
 
 def update(organization: Organization, changes) -> dict:
@@ -63,6 +68,13 @@ def update(organization: Organization, changes) -> dict:
             from apps.traccia.freeze import validate_limits
 
             validate_limits(value)
-    organization.settings = {**(organization.settings or {}), **changes}
-    organization.save(update_fields=["settings", "updated_at"])
+    from django.db import transaction
+
+    with transaction.atomic():
+        if "traceability_supply" in changes:
+            from apps.traccia.supply import save_supply_map
+
+            save_supply_map(organization, changes["traceability_supply"])  # the setting keeps a copy
+        organization.settings = {**(organization.settings or {}), **changes}
+        organization.save(update_fields=["settings", "updated_at"])
     return read(organization)

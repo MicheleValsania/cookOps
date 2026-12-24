@@ -259,6 +259,7 @@ def print_label(
         copies=copies,
         payload=payload,
         created_by=created_by,
+        cycle_started_at=produced_at if "freeze" in cycle else None,
     )
     if origins:
         job.origin_lots.set(origins)

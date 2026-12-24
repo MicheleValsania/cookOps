@@ -4,28 +4,44 @@ All lots enter at the reception site; a point of sale records no transfer. The l
 where and when a lot was used. A point sees the lots of the sites that supply it and can name them as origin
 of a label. A single restaurant has one site and no entry here.
 
-Stored as {point_site_id: [supplying_site_id, ...]} in `Organization.settings` (no migration). A relation
-between sites is proposed in docs/tracciabilita_migrazione.md.
+Stored in the relation `Site.supplied_by` (migration core/0011, M1). The organization setting
+`traceability_supply` stays the way to read and write it ({point_site_id: [supplying_site_id, ...]}): reading
+builds the map from the relation, writing replaces the relation (and keeps a copy in the setting).
 """
 
 from __future__ import annotations
 
-from apps.core import org_settings
 from apps.core.models import Site
 
 SETTING = "traceability_supply"
 
 
-def _supply_map(organization) -> dict[str, list[str]]:
-    return org_settings.read(organization)[SETTING]
+def supply_map(organization) -> dict[str, list[str]]:
+    """{point_site_id: [supplying_site_id, ...]} of an organization, from the relation."""
+    rows = Site.supplied_by.through.objects.filter(from_site__organization=organization, to_site__organization=organization)
+    result: dict[str, list[str]] = {}
+    for point_id, source_id in rows.values_list("from_site_id", "to_site_id"):
+        result.setdefault(str(point_id), []).append(str(source_id))
+    return {point: sorted(sources) for point, sources in result.items()}
+
+
+def save_supply_map(organization, cleaned: dict[str, list[str]]) -> None:
+    """Replaces the relation of an organization's sites with a map already checked by ``validate``."""
+    from django.db import transaction
+
+    through = Site.supplied_by.through
+    with transaction.atomic():
+        through.objects.filter(from_site__organization=organization).delete()
+        through.objects.bulk_create(
+            [through(from_site_id=point, to_site_id=source) for point, sources in cleaned.items() for source in sources]
+        )
 
 
 def supplying_site_ids(site: Site) -> list:
     """Active sites of the same organization that supply ``site`` (never itself)."""
-    ids = [value for value in _supply_map(site.organization).get(str(site.id), []) if value != str(site.id)]
-    if not ids:
-        return []
-    return list(Site.objects.filter(organization_id=site.organization_id, is_active=True, id__in=ids).values_list("id", flat=True))
+    return list(
+        site.supplied_by.filter(organization_id=site.organization_id, is_active=True).exclude(id=site.id).values_list("id", flat=True)
+    )
 
 
 def lot_site_ids(site: Site) -> list:
@@ -35,11 +51,7 @@ def lot_site_ids(site: Site) -> list:
 
 def supplied_site_ids(site: Site) -> list:
     """Active sites of the same organization that ``site`` supplies."""
-    key = str(site.id)
-    ids = [point for point, sources in _supply_map(site.organization).items() if key in sources and point != key]
-    if not ids:
-        return []
-    return list(Site.objects.filter(organization_id=site.organization_id, is_active=True, id__in=ids).values_list("id", flat=True))
+    return list(site.supplies.filter(organization_id=site.organization_id, is_active=True).exclude(id=site.id).values_list("id", flat=True))
 
 
 def validate(organization, value) -> dict[str, list[str]]:

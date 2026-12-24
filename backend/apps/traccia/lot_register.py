@@ -106,6 +106,12 @@ def lot_row(lot: Lot, *, keywords: list[str], points: int | None = None, retenti
         },
         "origin_lot_codes": [origin.internal_lot_code for origin in lot.origin_lots.all()],
         "document_ids": payload.get("source_document_ids") or ([payload["source_document_id"]] if payload.get("source_document_id") else []),
+        # Confirmed at the reception check (M5): the delivery note, and through it the invoice.
+        "delivery_note": (
+            {"line_id": str(lot.goods_receipt_line_id), "receipt_id": str(lot.goods_receipt_line.receipt_id),
+             "number": lot.goods_receipt_line.receipt.delivery_note_number}
+            if lot.goods_receipt_line_id else None
+        ),
         "keep_label_until": keep_label_until(lot, keywords),
         "keep_record_until": keep_record_until(lot, retention or {}, keep_label_until(lot, keywords)),
     }
@@ -121,7 +127,7 @@ def _keywords(organization) -> list[str]:
 def register(site, *, q: str = "", date_from=None, date_to=None, point_id=None, state: str = "", limit: int = 300) -> list[dict]:
     lots = (
         Lot.objects.filter(site_id__in=network_site_ids(site)).exclude(status=LotStatus.DRAFT, ai_payload__reading="failed")
-        .select_related("site", "fiche_product").prefetch_related("origin_lots")
+        .select_related("site", "fiche_product", "goods_receipt_line__receipt").prefetch_related("origin_lots")
     )
     if date_from:
         lots = lots.filter(received_date__gte=date_from)
@@ -234,10 +240,10 @@ def recall(lot: Lot) -> dict:
     unique = {row["id"]: row for row in preparations}
     lot_ids = [str(item.id) for item in [lot, *derived]]
     ncs = [
-        {"id": str(nc.id), "title": nc.title, "status": nc.status, "severity": (nc.metadata or {}).get("severity", ""),
-         "opened_at": nc.opened_at.isoformat()}
-        for nc in NonConformity.objects.filter(site__organization_id=lot.site.organization_id)
-        if set((nc.metadata or {}).get("lot_ids") or []) & set(lot_ids)
+        {"id": str(nc.id), "title": nc.title, "status": nc.status, "severity": nc.severity, "opened_at": nc.opened_at.isoformat()}
+        for nc in NonConformity.objects.filter(site__organization_id=lot.site.organization_id, lots__id__in=lot_ids)
+        .distinct()
+        .order_by("opened_at")
     ]
     return {
         "lot": lot_row(lot, keywords=keywords, retention=retention),
@@ -260,15 +266,19 @@ def start_recall(lot: Lot, *, reason: str, severity: str, by: str, user=None, si
     for item in targets:
         if item.status == LotStatus.ACTIVE:
             set_block(item, blocked=True, reason=f"rappel: {reason}", by=by)
-    return NonConformity.objects.create(
+    nc = NonConformity.objects.create(
         site=site or lot.site,
-        source=NonConformitySource.CONTROL,
+        source=NonConformitySource.TRACEABILITY,
         title=f"Rappel / retrait — lot {lot.internal_lot_code}"[:255],
         description=reason.strip()[:2000],
         immediate_action="Lots bloqués : " + ", ".join(item.internal_lot_code for item in targets),
         opened_by=user,
+        severity=severity,
+        # metadata keeps a copy of lots and severity (read by older code paths until the columns are checked)
         metadata={"kind": "recall", "lot_ids": [str(item.id) for item in targets], "severity": severity, "opened_by_name": by},
     )
+    nc.lots.set(targets)
+    return nc
 
 
 # --- lots in use on day D -----------------------------------------------------------------------------------------

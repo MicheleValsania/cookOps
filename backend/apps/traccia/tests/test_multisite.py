@@ -162,3 +162,28 @@ class SupplyApiTests(SupplyTestCase):
         # A site that is not supplied by the lot's site does not see it.
         resp = self.client.get(f"/api/v1/haccp/lots/{self.sea_bream.id}/usage/?site={self.alone.id}")
         self.assertEqual(resp.status_code, 404)
+
+
+class SupplyRelationMigrationTests(TestCase):
+    """M1: the map of the setting becomes the relation Site.supplied_by (migration core/0011)."""
+
+    def test_copy_keeps_same_organization_and_never_itself(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.core.models import Organization, Site
+        from apps.traccia.supply import supplied_site_ids, supplying_site_ids
+
+        migration = importlib.import_module("apps.core.migrations.0011_site_supplied_by")
+        org = Organization.objects.create(name="Réseau", slug="reseau-m1")
+        other_org = Organization.objects.create(name="Autre", slug="autre-m1")
+        centre = Site.objects.create(organization=org, name="Centrale", code="CEN")
+        point = Site.objects.create(organization=org, name="Snack", code="SNK")
+        foreign = Site.objects.create(organization=other_org, name="Ailleurs", code="AIL")
+        org.settings = {"traceability_supply": {str(point.id): [str(centre.id), str(point.id), str(foreign.id), "x"]}}
+        org.save()
+        migration.copy_from_settings(django_apps, None)
+        self.assertEqual(supplying_site_ids(point), [centre.id])
+        self.assertEqual(supplied_site_ids(centre), [point.id])
+        self.assertEqual(supplying_site_ids(centre), [])

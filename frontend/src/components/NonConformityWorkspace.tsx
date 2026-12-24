@@ -6,7 +6,9 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 type NcStatus = "open" | "closed" | "verified";
 type NonConformity = {
   id: string;
-  source: "temperature" | "cleaning" | "control" | "reception" | "manual";
+  source: "temperature" | "cleaning" | "control" | "reception" | "manual" | "traceability";
+  severity?: "" | "minor" | "major" | "critical";
+  lot_codes?: string[];
   status: NcStatus;
   title: string;
   description: string;
@@ -173,7 +175,12 @@ export default function NonConformityWorkspace({ siteId, lang, t, notifyOk, noti
             <div className="nc-item-head">
               <span className={`nc-status nc-status--${row.status}`}>{t(`nc.status.${row.status}`)}</span>
               <strong>{row.title}</strong>
-              <span className="muted">{t(`nc.source.${row.source}`)} · {formatDateTime(row.opened_at)}{row.opened_by_name ? ` · ${row.opened_by_name}` : ""}</span>
+              <span className="muted">
+                {t(`nc.source.${row.source}`)}
+                {row.severity ? ` · ${t(`nc.severity.${row.severity}`)}` : ""} · {formatDateTime(row.opened_at)}
+                {row.opened_by_name ? ` · ${row.opened_by_name}` : ""}
+                {row.lot_codes?.length ? ` · ${t("nc.lots", { codes: row.lot_codes.join(", ") })}` : ""}
+              </span>
             </div>
             {what(row) ? <p className="nc-what">{what(row)}</p> : null}
             <dl className="nc-steps">

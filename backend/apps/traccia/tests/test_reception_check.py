@@ -127,6 +127,32 @@ class ReceptionCheckTests(APITestCase):
         linked = next(line for line in delivery["lines"] if line["id"] == line_id)
         self.assertEqual(linked["lots"][0]["how"], "confirmed")
         self.assertNotIn("doubtful", self.kinds(delivery))
+        # M5: the confirmed link is a column; «not this line» or «reset» removes it.
+        lot.refresh_from_db()
+        self.assertEqual(str(lot.goods_receipt_line_id), line_id)
+        self.client.post(f"{URL}lots/{lot.id}/", {"site": str(self.site.id), "action": "unlink", "line_id": line_id}, format="json")
+        lot.refresh_from_db()
+        self.assertIsNone(lot.goods_receipt_line_id)
+
+    def test_m5_copy_from_payload(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        migration = importlib.import_module("apps.traccia.migrations.0006_lot_goods_receipt_line")
+        receipt = self.receipt((self.dorade, {}))
+        line = receipt.lines.get()
+        lot = self.photo("REC-9", product="Dorade")
+        lot.ai_payload = {**(lot.ai_payload or {}), "reception_check": {"action": "link", "line_id": str(line.id)}}
+        lot.save(update_fields=["ai_payload"])
+        other = self.photo("REC-10", product="Dorade")
+        other.ai_payload = {**(other.ai_payload or {}), "reception_check": {"action": "link", "line_id": "not-a-uuid"}}
+        other.save(update_fields=["ai_payload"])
+        migration.copy_from_payload(django_apps, None)
+        lot.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(lot.goods_receipt_line_id, line.id)
+        self.assertIsNone(other.goods_receipt_line_id)
 
     def test_product_of_the_label_model_links_purchases_and_kitchen(self):
         fiche = FicheProduct.objects.create(id=uuid.uuid4(), title="Poisson du jour")
