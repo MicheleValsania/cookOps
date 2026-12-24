@@ -632,6 +632,13 @@ li {
   grid-template-columns: 1fr;
 }
 
+/* Grid items default to min-width: auto: a wide table would stretch the whole page instead of scrolling in its
+   own box. With 0 the column keeps the screen width (phones above all). */
+.app-layout > *,
+.content > * {
+  min-width: 0;
+}
+
 .sidebar {
   position: relative;
   background: var(--panel);
@@ -2006,6 +2013,35 @@ hr {
 
   .brand-sub {
     display: none;
+  }
+
+  /* The logo is an image 3.5 times wider than tall: on a phone it set the page wider than the screen, and
+     Firefox then zoomed the whole page out. */
+  .brand {
+    min-width: 0;
+  }
+
+  .brand-logo-image {
+    height: auto;
+    max-height: 64px;
+    max-width: calc(100% - 64px);
+    object-fit: contain;
+  }
+
+  /* Page heads: title and text above, filters and buttons below, full width. */
+  .library-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .library-actions {
+    width: 100%;
+  }
+
+  .library-actions > *,
+  .input {
+    min-width: 0;
+    width: 100%;
   }
 
   .header-actions,
