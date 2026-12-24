@@ -54,7 +54,7 @@ Base suggerita:
 - pesce, crostacei, molluschi (i **molluschi bivalvi vivi** hanno regole proprie, sezione 8);
 - carni e pollame, comprese le carni macinate;
 - latticini freschi, uova, formaggi a latte crudo;
-- gli stessi prodotti **surgelati** (i surgelati mescolano pesce e patatine: meglio segnarli uno per uno);
+- gli stessi prodotti **surgelati** (i surgelati mescolano pesce e patatine: meglio segnarli uno per uno; a Les Tournels solo carni e pesce surgelati);
 - tutto ciò che l'esercizio **congela** o **sottovuota** in proprio;
 - se pertinenti: vegetali pronti al consumo (IV gamma), germogli, preparazioni refrigerate acquistate.
 
