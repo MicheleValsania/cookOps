@@ -157,7 +157,7 @@ export function LotRegisterWorkspace({ siteId, sites, locale, t, notifyError, no
 
   function lotTable(list: (RegisterLot & { evidence?: string })[]) {
     return (
-      <table className="data-table">
+      <table className="data-table table-cards">
         <thead>
           <tr>
             <th>{t("register.lot")}</th>
@@ -178,29 +178,29 @@ export function LotRegisterWorkspace({ siteId, sites, locale, t, notifyError, no
               onClick={() => setSelected(lot.id === selected ? "" : lot.id)}
               style={{ cursor: "pointer" }}
             >
-              <td>
+              <td className="card-title">
                 {lot.internal_lot_code}
                 <div className="muted">{lot.site.name}</div>
               </td>
-              <td>
+              <td data-label={t("register.product")}>
                 {productName(lot)}
                 {lot.deduced.product && lot.observed.product_on_label ? <div className="muted">{t("register.onLabel", { text: lot.observed.product_on_label })}</div> : null}
               </td>
-              <td>
+              <td data-label={t("register.supplier")}>
                 {lot.observed.supplier_name}
                 {lot.observed.supplier_lot_code ? <div className="muted">{t("register.supplierLot", { lot: lot.observed.supplier_lot_code })}</div> : null}
               </td>
-              <td>{lot.observed.health_mark}</td>
-              <td>{date(lot.received_date)}</td>
-              <td>
+              <td data-label={t("register.healthMark")}>{lot.observed.health_mark}</td>
+              <td data-label={t("register.received")}>{date(lot.received_date)}</td>
+              <td data-label={t("register.date")}>
                 {lot.dlc_date ? `${lot.date_kind} ${date(lot.dlc_date)}` : t("register.noDate")}
                 {lot.keep_label_until ? <div className="muted">{t("register.keepLabel", { date: date(lot.keep_label_until) })}</div> : null}
               </td>
-              <td>
+              <td data-label={t("register.status")}>
                 {stateLabel(lot)}
                 {lot.evidence ? <div className="muted">{t(`register.evidence.${lot.evidence}`)}</div> : null}
               </td>
-              <td>{lot.deduced.points ?? ""}</td>
+              <td data-label={t("register.points")}>{lot.deduced.points ?? ""}</td>
             </tr>
           ))}
         </tbody>
