@@ -14,6 +14,7 @@ type ProductItem = {
   uom: string;
   category: string | null;
   active: boolean;
+  traceability_flag: boolean;
 };
 
 type Props = {
@@ -136,26 +137,37 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
       </option>
     ));
 
-  async function saveCategory(item: ProductItem, value: string) {
+  async function saveProduct(item: ProductItem, changes: Partial<ProductItem>, opKey: string, okKey: string) {
     setSavingId(item.id);
     try {
       const res = await apiFetch(
         `/suppliers/${encodeURIComponent(item.supplier)}/products/${encodeURIComponent(item.id)}/`,
-        { method: "PATCH", body: JSON.stringify({ category: value.trim() || null }) },
+        { method: "PATCH", body: JSON.stringify(changes) },
       );
       const body = await res.json();
       if (!res.ok) {
-        notifyFailure("op.saveProductCategory", body);
+        notifyFailure(opKey, body);
         return;
       }
-      setProducts((prev) => prev.map((row) => (row.id === item.id ? { ...row, category: body.category ?? null } : row)));
-      notifyOk(t("msg.productCategorySaved"));
+      setProducts((prev) =>
+        prev.map((row) =>
+          row.id === item.id ? { ...row, category: body.category ?? null, traceability_flag: Boolean(body.traceability_flag) } : row,
+        ),
+      );
+      notifyOk(t(okKey));
     } catch (err) {
-      notifyCaught("op.saveProductCategory", err);
+      notifyCaught(opKey, err);
     } finally {
       setSavingId("");
     }
   }
+
+  const saveCategory = (item: ProductItem, value: string) =>
+    saveProduct(item, { category: value.trim() || null }, "op.saveProductCategory", "msg.productCategorySaved");
+
+  // A product traced one by one (e.g. frozen fish while frozen fries are not): label photo at reception.
+  const saveTraceability = (item: ProductItem, value: boolean) =>
+    saveProduct(item, { traceability_flag: value }, "op.saveProductTraceability", "msg.productTraceabilitySaved");
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -315,16 +327,17 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
               <th>{t("suppliers.tableProduct")}</th>
               <th>{t("suppliers.tableUom")}</th>
               <th>{t("suppliers.tableCategory")}</th>
+              <th title={t("products.traceabilityHelp")}>{t("products.colTraceability")}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6}>{t("suppliers.loadingProducts")}</td>
+                <td colSpan={7}>{t("suppliers.loadingProducts")}</td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={6}>{t("suppliers.emptyProducts")}</td>
+                <td colSpan={7}>{t("suppliers.emptyProducts")}</td>
               </tr>
             ) : (
               visible.map((item) => (
@@ -347,6 +360,15 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
                       </select>
                       {savingId === item.id ? <span className="muted">...</span> : null}
                     </div>
+                  </td>
+                  <td className="products-check">
+                    <input
+                      type="checkbox"
+                      checked={item.traceability_flag}
+                      disabled={savingId === item.id}
+                      onChange={(e) => void saveTraceability(item, e.target.checked)}
+                      aria-label={t("products.colTraceability")}
+                    />
                   </td>
                 </tr>
               ))

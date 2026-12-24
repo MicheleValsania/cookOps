@@ -44,8 +44,11 @@ def validate_limits(value: dict) -> dict:
     for key, item in value.items():
         if item is not None and (isinstance(item, bool) or not isinstance(item, (int, float))):
             raise ValueError(f"traceability_freeze_limits.{key}: numero atteso.")
-    if value.get("max_cycle_minutes") is not None and value["max_cycle_minutes"] <= 0:
-        raise ValueError("traceability_freeze_limits.max_cycle_minutes: valore positivo atteso.")
+    if value.get("max_cycle_minutes") is not None and (value["max_cycle_minutes"] <= 0 or value["max_cycle_minutes"] != int(value["max_cycle_minutes"])):
+        raise ValueError("traceability_freeze_limits.max_cycle_minutes: minuti interi positivi attesi.")
+    # A frozen core is below zero: «18» typed for «-18» would accept every cycle.
+    if value.get("core_temp_max_c") is not None and not -40 <= value["core_temp_max_c"] <= 0:
+        raise ValueError("traceability_freeze_limits.core_temp_max_c: tra -40 e 0 °C.")
     return value
 
 

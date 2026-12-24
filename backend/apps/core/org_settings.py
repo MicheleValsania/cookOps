@@ -19,11 +19,11 @@ SETTINGS = {
     "traceability_supply": (dict, {}),
     # Traceability, freezing in the blast chiller: limits of the food safety plan (see apps/traccia/freeze.py).
     "traceability_freeze_limits": (dict, {"core_temp_max_c": -18, "max_cycle_minutes": None}),
-    # Traceability: words that mark live bivalve molluscs (original label kept 60 days, 853/2004). A lot can also
-    # be marked one by one in the register.
     # Traceability: how long lot records are kept (months after the date on the lot, or after reception without
     # a date). Values of the establishment's food safety plan; nothing is ever deleted automatically.
     "traceability_retention": (dict, {"months_after_date": 6, "months_without_date": 60}),
+    # Traceability: words that mark live bivalve molluscs (original label kept 60 days, 853/2004). A lot can also
+    # be marked one by one in the register.
     "traceability_live_shellfish_keywords": (list, ["huître", "huitre", "palourde", "praire", "coque", "moule vivante", "bivalve"]),
 }
 
@@ -64,6 +64,10 @@ def update(organization: Organization, changes) -> dict:
                 isinstance(item, int) and not isinstance(item, bool) and 0 < item <= 240 for item in value.values()
             ):
                 raise ValueError("traceability_retention: {months_after_date, months_without_date} in mesi (1-240).")
+        if key == "traceability_live_shellfish_keywords":
+            if len(value) > 50 or not all(isinstance(item, str) and 0 < len(item.strip()) <= 60 for item in value):
+                raise ValueError("traceability_live_shellfish_keywords: fino a 50 parole (1-60 caratteri).")
+            changes = {**changes, key: [item.strip().lower() for item in value]}
         if key == "traceability_freeze_limits":
             from apps.traccia.freeze import validate_limits
 

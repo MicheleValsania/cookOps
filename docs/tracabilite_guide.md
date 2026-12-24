@@ -117,7 +117,7 @@ CookOps le lot est **bloqué** **[aujourd'hui]**.
 
 Si toute la marchandise arrive à une **réception centrale** puis est distribuée aux points de vente :
 
-- Dans CookOps › Traçabilité › **Approvisionnement des points de vente**, on indique pour chaque point **par
+- Dans CookOps › Traçabilité › Paramètres de traçabilité › **Approvisionnement des points de vente**, on indique pour chaque point **par
   quels sites il est approvisionné** (la réception centrale ; une cuisine qui prépare pour les autres)
   **[aujourd'hui]**.
 - **Tous les lots naissent à la réception centrale** (section 5). Les points de vente ne photographient pas la
@@ -302,13 +302,13 @@ Dans **CookOps › Traçabilité** :
 
 | Paramètre | Où | Valeur par défaut (exemple) |
 |---|---|---|
-| Catégories sensibles | Traçabilité › Contrôle des réceptions › catégories | viande, poissons, BOF |
-| Produits sensibles un par un | produit fournisseur › « traçabilité » | — |
-| Sites qui approvisionnent chaque point | Traçabilité › Approvisionnement des points de vente | aucun (restaurant seul) |
+| Catégories sensibles | Traçabilité › Paramètres de traçabilité | viande, poissons, BOF |
+| Produits sensibles un par un (ex. poisson et viande surgelés) | Achats › Produits achetés › colonne « Traçabilité » | — |
+| Sites qui approvisionnent chaque point | Traçabilité › Paramètres de traçabilité (si plusieurs sites) | aucun (restaurant seul) |
 | Durées des modèles d'étiquette (ouvert, sous vide, congelé, décongelé) | modèles d'étiquette dans CookOps | par modèle |
-| Seuil de fin de congélation (température à cœur, durée maximale) | réglage `traceability_freeze_limits` | ≤ −18 °C ; durée non contrôlée |
-| Mots des coquillages vivants | réglage `traceability_live_shellfish_keywords` | huître, palourde, praire, coque, moule vivante, bivalve |
-| Conservation du registre | réglage `traceability_retention` | 6 mois après la date ; 60 mois sans date |
+| Seuil de fin de congélation (température à cœur, durée maximale) | Traçabilité › Paramètres de traçabilité (entre −40 et 0 °C) | ≤ −18 °C ; durée non contrôlée |
+| Mots des coquillages vivants | Traçabilité › Paramètres de traçabilité | huître, palourde, praire, coque, moule vivante, bivalve |
+| Conservation du registre | Traçabilité › Paramètres de traçabilité (1 à 240 mois) | 6 mois après la date ; 60 mois sans date |
 
-Les réglages sans écran se modifient avec `PATCH /api/v1/organization/settings` (rôle admin) ; un écran est
-prévu avec le reste de la configuration **[à venir]**.
+Les paramètres de traçabilité se modifient par les propriétaires et administrateurs (le serveur refuse les
+autres rôles ; même règle pour `PATCH /api/v1/organization/settings`).

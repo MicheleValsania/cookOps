@@ -24,9 +24,9 @@ import { SuppliersWorkspace, type SupplierItem } from "./components/SuppliersWor
 import { ProductsWorkspace } from "./components/ProductsWorkspace";
 import { LabelsWorkspace } from "./components/LabelsWorkspace";
 import { ReceptionCheckWorkspace } from "./components/ReceptionCheckWorkspace";
-import { SiteSupplyPanel } from "./components/SiteSupplyPanel";
 import { FreezeRegisterPanel } from "./components/FreezeRegisterPanel";
 import { LotRegisterWorkspace } from "./components/LotRegisterWorkspace";
+import { TraceabilitySettingsPanel } from "./components/TraceabilitySettingsPanel";
 import { TraceabilityReconciliationWorkspace } from "./components/TraceabilityReconciliationWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
 import type { Notice, NoticeTone } from "./notice";
@@ -480,6 +480,7 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [traceSettingsVersion, setTraceSettingsVersion] = useState(0); // reception check reloads after a settings change
   const [siteId, setSiteId] = useState(() => localStorage.getItem(SELECTED_SITE_STORAGE_KEY) ?? "");
   const [sites, setSites] = useState<SiteItem[]>([]);
   // Acquisti: original document and its reading side by side on the whole screen, to check an invoice.
@@ -2664,6 +2665,7 @@ function App() {
 
           {nav === "tracciabilita" && siteId ? (
             <ReceptionCheckWorkspace
+              key={traceSettingsVersion}
               siteId={siteId}
               locale={lang === "fr" ? "fr-FR" : lang === "it" ? "it-IT" : "en-GB"}
               t={t}
@@ -2682,7 +2684,15 @@ function App() {
             />
           ) : null}
 
-          {nav === "tracciabilita" ? <SiteSupplyPanel sites={sites} t={t} notifyError={notifyError} /> : null}
+          {nav === "tracciabilita" ? (
+            <TraceabilitySettingsPanel
+              sites={sites}
+              t={t}
+              notifyError={notifyError}
+              notifyOk={notifyOk}
+              onSaved={() => setTraceSettingsVersion((value) => value + 1)}
+            />
+          ) : null}
 
           {nav === "tracciabilita" && siteId ? (
             <FreezeRegisterPanel
