@@ -4036,3 +4036,89 @@ p.cleaning-warning {
   cursor: pointer;
 }
 
+/* Long lists on a phone: each row of a .table-cards table becomes a card. Cells name themselves with
+   data-label; .card-title spans the card, .card-select sits in the corner, .card-hide stays for the PC table. */
+@media (max-width: 760px) {
+  .sheet-wrap:has(> .table-cards) {
+    overflow: visible;
+    border: 0;
+  }
+
+  .table-cards,
+  .table-cards tbody {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .table-cards thead {
+    display: none;
+  }
+
+  .table-cards tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    background: #ffffff;
+  }
+
+  .table-cards tbody tr:nth-child(odd) {
+    background: #ffffff;
+  }
+
+  .table-cards td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .table-cards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .table-cards td.card-title {
+    order: -1;
+    grid-column: 1 / -1;
+    padding-right: 36px;
+    font-weight: 700;
+    font-size: 1.05rem;
+  }
+
+  .table-cards td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .table-cards td.card-title::before {
+    display: none;
+  }
+
+  .table-cards td.products-check {
+    width: auto;
+    text-align: left;
+  }
+
+  .table-cards td.card-select {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+  }
+
+  .table-cards td.card-hide {
+    display: none;
+  }
+
+  .table-cards td select {
+    width: 100%;
+  }
+}
+

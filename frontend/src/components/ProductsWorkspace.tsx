@@ -316,7 +316,7 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
         </div>
       ) : null}
       <div className="sheet-wrap">
-        <table className="sheet-table">
+        <table className="sheet-table table-cards">
           <thead>
             <tr>
               <th className="products-check">
@@ -342,14 +342,14 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
             ) : (
               visible.map((item) => (
                 <tr key={item.id} className={item.active ? undefined : "muted"}>
-                  <td className="products-check">
+                  <td className="products-check card-select">
                     <input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label={item.name} />
                   </td>
-                  <td>{item.supplier_name ?? "-"}</td>
-                  <td>{item.supplier_sku || "-"}</td>
-                  <td>{item.name}</td>
-                  <td>{item.uom || "-"}</td>
-                  <td>
+                  <td data-label={t("products.colSupplier")}>{item.supplier_name ?? "-"}</td>
+                  <td data-label={t("suppliers.tableSku")}>{item.supplier_sku || "-"}</td>
+                  <td className="card-title">{item.name}</td>
+                  <td data-label={t("suppliers.tableUom")}>{item.uom || "-"}</td>
+                  <td data-label={t("suppliers.tableCategory")}>
                     <div className="supplier-product-category-edit">
                       <select
                         value={item.category ?? ""}
@@ -361,7 +361,7 @@ export function ProductsWorkspace({ suppliers, onProductCreated, t, notifyOk, no
                       {savingId === item.id ? <span className="muted">...</span> : null}
                     </div>
                   </td>
-                  <td className="products-check">
+                  <td className="products-check" data-label={t("products.colTraceability")}>
                     <input
                       type="checkbox"
                       checked={item.traceability_flag}

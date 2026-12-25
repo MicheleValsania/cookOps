@@ -79,6 +79,10 @@ function stockCells(row: StockSummaryItem, categoryLabel: (value: string | null 
   ];
 }
 
+/** On a phone a row is a card: the product as title, then supplier, stock, unit, last price and value; the
+ * other columns (movements by source, dates) stay on the full table (PC, «Pleine page», PDF). */
+const STOCK_CARD_CELLS: Record<number, string> = { 1: "card-hide", 2: "card-title", 4: "card-hide", 6: "card-hide", 7: "card-hide", 8: "card-hide", 9: "card-hide", 10: "card-hide", 11: "card-hide", 14: "card-hide", 16: "card-hide" };
+
 /** Sum of the row values; rows without a price are left out (and counted apart on screen). */
 export function stockTotal(rows: StockSummaryItem[]): number {
   return rows.reduce((sum, row) => sum + (row.stock_value != null ? Number(row.stock_value) : 0), 0);
@@ -189,6 +193,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
   }
 
   const categoryLabel = (value: string | null | undefined) => productCategoryLabel(t, value);
+  const labels = headers();
   const filterSuffix = search.trim() ? t("stock.filterSuffix", { filter: search.trim() }) : "";
   const subtitle = `${siteName || t("app.selectSite")} | ${localIsoDate()}`;
 
@@ -265,7 +270,7 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
         <p className="muted">{t("stock.empty")}</p>
       ) : (
         <div className="sheet-wrap">
-          <table className="sheet-table">
+          <table className="sheet-table table-cards">
             <thead>
               <tr>
                 {headers().map((label) => (
@@ -277,7 +282,9 @@ export function StockWorkspace({ siteId, siteName, t, notifyOk, notifyError, not
               {filteredRows.map((row) => (
                 <tr key={`${row.product_key}-${row.qty_unit}`}>
                   {stockCells(row, categoryLabel).map((cell, index) => (
-                    <td key={index}>{cell}</td>
+                    <td key={index} data-label={labels[index]} className={STOCK_CARD_CELLS[index]}>
+                      {cell}
+                    </td>
                   ))}
                 </tr>
               ))}
