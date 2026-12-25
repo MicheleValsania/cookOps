@@ -2060,6 +2060,10 @@ hr {
     z-index: 40;
     width: min(320px, 86vw);
     height: 100vh;
+    height: 100dvh; /* the visible height, browser bars excluded */
+    /* The drawer is taller than a phone screen: it scrolls on its own, without moving the page behind. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: 0 16px 16px 0;
     transform: translateX(-110%);
     transition: transform 0.2s ease;
