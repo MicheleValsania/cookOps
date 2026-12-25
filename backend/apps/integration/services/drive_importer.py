@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import time
+import hashlib
+import logging
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import connection
 from django.utils import timezone
 
 from apps.core.models import Site
@@ -17,6 +22,9 @@ from apps.integration.services.document_storage import (
     resolve_drive_folder_id_for_document_type,
 )
 from apps.integration.services.drive_client import DriveClient, DriveClientError
+
+
+logger = logging.getLogger(__name__)
 
 
 def _document_exists_for_drive_file(site: Site, drive_file_id: str) -> bool:
@@ -40,6 +48,7 @@ class DriveImportResult:
     extracted_count: int
     created: list[dict]
     errors: list[dict]
+    busy: bool = False  # another import of the folder was running: nothing done
 
     def as_dict(self) -> dict:
         return {
@@ -54,6 +63,7 @@ class DriveImportResult:
             "extracted_count": self.extracted_count,
             "created": self.created,
             "errors": self.errors,
+            "busy": self.busy,
         }
 
 
@@ -88,6 +98,42 @@ def _create_drive_document(
     )
 
 
+_local_import_locks: dict[str, threading.Lock] = {}
+_local_import_locks_guard = threading.Lock()
+
+
+@contextmanager
+def _folder_import_lock(folder_id: str):
+    """True when this process may import the folder now, False when another import of it is running.
+
+    Imports can start from several places at once: the worker thread of each gunicorn process, the import
+    started from CookOps, the sync command. Two of them scanning the same folder each saw a file as new and
+    created it twice (the duplicates sharing one Drive file). On PostgreSQL an advisory lock covers every
+    process; elsewhere (tests, local SQLite) a lock of this process.
+    """
+    key = f"drive-import:{folder_id}"
+    if connection.vendor == "postgresql":
+        lock_id = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big", signed=True)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", [lock_id])
+            acquired = bool(cursor.fetchone()[0])
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_id])
+        return
+    with _local_import_locks_guard:
+        lock = _local_import_locks.setdefault(key, threading.Lock())
+    acquired = lock.acquire(blocking=False)
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            lock.release()
+
+
 def import_drive_assets_for_site(
     *,
     site: Site,
@@ -97,6 +143,35 @@ def import_drive_assets_for_site(
     auto_extract: bool = True,
     read_later: bool = False,
     progress=None,
+) -> DriveImportResult:
+    """Bring the new files of a Drive folder in as documents, one import of a folder at a time.
+
+    When another import of the same folder is running, nothing is done (busy=True): it brings the files.
+    """
+    effective_folder_id = folder_id.strip() or resolve_drive_folder_id_for_document_type(document_type)
+    with _folder_import_lock(effective_folder_id) as acquired:
+        if not acquired:
+            logger.info("Drive import of folder %s skipped: another import of it is running", effective_folder_id)
+            return DriveImportResult(
+                site=str(site.id), folder_id=effective_folder_id, document_type=document_type, scanned_count=0,
+                created_count=0, skipped_existing=0, skipped_invalid=0, error_count=0, extracted_count=0,
+                created=[], errors=[], busy=True,
+            )
+        return _import_folder(
+            site=site, limit=limit, folder_id=effective_folder_id, document_type=document_type,
+            auto_extract=auto_extract, read_later=read_later, progress=progress,
+        )
+
+
+def _import_folder(
+    *,
+    site: Site,
+    limit: int,
+    folder_id: str,
+    document_type: str,
+    auto_extract: bool,
+    read_later: bool,
+    progress,
 ) -> DriveImportResult:
     """Bring the new files of a Drive folder in as documents.
 

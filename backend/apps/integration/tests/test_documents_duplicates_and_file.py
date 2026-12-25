@@ -91,3 +91,47 @@ class DocumentDeleteDriveFileTests(APITestCase):
         first = self.doc(storage_drive_file_id="u1")
         self.doc(storage_drive_file_id="u1")
         self.delete(first).assert_not_called()
+
+
+class DriveImportOneAtATimeTests(APITestCase):
+    def setUp(self):
+        self.site = Site.objects.create(name="Compta", code="COMPTA")
+
+    @patch("apps.integration.services.drive_importer.DriveClient")
+    def test_second_import_of_the_same_folder_waits_for_the_first(self, client_cls):
+        from apps.integration.services import drive_importer
+
+        client = client_cls.return_value
+        client.folder_id = "folder"
+        client.iter_folder_files.return_value = iter([{"id": "d1", "name": "f.pdf", "mimeType": "application/pdf"}])
+        client.download_file.return_value = ({"Content-Type": "application/pdf"}, b"pdf")
+        # Another import holds the folder, from another thread (its own database connection, as another
+        # gunicorn process or the worker thread would).
+        import threading
+
+        from django.db import connection
+
+        held, release, outcome = threading.Event(), threading.Event(), {}
+
+        def other_import():
+            try:
+                with drive_importer._folder_import_lock("folder") as acquired:
+                    outcome["acquired"] = acquired
+                    held.set()
+                    release.wait(5)
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=other_import)
+        thread.start()
+        held.wait(5)
+        try:
+            busy = import_drive_assets_for_site(site=self.site, folder_id="folder", document_type="invoice", auto_extract=False)
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertTrue(outcome["acquired"])
+        self.assertTrue(busy.busy)
+        self.assertEqual(IntegrationDocument.objects.count(), 0)
+        done = import_drive_assets_for_site(site=self.site, folder_id="folder", document_type="invoice", auto_extract=False)
+        self.assertEqual((done.busy, done.created_count), (False, 1))
