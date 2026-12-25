@@ -77,6 +77,8 @@ Two kinds of sources (Acquisti → "Fonti automatiche delle fatture"):
 - `COOKOPS_APP_URL` (default `https://app.chefside.fr`): base of the links.
 - `COOKOPS_EMAIL_FROM` (optional): sender for these e-mails, through Resend with the same `COOKOPS_RESEND_API_KEY`,
   on a domain verified for sending. Empty: no e-mail, the link is shown once to the person who invites.
+  Les Tournels (25/12/2026): `CookOps <no-reply@facture.chefside.fr>`; replies reach the invoice webhook and
+  are refused (sender not allowed).
   Sent e-mails use the same Resend quota as received invoices.
 - First step for Les Tournels: sign in with the historic access, open Équipe, invite yourself as owner.
 - Roles, enforced by the API on every change (the role is read from the membership at each request):
@@ -136,9 +138,17 @@ Both services should share the same variables:
 - `GOOGLE_DRIVE_OAUTH_TOKEN_URI`
 - `GOOGLE_DRIVE_TIMEOUT_SECONDS`
 
-Recommended for Railway:
+Automatic Drive import — choose **one** of the two ways, never both:
 
-- `DRIVE_IMPORT_WORKER_ENABLED=false`
+- **Worker in the web service** (Les Tournels since 12/2026): `DRIVE_IMPORT_WORKER_ENABLED=true`,
+  `DRIVE_IMPORT_WORKER_DOCUMENT_TYPES=invoice` (comma list: `invoice`, `goods_receipt`, `label_capture`),
+  `DRIVE_IMPORT_WORKER_SITE_IDS=<id of the site that receives the documents>` (empty = **every** active site),
+  `DRIVE_IMPORT_WORKER_INTERVAL_SECONDS` (default 300), `DRIVE_IMPORT_WORKER_LIMIT` (80). The thread starts in
+  each gunicorn process; a per-folder PostgreSQL advisory lock lets one import run at a time (#121) — before
+  that, two processes created the same invoices twice.
+- **Drive sync cron service** (section 2): `DRIVE_IMPORT_WORKER_ENABLED=false` on the web service.
+
+In both ways a PDF already in CookOps (same content, any channel) is skipped (#119).
 
 Optional:
 
@@ -165,5 +175,5 @@ Deploy the backend before the frontend in the same maintenance session. During t
 ## Why this layout
 
 - the web service stays stateless
-- Drive polling stays outside the web process
+- Drive polling can stay outside the web process (cron service) — or run in it, see «Automatic Drive import»
 - cron execution is controlled by Railway instead of a Python thread

@@ -60,6 +60,10 @@ Quand CookOps consomme des fiches pour calculs/forecast, il stocke un **snapshot
 ### 2.6 Integration
 - **Fiches ⇄ CookOps** : liens produit, prix d'achat vers Fiches, snapshots recettes depuis Fiches
 - **Traccia ⇄ CookOps** : lots, events, reconciliation
+- **Documents (factures, BL)** : e-mail dédié, Drive, envoi manuel. Un document par contenu (SHA-256) dans
+  l'organisation, quel que soit le canal ; un import Drive par dossier à la fois (verrou PostgreSQL). Les
+  originaux sont sur Google Drive ; supprimer un document n'efface le fichier Drive que s'il a été déposé par
+  CookOps et qu'aucun autre document ne l'utilise (jamais l'original d'un dossier Drive du client).
 
 ---
 
@@ -130,7 +134,7 @@ mobile Traccia (Expo) appelle CookOps. Détails et bascule : `traccia_merge.md`.
 ## 4) État des fonctionnalités (12/2026)
 
 En service : catalogue fournisseurs et produits achetés ; import des factures et BL (Drive, e-mail dédié,
-extraction et contrôles, doublons par site) ; prix d'achat envoyés vers Fiches ; stock théorique ; inventaire
+extraction et contrôles, un document par contenu) ; prix d'achat envoyés vers Fiches ; stock théorique ; inventaire
 (comptage sur téléphone, clôture, valeur au dernier prix d'achat, consommation par catégorie) ; commandes ;
 HACCP (températures, nettoyage, huiles, étiquettes) ; équipe et téléphone de cuisine ; sauvegarde nocturne.
 Pas encore : ventes POS, exports compta, transferts entre sites. Les plans en cours sont dans les documents
@@ -153,6 +157,10 @@ du projet claude.ai.
 - Quantités : `{ value: number, unit: "kg|g|l|ml|cl|pc" }`
 - Idempotency : header `Idempotency-Key` sur endpoints bulk.
 - Audit : toute importation crée un `integration_import_batch`.
+- Interface sur téléphone (≤ 760 px) : aucune page plus large que l'écran ; les longues listes utilisent la
+  classe `.table-cards` (une ligne = une carte, cellules nommées par `data-label`, `.card-title`,
+  `.card-select`, `.card-hide`, `.card-wide`), sans composant dédié. Appliquée à Produits achetés, Stock,
+  registre des lots, documents d'Achats.
 
 ---
 
