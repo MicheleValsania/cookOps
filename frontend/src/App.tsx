@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiFetch, clearAccessToken, getAccessToken, getApiBase, getAuthHeaders } from "./api/client";
+import { apiFetch, clearAccessToken, getAccessToken, getAuthHeaders } from "./api/client";
 import { describeApiError, errorMessage, isNetworkError } from "./api/errors";
 import { PRODUCT_CATEGORY_OPTIONS } from "./lib/categories";
 import AuthPortal, { takeAuthLinkFromUrl } from "./components/AuthPortal";
@@ -1699,6 +1699,7 @@ function App() {
   );
   const previewDocumentUrl = originalDocumentBlobUrl;
   const haccpAnomalyRows = useMemo(() => {
+    // Only counted on the dashboard for now; detail is raw data (no sentence), to be worded where it is shown.
     const rows: Array<{ id: string; happened_at: string; source: string; category: string; detail: string; severity: string }> = [];
     haccpLabelCaptureQueue
       .filter((item) => item.validation_status === "rejected")
@@ -1708,7 +1709,7 @@ function App() {
           happened_at: String(item.updated_at || item.created_at || ""),
           source: "Convalida OCR",
           category: "Documento respinto",
-          detail: `${item.filename} richiede revisione manuale.`,
+          detail: item.filename,
           severity: "high",
         });
       });
@@ -1721,7 +1722,7 @@ function App() {
           happened_at: String(item.happened_at || ""),
           source: "Lifecycle / riconciliazione",
           category: item.reconcile_status,
-          detail: item.alerts.join(" ") || `${item.product_label}: collegamento incompleto tra Traccia, bolle o fatture.`,
+          detail: item.alerts.join(" ") || item.product_label,
           severity: item.reconcile_status === "missing" ? "high" : "medium",
         });
       });
@@ -1743,13 +1744,18 @@ function App() {
           happened_at: String(item.starts_at || ""),
           source: "Programmazione HACCP",
           category,
-          detail: `${item.title} non risulta completato.`,
+          detail: item.title,
           severity: item.task_type === "temperature_register" ? "high" : "medium",
         });
       });
 
     return rows.sort((a, b) => String(b.happened_at).localeCompare(String(a.happened_at)));
   }, [haccpLabelCaptureQueue, haccpReconciliationOverview, haccpSchedules]);
+  // A document is recorded once Achats gives it a flow (delivery note / invoice to stock): see flowLabelForDocument.
+  const documentsToRegisterCount = useMemo(
+    () => documents.filter((doc) => !asRecord(asRecord(doc.metadata).ingest).flow_type).length,
+    [documents]
+  );
   const dashboardPendingReviewCount = useMemo(
     () => haccpLabelCaptureQueue.filter((item) => item.validation_status === "pending_review" || item.validation_status === "pending").length,
     [haccpLabelCaptureQueue]
@@ -2023,7 +2029,7 @@ function App() {
           ) : nav !== "ricette" && nav !== "comande" && nav !== "acquisti" && nav !== "inventario" && nav !== "inventari" && nav !== "haccp" && nav !== "tracciabilita" && nav !== "fornitori" && nav !== "prodotti" ? (
             <section className="panel page-head">
               <h2>{t(NAV_ITEMS.find((item) => item.key === nav)?.labelKey ?? "")}</h2>
-              <p>{t("app.pageHead", { site: activeSite?.name ?? t("app.siteNotSelected"), api: getApiBase() })}</p>
+              <p>{t("app.pageHead", { site: activeSite?.name ?? t("app.siteNotSelected") })}</p>
             </section>
           ) : null}
 
@@ -2033,7 +2039,12 @@ function App() {
             <div className="grid grid-single">
               <section className="grid grid-3">
                 <article className="panel metric-card"><strong>{sites.filter((s) => s.is_active).length}</strong><span>{t("dashboard.activeSites")}</span></article>
-                <article className="panel metric-card"><strong>{documents.length}</strong><span>{t("dashboard.importedDocs")}</span></article>
+                <article className="panel metric-card">
+                  <strong>{documents.length}</strong>
+                  <span>{t("dashboard.importedDocs")}</span>
+                  {/* Received is not recorded: a document enters purchases and stock once recorded (Achats). */}
+                  <span className="muted" style={{ display: "block" }}>{t("dashboard.docsToRegister", { count: documentsToRegisterCount })}</span>
+                </article>
                 <article className="panel metric-card"><strong>{vociCartaTotali}</strong><span>{t("dashboard.activeMenuItems")}</span></article>
                 <article className="panel metric-card"><strong>{dashboardPendingReviewCount}</strong><span>{t("dashboard.pendingPhotos")}</span></article>
                 <article className="panel metric-card"><strong>{dashboardFailedOcrCount}</strong><span>{t("dashboard.ocrErrors")}</span></article>
@@ -2579,8 +2590,6 @@ function App() {
               </section>
               <section className="panel">
                 <h2>{t("reco.status")}</h2>
-                <p className="muted">{t("reco.nextStep")}</p>
-                <hr />
                 <h3>{t("reco.autoMatchTitle")}</h3>
                 <label>{t("reco.invoiceId")}</label>
                 <input value={autoMatchInvoiceId} onChange={(e) => setAutoMatchInvoiceId(e.target.value)} />
