@@ -42,12 +42,14 @@ class IntegrationDocumentSerializer(serializers.ModelSerializer):
             "storage_path",
             "status",
             "metadata",
+            "content_sha256",
             "latest_extraction",
             "created_at",
             "updated_at",
         )
         read_only_fields = (
             "id",
+            "content_sha256",
             "filename",
             "content_type",
             "file_size",
