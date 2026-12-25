@@ -2,6 +2,7 @@
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import ValidationError
 import json
+import logging
 import re
 import uuid
 from datetime import datetime, time, timezone as dt_timezone
@@ -46,6 +47,7 @@ from apps.integration.models import (
     TraceabilityReconciliationDecision,
 )
 from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
+from apps.integration.services.drive_client import DriveClientError
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_importer import batch_body, start_import
 from apps.integration.services.supplier_memory import (
@@ -63,6 +65,9 @@ from apps.purchasing.services.reconciliation_auto_match import auto_match_invoic
 
 PACKAGING_PREFIX_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml|cl)\b", re.IGNORECASE)
 
+
+
+logger = logging.getLogger(__name__)
 
 def _as_dict(value):
     return value if isinstance(value, dict) else {}
@@ -1370,7 +1375,18 @@ class DocumentFileView(APIView):
             pk=document_id,
             site__organization_id=organization_id_for(request),
         )
-        file_bytes, content_type = read_document_bytes(document)
+        try:
+            file_bytes, content_type = read_document_bytes(document)
+        except DriveClientError as exc:
+            # The original lives on Google Drive: a file removed there (404) or a refused sign-in answered as a
+            # bare 500 («pdf_http_500»). Say which, so the person knows whether to look on Drive or in settings.
+            detail = exc.payload.get("detail") if isinstance(exc.payload, dict) else ""
+            logger.warning("Document %s: Drive read failed (%s) %s", document.id, exc.status_code, detail)
+            reason = "drive_file_missing" if exc.status_code == 404 else "drive_unavailable"
+            return Response(
+                {"code": reason, "drive_status": exc.status_code, "detail": str(detail or "")[:300]},
+                status=status.HTTP_404_NOT_FOUND if exc.status_code == 404 else status.HTTP_502_BAD_GATEWAY,
+            )
         if not file_bytes:
             raise Http404("Document binary is not available.")
         response = HttpResponse(file_bytes, content_type=content_type or "application/octet-stream")

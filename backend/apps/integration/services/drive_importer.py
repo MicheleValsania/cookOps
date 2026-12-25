@@ -11,7 +11,7 @@ from apps.core.models import Site
 from apps.integration.import_batches import complete_batch, fail_batch, start_batch
 from apps.integration.models import IntegrationDocument, IntegrationImportBatch
 from apps.integration.services import background
-from apps.integration.services.document_intake import extract_and_store, sha256_of
+from apps.integration.services.document_intake import extract_and_store, find_document_by_content, sha256_of
 from apps.integration.services.document_storage import (
     link_document_to_existing_drive_file,
     resolve_drive_folder_id_for_document_type,
@@ -130,6 +130,11 @@ def import_drive_assets_for_site(
 
         try:
             headers, binary = client.download_file(drive_file_id)
+            # The same PDF may already be in CookOps through another way (e-mail, upload, a copy of the file on
+            # Drive): same rule as the e-mail connectors, one document per content in the organization.
+            if find_document_by_content(site.organization_id, sha256_of(binary)):
+                skipped_existing += 1
+                continue
             content_type = (headers.get("Content-Type") or row.get("mimeType") or "application/octet-stream").strip()
             filename = str(row.get("name") or f"{drive_file_id}.bin").strip() or f"{drive_file_id}.bin"
             metadata = {

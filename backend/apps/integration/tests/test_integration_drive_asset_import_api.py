@@ -153,7 +153,8 @@ class IntegrationDriveAssetImportApiTests(APITestCase):
         client.iter_folder_files.return_value = iter(
             [{"id": f"drive-{n:03d}", "name": f"label-{n:03d}.jpg", "mimeType": "image/jpeg", "webViewLink": ""} for n in range(80)]
         )
-        client.download_file.return_value = ({"Content-Type": "image/jpeg"}, b"jpeg-bytes")
+        # 80 different photos: the same bytes would now be one document (one document per content).
+        client.download_file.side_effect = lambda file_id: ({"Content-Type": "image/jpeg"}, f"jpeg-{file_id}".encode())
 
         # Without running the background part: the request only records the import.
         with self.captureOnCommitCallbacks(execute=False):

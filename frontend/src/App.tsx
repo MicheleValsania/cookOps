@@ -1851,6 +1851,16 @@ function App() {
         headers: getAuthHeaders(),
       });
       if (!response.ok) {
+        // The original is kept on Google Drive: say whether it was removed there or Drive refused the access.
+        const body = (await response.json().catch(() => ({}))) as { code?: string; detail?: string };
+        if (body.code === "drive_file_missing") {
+          notifyError(t("msg.pdfDriveMissing"));
+          return;
+        }
+        if (body.code === "drive_unavailable") {
+          notifyError(t("msg.pdfDriveUnavailable", { detail: body.detail || "-" }));
+          return;
+        }
         throw new Error(`pdf_http_${response.status}`);
       }
       const blob = await response.blob();
@@ -2289,7 +2299,7 @@ function App() {
                   {archivedDeliveryNotes.length === 0 ? (
                     <p className="muted">{t("purchases.noArchivedNotes")}</p>
                   ) : (
-                    <table>
+                    <table className="table-cards">
                       <thead>
                         <tr>
                           <th>{t("purchases.col.importDate")}</th>
@@ -2304,15 +2314,15 @@ function App() {
                           const duplicateCount = getDocumentDuplicateCount(doc);
                           return (
                             <tr key={doc.id}>
-                              <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
-                              <td>
+                              <td data-label={t("purchases.col.importDate")}>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
+                              <td className="card-title">
                                 <div className="doc-listing-cell">
                                   <span>{doc.filename}</span>
                                   {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">{t("reco.duplicateCount", { count: duplicateCount })}</span> : null}
                                 </div>
                               </td>
-                              <td>{flowLabelForDocument(doc)}</td>
-                              <td>
+                              <td data-label={t("purchases.col.flow")}>{flowLabelForDocument(doc)}</td>
+                              <td className="card-wide">
                                 <div className="entry-actions">
                                   <button
                                     type="button"
@@ -2372,7 +2382,7 @@ function App() {
                   {archivedInvoices.length === 0 ? (
                     <p className="muted">{t("purchases.noArchivedInvoices")}</p>
                   ) : (
-                    <table>
+                    <table className="table-cards">
                       <thead>
                         <tr>
                           <th>{t("purchases.col.importDate")}</th>
@@ -2387,15 +2397,15 @@ function App() {
                           const duplicateCount = getDocumentDuplicateCount(doc);
                           return (
                             <tr key={doc.id}>
-                              <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
-                              <td>
+                              <td data-label={t("purchases.col.importDate")}>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
+                              <td className="card-title">
                                 <div className="doc-listing-cell">
                                   <span>{doc.filename}</span>
                                   {duplicateCount > 1 ? <span className="status-chip status-chip--duplicate">{t("reco.duplicateCount", { count: duplicateCount })}</span> : null}
                                 </div>
                               </td>
-                              <td>{flowLabelForDocument(doc)}</td>
-                              <td>
+                              <td data-label={t("purchases.col.flow")}>{flowLabelForDocument(doc)}</td>
+                              <td className="card-wide">
                                 <div className="entry-actions">
                                   <button
                                     type="button"
@@ -2434,7 +2444,7 @@ function App() {
                   {duplicateDeliveryNotes.length === 0 ? (
                     <p className="muted">{t("purchases.noDuplicateNotes")}</p>
                   ) : (
-                    <table>
+                    <table className="table-cards">
                       <thead>
                         <tr>
                           <th>{t("purchases.col.importDate")}</th>
@@ -2450,11 +2460,11 @@ function App() {
                           const { original: duplicateOf, reason } = describeDuplicate(doc);
                           return (
                             <tr key={doc.id}>
-                              <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
-                              <td>{doc.filename}</td>
-                              <td>{duplicateOf || "-"}</td>
-                              <td>{reason || "-"}</td>
-                              <td>
+                              <td data-label={t("purchases.col.importDate")}>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
+                              <td className="card-title">{doc.filename}</td>
+                              <td data-label={t("purchases.col.duplicateOf")}>{duplicateOf || "-"}</td>
+                              <td data-label={t("purchases.col.reason")}>{reason || "-"}</td>
+                              <td className="card-wide">
                                 <div className="entry-actions">
                                   <button
                                     type="button"
@@ -2491,7 +2501,7 @@ function App() {
                   {duplicateInvoices.length === 0 ? (
                     <p className="muted">{t("purchases.noDuplicateInvoices")}</p>
                   ) : (
-                    <table>
+                    <table className="table-cards">
                       <thead>
                         <tr>
                           <th>{t("purchases.col.importDate")}</th>
@@ -2507,11 +2517,11 @@ function App() {
                           const { original: duplicateOf, reason } = describeDuplicate(doc);
                           return (
                             <tr key={doc.id}>
-                              <td>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
-                              <td>{doc.filename}</td>
-                              <td>{duplicateOf || "-"}</td>
-                              <td>{reason || "-"}</td>
-                              <td>
+                              <td data-label={t("purchases.col.importDate")}>{String(doc.created_at ?? "").slice(0, 10) || "-"}</td>
+                              <td className="card-title">{doc.filename}</td>
+                              <td data-label={t("purchases.col.duplicateOf")}>{duplicateOf || "-"}</td>
+                              <td data-label={t("purchases.col.reason")}>{reason || "-"}</td>
+                              <td className="card-wide">
                                 <div className="entry-actions">
                                   <button
                                     type="button"
