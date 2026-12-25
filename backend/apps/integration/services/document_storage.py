@@ -121,10 +121,25 @@ def read_document_bytes(document: IntegrationDocument) -> tuple[bytes, str]:
     return b"", (document.content_type or "application/octet-stream").strip()
 
 
+def _drive_file_still_used(document: IntegrationDocument, drive_file_id: str) -> bool:
+    others = IntegrationDocument.objects.exclude(pk=document.pk)
+    return (
+        others.filter(metadata__storage_drive_file_id=drive_file_id).exists()
+        or others.filter(metadata__drive_file_id=drive_file_id).exists()
+    )
+
+
 def delete_document_binary(document: IntegrationDocument) -> None:
+    """Remove the stored original of a document that is being deleted.
+
+    The Drive file is removed only when CookOps uploaded it and no other document points to it. A file imported
+    from the person's own Drive folder (metadata.drive_file_id) is their original and is never removed; and two
+    duplicates of one import share the same file, so deleting one must not take the other's PDF away.
+    """
     metadata = _metadata_copy(document)
     drive_file_id = str(metadata.get("storage_drive_file_id") or "").strip()
-    if drive_file_id:
+    imported_from_drive = bool(str(metadata.get("drive_file_id") or "").strip())
+    if drive_file_id and not imported_from_drive and not _drive_file_still_used(document, drive_file_id):
         try:
             client = DriveClient(folder_id=str(metadata.get("storage_drive_folder_id") or settings.GOOGLE_DRIVE_UPLOAD_FOLDER_ID).strip())
             client.delete_file(drive_file_id)

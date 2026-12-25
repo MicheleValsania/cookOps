@@ -58,3 +58,36 @@ class DocumentFileDriveErrorTests(APITestCase):
         response = self.get_with(DriveClientError(400, {"detail": "invalid_grant"}))
         self.assertEqual(response.status_code, 502)
         self.assertEqual((response.json()["code"], response.json()["detail"]), ("drive_unavailable", "invalid_grant"))
+
+
+class DocumentDeleteDriveFileTests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Compta", code="COMPTA")
+
+    def doc(self, **metadata):
+        return IntegrationDocument.objects.create(
+            site=self.site, document_type=DocumentType.INVOICE, source=DocumentSource.DRIVE, filename="f.pdf", metadata=metadata
+        )
+
+    def delete(self, document):
+        with patch("apps.integration.services.document_storage.DriveClient") as client_cls:
+            response = self.client.delete(f"/api/v1/integration/documents/{document.id}/")
+            self.assertIn(response.status_code, (200, 204), response.content)
+            return client_cls.return_value.delete_file
+
+    def test_duplicate_of_a_drive_import_keeps_the_shared_file(self):
+        first = self.doc(drive_file_id="d1", storage_drive_file_id="d1")
+        self.doc(drive_file_id="d1", storage_drive_file_id="d1")
+        self.delete(first).assert_not_called()
+
+    def test_last_document_imported_from_drive_keeps_the_original(self):
+        self.delete(self.doc(drive_file_id="d1", storage_drive_file_id="d1")).assert_not_called()
+
+    def test_file_uploaded_by_cookops_is_removed_when_no_one_else_uses_it(self):
+        self.delete(self.doc(storage_drive_file_id="u1", storage_drive_folder_id="f")).assert_called_once_with("u1")
+
+    def test_file_uploaded_by_cookops_shared_by_a_duplicate_is_kept(self):
+        first = self.doc(storage_drive_file_id="u1")
+        self.doc(storage_drive_file_id="u1")
+        self.delete(first).assert_not_called()
