@@ -531,7 +531,7 @@ export function InvoiceConnectorsPanel({
                 </label>
                 <label>
                   {t("connectors.fieldUser")}
-                  <input value={form.username} onChange={(e) => update({ username: e.target.value })} placeholder="fatture@…" required />
+                  <input value={form.username} onChange={(e) => update({ username: e.target.value })} placeholder="factures@…" required />
                 </label>
                 <label>
                   {t("connectors.fieldFolder")}
