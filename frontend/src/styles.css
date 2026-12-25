@@ -4098,7 +4098,8 @@ p.cleaning-warning {
     font-size: 1.05rem;
   }
 
-  .table-cards td[colspan] {
+  .table-cards td[colspan],
+  .table-cards td.card-wide {
     grid-column: 1 / -1;
   }
 
