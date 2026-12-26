@@ -71,6 +71,7 @@ type DocumentItem = {
   created_at?: string;
   updated_at?: string;
   metadata?: Record<string, unknown> | null;
+  content_sha256?: string | null;
   file?: string | null;
   file_url?: string | null;
   storage_path?: string | null;
@@ -297,6 +298,12 @@ function getDocumentDuplicateKey(doc: DocumentItem): string {
   const total = normalizeDocumentToken(payload.total_amount ?? payload.total ?? payload.total_ht);
   if (supplier && number) {
     return `${doc.site}|${doc.document_type}|doc:${supplier}|${number}|${date}|${total}`;
+  }
+
+  // Not read yet (no supplier and number): the same PDF under another name is still the same document.
+  const contentHash = normalizeDocumentToken(doc.content_sha256);
+  if (contentHash) {
+    return `${doc.site}|${doc.document_type}|sha:${contentHash}`;
   }
 
   const filename = normalizeDocumentToken(doc.filename);

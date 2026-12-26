@@ -49,6 +49,15 @@ class DocumentFileDriveErrorTests(APITestCase):
             client_cls.return_value.download_file.side_effect = error
             return self.client.get(f"/api/v1/integration/documents/{self.document.id}/file/")
 
+    def test_document_list_gives_the_content_hash_read_only(self):
+        self.document.content_sha256 = "a" * 64
+        self.document.save(update_fields=["content_sha256"])
+        response = self.client.get(f"/api/v1/integration/documents/{self.document.id}/")
+        self.assertEqual(response.json()["content_sha256"], "a" * 64)
+        self.client.patch(f"/api/v1/integration/documents/{self.document.id}/", {"content_sha256": "b" * 64}, format="json")
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.content_sha256, "a" * 64)
+
     def test_file_removed_on_drive(self):
         response = self.get_with(DriveClientError(404, {"detail": "File not found: gone."}))
         self.assertEqual(response.status_code, 404)
