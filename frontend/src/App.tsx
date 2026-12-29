@@ -1011,6 +1011,26 @@ function App() {
 
     const res = await apiFetch("/integration/documents/", { method: "POST", body: form }, false);
     const body = await res.json();
+    if (res.status === 409 && body?.code === "duplicate_content") {
+      // Already in CookOps: open it instead of keeping a copy and reading it again with the AI.
+      const existing = asRecord(body.existing_document);
+      const sameSite = String(existing.site ?? "") === siteId;
+      const values = {
+        name: String(existing.filename ?? ""),
+        site: String(existing.site_name ?? ""),
+        date: String(existing.created_at ?? "").slice(0, 10),
+      };
+      notifyWarn(t(sameSite ? "notice.documentAlreadyHere" : "notice.documentAlreadyOtherSite", values));
+      setUploadFile(null);
+      setIntakeStage("idle");
+      // Opening it reads it only if nobody read it yet (the selection effect skips documents already read).
+      if (sameSite && documents.some((doc) => doc.id === String(existing.id ?? ""))) {
+        setSelectedDocId(String(existing.id));
+        setSelectedDocType((existing.document_type as "goods_receipt" | "invoice" | undefined) ?? uploadDocType);
+        setSelectedExtractionId("");
+      }
+      return;
+    }
     if (!res.ok) {
       notifyFailure("op.uploadDocument", body);
       setIntakeStage("idle");
