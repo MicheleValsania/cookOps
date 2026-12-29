@@ -144,3 +144,33 @@ class DriveImportOneAtATimeTests(APITestCase):
         self.assertEqual(IntegrationDocument.objects.count(), 0)
         done = import_drive_assets_for_site(site=self.site, folder_id="folder", document_type="invoice", auto_extract=False)
         self.assertEqual((done.busy, done.created_count), (False, 1))
+
+
+class UploadDuplicateContentTests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_X_API_KEY="dev-api-key")
+        self.site = Site.objects.create(name="Compta", code="COMPTA")
+
+    def upload(self, content: bytes, name: str):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return self.client.post(
+            "/api/v1/integration/documents/",
+            {"site": str(self.site.id), "document_type": "invoice", "source": "upload",
+             "file": SimpleUploadedFile(name, content, content_type="application/pdf")},
+            format="multipart",
+        )
+
+    def test_same_pdf_under_another_name_is_refused_with_the_existing_document(self):
+        first = self.upload(b"%PDF-invoice-42", "facture.pdf")
+        self.assertEqual(first.status_code, 201, first.content)
+        again = self.upload(b"%PDF-invoice-42", "copie.pdf")
+        self.assertEqual(again.status_code, 409)
+        body = again.json()
+        self.assertEqual(body["code"], "duplicate_content")
+        self.assertEqual((body["existing_document"]["id"], body["existing_document"]["site_name"]), (first.json()["id"], "Compta"))
+        self.assertEqual(IntegrationDocument.objects.count(), 1)
+
+    def test_another_pdf_is_accepted(self):
+        self.assertEqual(self.upload(b"%PDF-a", "a.pdf").status_code, 201)
+        self.assertEqual(self.upload(b"%PDF-b", "b.pdf").status_code, 201)

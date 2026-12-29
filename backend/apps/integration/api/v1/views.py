@@ -1,6 +1,7 @@
 ﻿from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import ValidationError
+import hashlib
 import json
 import logging
 import re
@@ -46,7 +47,11 @@ from apps.integration.models import (
     IntegrationImportBatch,
     TraceabilityReconciliationDecision,
 )
-from apps.integration.services.document_intake import create_document_from_bytes, extract_and_store
+from apps.integration.services.document_intake import (
+    create_document_from_bytes,
+    extract_and_store,
+    find_document_by_content,
+)
 from apps.integration.services.drive_client import DriveClientError
 from apps.integration.services.document_storage import delete_document_binary, drive_storage_enabled, persist_document_binary, read_document_bytes
 from apps.integration.services.drive_importer import batch_body, start_import
@@ -1340,6 +1345,34 @@ class IntegrationDocumentViewSet(
         if site_id:
             queryset = queryset.filter(site_id=site_id)
         return queryset.order_by("-updated_at", "-created_at")
+
+    def create(self, request, *args, **kwargs):
+        # The same file already in the organization (e-mail, Drive, an earlier upload): say where it is instead of
+        # keeping a copy that the screen would then send to the AI again. Same rule as the e-mail and Drive intakes.
+        upload = request.FILES.get("file")
+        if upload is not None:
+            digest = hashlib.sha256()
+            for chunk in upload.chunks():
+                digest.update(chunk)
+            upload.seek(0)
+            existing = find_document_by_content(organization_id_for(request), digest.hexdigest())
+            if existing is not None:
+                return Response(
+                    {
+                        "code": "duplicate_content",
+                        "detail": "This file is already a document of the organization.",
+                        "existing_document": {
+                            "id": str(existing.id),
+                            "filename": existing.filename,
+                            "document_type": existing.document_type,
+                            "site": str(existing.site_id),
+                            "site_name": existing.site.name,
+                            "created_at": existing.created_at.isoformat() if existing.created_at else None,
+                        },
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+        return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         instance = serializer.save()
