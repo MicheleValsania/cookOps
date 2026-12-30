@@ -823,6 +823,20 @@ class ServiceOrderProposalView(APIView):
         return Response(build_order_proposal(organization_id_for(request), stock_site, lines))
 
 
+class SetupStatusView(APIView):
+    """GET the «Mise en route» steps of the organization and of a site (?site=), computed from the data."""
+
+    def get(self, request):
+        from apps.core.setup_status import setup_status
+
+        organization = get_object_or_404(Organization, pk=organization_id_for(request))
+        site_id = (request.query_params.get("site") or "").strip()
+        site = Site.objects.filter(organization=organization, pk=site_id).first() if site_id else None
+        if site is None:
+            return Response({"detail": "site is required (a site of the organization)."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(setup_status(organization, site))
+
+
 class OrganizationSettingsView(APIView):
     # Organization options (e.g. "subtract the stock" in orders) are set by owners and admins.
     write_roles = ADMIN_ROLES

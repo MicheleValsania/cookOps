@@ -4127,3 +4127,51 @@ p.cleaning-warning {
   }
 }
 
+/* «Mise en route» on the dashboard: one row per step, done steps greyed with a check. */
+.setup-steps {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.setup-step--done {
+  opacity: 0.6;
+}
+
+.setup-step__mark {
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.setup-step__text p {
+  margin: 2px 0 0;
+}
+
+@media (max-width: 760px) {
+  .setup-step {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .setup-step .entry-actions {
+    grid-column: 2;
+  }
+}
+
+
+.link-button {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
