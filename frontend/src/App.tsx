@@ -26,6 +26,7 @@ import { LabelsWorkspace } from "./components/LabelsWorkspace";
 import { ReceptionCheckWorkspace } from "./components/ReceptionCheckWorkspace";
 import { FreezeRegisterPanel } from "./components/FreezeRegisterPanel";
 import { LotRegisterWorkspace } from "./components/LotRegisterWorkspace";
+import { SetupChecklistPanel } from "./components/SetupChecklistPanel";
 import { TraceabilitySettingsPanel } from "./components/TraceabilitySettingsPanel";
 import { TraceabilityReconciliationWorkspace } from "./components/TraceabilityReconciliationWorkspace";
 import { getInitialLang, LANG_STORAGE_KEY, t as translate, type Lang } from "./i18n";
@@ -2064,6 +2065,13 @@ function App() {
           <>
           {nav === "dashboard" && (
             <div className="grid grid-single">
+              <SetupChecklistPanel
+                siteId={siteId}
+                siteName={activeSite?.name ?? ""}
+                t={t}
+                notifyError={notifyError}
+                onOpen={(target) => setNav(target as NavKey)}
+              />
               <section className="grid grid-3">
                 <article className="panel metric-card"><strong>{sites.filter((s) => s.is_active).length}</strong><span>{t("dashboard.activeSites")}</span></article>
                 <article className="panel metric-card">

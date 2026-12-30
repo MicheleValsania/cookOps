@@ -9,6 +9,8 @@ from apps.core.models import Organization
 
 # key -> (type, default)
 SETTINGS = {
+    # «Mise en route» steps an owner or admin marked «not concerned» (apps/core/setup_status.py).
+    "setup_skipped_steps": (list, []),
     # Comande: propose the need minus the recorded stock (for kitchens that record every entry and exit).
     # Off by default: service consumption is usually not recorded, so the stock is too high between inventories.
     "orders_subtract_stock": (bool, False),
@@ -49,6 +51,12 @@ def update(organization: Organization, changes) -> dict:
         kind = SETTINGS[key][0]
         if not isinstance(value, kind):
             raise ValueError(f"{key}: valore {kind.__name__} atteso.")
+        if key == "setup_skipped_steps":
+            from apps.core.setup_status import STEP_KEYS
+
+            if not all(item in STEP_KEYS for item in value):
+                raise ValueError(f"setup_skipped_steps: passi ammessi {', '.join(STEP_KEYS)}.")
+            changes = {**changes, key: sorted(set(value), key=STEP_KEYS.index)}
         if key == "traceability_sensitive_categories":
             from apps.catalog.categories import PURCHASING_PRODUCT_CATEGORIES
 
