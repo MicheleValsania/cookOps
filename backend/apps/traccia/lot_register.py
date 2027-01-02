@@ -200,23 +200,33 @@ def register_csv(rows: list[dict]) -> str:
 # --- recall -------------------------------------------------------------------------------------------------------
 
 
-def _downstream(lot: Lot, limit: int = 200) -> list[Lot]:
-    """Lots made from this one, then from those (production lots of the labels), breadth first."""
+DOWNSTREAM_SAFETY_LIMIT = 5000
+
+
+def _downstream(lot: Lot) -> tuple[list[Lot], bool]:
+    """Lots made from this one, then from those (production lots of the labels), breadth first.
+
+    The whole descent is followed (a lot seen once is not visited again, so a loop cannot run forever). Returns
+    the lots and whether the search is complete: only a descent beyond DOWNSTREAM_SAFETY_LIMIT stops early, and
+    then says so, instead of silently leaving lots out of a recall (audit 02/01/2027, R5).
+    """
     seen, queue, found = {lot.id}, [lot], []
-    while queue and len(found) < limit:
+    while queue:
+        if len(found) >= DOWNSTREAM_SAFETY_LIMIT:
+            return found, False
         current = queue.pop(0)
         for child in current.derived_lots.select_related("site", "fiche_product").all():
             if child.id not in seen:
                 seen.add(child.id)
                 found.append(child)
                 queue.append(child)
-    return found
+    return found, True
 
 
 def recall(lot: Lot) -> dict:
     keywords = _keywords(lot.site.organization)
     retention = org_settings.read(lot.site.organization)["traceability_retention"]
-    derived = _downstream(lot)
+    derived, complete = _downstream(lot)
     usages = [lot_usage(item) for item in [lot, *derived]]
     points: dict[str, dict] = {}
     for usage in usages:
@@ -249,6 +259,7 @@ def recall(lot: Lot) -> dict:
         "lot": lot_row(lot, keywords=keywords, retention=retention),
         "upstream": [lot_row(origin, keywords=keywords, retention=retention) for origin in lot.origin_lots.select_related("site", "fiche_product")],
         "derived": [lot_row(item, keywords=keywords, retention=retention) for item in derived],
+        "derived_complete": complete,
         "points": sorted(points.values(), key=lambda row: (not row["observed"], row["site"]["name"])),
         "preparations": sorted(unique.values(), key=lambda row: row["produced_at"]),
         "non_conformities": ncs,
@@ -262,20 +273,33 @@ def start_recall(lot: Lot, *, reason: str, severity: str, by: str, user=None, si
         raise ValueError(f"severity: {', '.join(SEVERITIES)}.")
     if not reason.strip():
         raise ValueError("a reason is required.")
-    targets = [lot, *_downstream(lot)]
+    derived, complete = _downstream(lot)
+    targets = [lot, *derived]
+    blocked, not_active = [], []
     for item in targets:
         if item.status == LotStatus.ACTIVE:
             set_block(item, blocked=True, reason=f"rappel: {reason}", by=by)
+            blocked.append(item)
+        else:
+            not_active.append(item)  # already blocked, finished, returned…: concerned, but not blocked now
+    action = "Lots bloqués : " + (", ".join(item.internal_lot_code for item in blocked) or "aucun")
+    if not_active:
+        action += " · Lots concernés non bloqués (déjà bloqués, terminés ou retirés) : " + ", ".join(
+            f"{item.internal_lot_code} ({item.status})" for item in not_active
+        )
+    if not complete:
+        action += f" · RECHERCHE INCOMPLÈTE : plus de {DOWNSTREAM_SAFETY_LIMIT} lots dérivés, compléter à la main."
     nc = NonConformity.objects.create(
         site=site or lot.site,
         source=NonConformitySource.TRACEABILITY,
         title=f"Rappel / retrait — lot {lot.internal_lot_code}"[:255],
         description=reason.strip()[:2000],
-        immediate_action="Lots bloqués : " + ", ".join(item.internal_lot_code for item in targets),
+        immediate_action=action[:4000],
         opened_by=user,
         severity=severity,
         # metadata keeps a copy of lots and severity (read by older code paths until the columns are checked)
-        metadata={"kind": "recall", "lot_ids": [str(item.id) for item in targets], "severity": severity, "opened_by_name": by},
+        metadata={"kind": "recall", "lot_ids": [str(item.id) for item in targets], "severity": severity, "opened_by_name": by,
+                  "blocked_lot_ids": [str(item.id) for item in blocked], "search_complete": complete},
     )
     nc.lots.set(targets)
     return nc

@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -187,3 +187,53 @@ class SupplyRelationMigrationTests(TestCase):
         self.assertEqual(supplying_site_ids(point), [centre.id])
         self.assertEqual(supplied_site_ids(centre), [point.id])
         self.assertEqual(supplying_site_ids(centre), [])
+
+
+class SupplyRelationRealMigrationTests(TransactionTestCase):
+    """R1 (audit 02/01/2027): the real upgrade from the old schema, not the copy function called by hand."""
+
+    def setUp(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        self.executor = MigrationExecutor(connection)
+        self.latest = self.executor.loader.graph.leaf_nodes()
+        self.executor.migrate([("core", "0010_kitchen_device")])  # schema before M1
+        self.executor.loader.build_graph()
+
+    def tearDown(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    def _old_models(self):
+        apps = self.executor.loader.project_state([("core", "0010_kitchen_device")]).apps
+        return apps.get_model("core", "Organization"), apps.get_model("core", "Site")
+
+    def test_upgrade_copies_the_network_then_keeps_later_choices(self):
+        Organization, Site = self._old_models()
+        org = Organization.objects.create(name="Réseau", slug="reseau-r1")
+        other = Organization.objects.create(name="Autre", slug="autre-r1")
+        centre = Site.objects.create(organization=org, name="Centrale", code="CEN")
+        point = Site.objects.create(organization=org, name="Snack", code="SNK")
+        foreign = Site.objects.create(organization=other, name="Ailleurs", code="AIL")
+        org.settings = {"traceability_supply": {str(point.id): [str(centre.id), str(point.id), str(foreign.id), "x"]}}
+        org.save()
+
+        self.executor.migrate(self.latest)
+
+        from apps.core.models import Site as LiveSite
+        from apps.traccia.supply import supplying_site_ids
+
+        self.assertEqual(supplying_site_ids(LiveSite.objects.get(pk=point.id)), [centre.id])
+        # A later choice (network emptied from the panel) is not undone by running the repair again.
+        live_point = LiveSite.objects.get(pk=point.id)
+        live_point.supplied_by.clear()
+        LiveSite.objects.get(pk=centre.id).supplied_by.add(live_point)
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        importlib.import_module("apps.core.migrations.0012_repair_site_supplied_by_copy").repair(django_apps, None)
+        self.assertEqual(supplying_site_ids(LiveSite.objects.get(pk=point.id)), [])

@@ -106,6 +106,46 @@ class RecallTests(RegisterTestCase):
         self.assertEqual(list(old.lots.all()), [self.bream])
 
 
+class AuditR5R14Tests(RegisterTestCase):
+    """Audit 02/01/2027: recall descent beyond 200 lots (R5) and lot numbers beyond 99 in a day (R14)."""
+
+    def test_recall_follows_a_chain_longer_than_200_lots(self):
+        parent = self.bream
+        chain = []
+        for n in range(205):
+            child = Lot.objects.create(site=self.jardin, internal_lot_code=f"CHAIN-{n:03d}", status=LotStatus.ACTIVE,
+                                       received_date=self.today)
+            child.origin_lots.set([parent])
+            chain.append(child)
+            parent = child
+        result = lot_register.recall(self.bream)
+        self.assertEqual(len(result["derived"]), 205)
+        self.assertTrue(result["derived_complete"])
+        nc = lot_register.start_recall(self.bream, reason="Test", severity="major", by="Chef")
+        self.assertEqual(nc.lots.count(), 206)
+        self.assertEqual(Lot.objects.filter(internal_lot_code__startswith="CHAIN-", status=LotStatus.BLOCKED).count(), 205)
+
+    def test_recall_says_which_lots_were_not_blocked(self):
+        now = timezone.now()
+        job = print_label(self.vacuum, origin_lots=[self.bream], produced_at=now - timedelta(hours=1))
+        Lot.objects.filter(pk=job.production_lot.pk).update(status=LotStatus.CONSUMED)
+        nc = lot_register.start_recall(self.bream, reason="Test", severity="major", by="Chef")
+        self.assertIn("Lots bloqués : COMPTA-1", nc.immediate_action)
+        self.assertIn("non bloqués", nc.immediate_action)
+        self.assertIn(job.production_lot.internal_lot_code, nc.immediate_action.split("non bloqués")[1])
+
+    def test_more_than_99_production_lots_in_a_day(self):
+        from apps.traccia.labels import _new_production_lot
+
+        prefix = f"{self.jardin.code[:4]}-{self.today.strftime('%y%m%d')}-"
+        sample = _new_production_lot(self.vacuum, "Dorade", self.today, self.today, [])
+        prefix = sample.internal_lot_code.rsplit("-", 1)[0] + "-"
+        for n in range(2, 101):
+            Lot.objects.create(site=self.jardin, internal_lot_code=f"{prefix}{n:02d}", status=LotStatus.ACTIVE, received_date=self.today)
+        lot = _new_production_lot(self.vacuum, "Dorade", self.today, self.today, [])
+        self.assertEqual(lot.internal_lot_code, f"{prefix}101")
+
+
 class LotsInUseTests(RegisterTestCase):
     def test_open_closed_and_labelled(self):
         closed = Lot.objects.create(site=self.central, internal_lot_code="COMPTA-2", status=LotStatus.ACTIVE,
