@@ -49,6 +49,7 @@ export type Recall = {
   lot: RegisterLot;
   upstream: RegisterLot[];
   derived: RegisterLot[];
+  derived_complete?: boolean; // false: more derived lots than the server follows (complete by hand)
   points: RecallPoint[];
   preparations: Preparation[];
   non_conformities: { id: string; title: string; status: string; severity: string; opened_at: string }[];

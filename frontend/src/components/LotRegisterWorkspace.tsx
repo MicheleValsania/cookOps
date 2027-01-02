@@ -247,6 +247,7 @@ export function LotRegisterWorkspace({ siteId, sites, locale, t, notifyError, no
           ))}
         </ul>
         {recall.upstream.length ? <p>{t("register.upstream", { lots: recall.upstream.map((row) => row.internal_lot_code).join(", ") })}</p> : null}
+        {recall.derived_complete === false ? <p className="inv-notice is-warn">{t("register.derivedIncomplete")}</p> : null}
         {recall.derived.length ? <p>{t("register.derived", { lots: recall.derived.map((row) => `${row.internal_lot_code} (${row.site.name})`).join(", ") })}</p> : null}
         {recall.preparations.length ? (
           <details>

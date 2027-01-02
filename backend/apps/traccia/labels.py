@@ -122,13 +122,11 @@ def _new_production_lot(profile: LabelProfile, label_name: str, produced_on: dat
     """Kitchen lot LJDP-YYMMDD-NN for a sensitive product (short enough for the label); numbered per day."""
     prefix = f"{site_short_code(profile.site.code)}-{produced_on.strftime('%y%m%d')}-"
     for _ in range(5):
-        last = (
-            Lot.objects.filter(internal_lot_code__startswith=prefix)
-            .order_by("-internal_lot_code")
-            .values_list("internal_lot_code", flat=True)
-            .first()
-        )
-        progressive = int(last.rsplit("-", 1)[1]) + 1 if last and last.rsplit("-", 1)[1].isdigit() else 1
+        # Highest number as a number: in text order «99» comes after «100», and the 101st lot of a day failed
+        # (audit 02/01/2027, R14). A few dozen codes per site and day at most.
+        suffixes = (code.rsplit("-", 1)[1] for code in Lot.objects.filter(internal_lot_code__startswith=prefix)
+                    .values_list("internal_lot_code", flat=True))
+        progressive = max((int(suffix) for suffix in suffixes if suffix.isdigit()), default=0) + 1
         try:
             with transaction.atomic():
                 lot = Lot.objects.create(

@@ -6,7 +6,10 @@ Stato al 23/12/2026. Documento di lavoro (italiano), collegato a `tracciabilita_
 - M2, M3 e M6 approvate il 22/12/2026 → `traccia/0004_lot_status_date_kind_closure` (una sola, come proposto).
 - M1, M4, M5 e M7 approvate il 23/12/2026 → una migrazione ciascuna:
   - M1 `core/0011_site_supplied_by` (`Site.supplied_by`; l'impostazione `traceability_supply` si legge e si scrive
-    da qui, la copia in `Organization.settings` resta);
+    da qui, la copia in `Organization.settings` resta). **Difetto (audit 02/01/2027, R1)**: la `0011` non eseguiva
+    la copia dei dati; riparata da `core/0012_repair_site_supplied_by_copy`, che copia solo dove l'impostazione ha
+    collegamenti e la relazione dell'organizzazione è ancora vuota (le scelte salvate dopo il rilascio restano),
+    con un test sul vero passaggio dallo schema precedente;
   - M4 `traccia/0005_nonconformity_lots_severity` (`severity`, `responsible`, M2M `lots`, origine `traceability`
     per richiami e cicli fuori limite);
   - M5 `traccia/0006_lot_goods_receipt_line` (`Lot.goods_receipt_line`, scritta dal controllo delle ricezioni);
